@@ -934,6 +934,7 @@ pub struct Shell {
     on_top: bool,
     escapes: full_screen_escape::EscapeToLeave,
     maximized: bool,
+    tiled: bool,
     translucent: bool,
     window_fills: bool,
     window_for_page: bool,
@@ -1106,6 +1107,7 @@ impl Shell {
             .map_or(SIDEBAR_WIDTH, |width| width.clamp(SIDEBAR_MIN, SIDEBAR_MAX));
         let translucent = browser.window_translucent();
         let maximized = browser.window_maximized();
+        let browser_tiled = browser.window_tiled();
         Self {
             browser,
             focus_handle: cx.focus_handle(),
@@ -1175,6 +1177,7 @@ impl Shell {
             on_top: false,
             escapes: Default::default(),
             maximized,
+            tiled: browser_tiled,
             translucent,
             window_fills: false,
             window_for_page: false,
@@ -2715,7 +2718,12 @@ impl Shell {
     }
 
     pub(crate) fn window_corner(&self) -> f32 {
-        match self.translucent && !self.maximized && !self.full_screen && !self.window_fills {
+        match self.translucent
+            && !self.maximized
+            && !self.tiled
+            && !self.full_screen
+            && !self.window_fills
+        {
             true => WINDOW_RADIUS,
             false => 0.,
         }
@@ -2729,6 +2737,11 @@ impl Shell {
         let maximized = self.browser.window_maximized();
         if maximized != std::mem::replace(&mut self.maximized, maximized) {
             log!("browser: window maximized {maximized}");
+            cx.notify();
+        }
+        let tiled = self.browser.window_tiled();
+        if tiled != std::mem::replace(&mut self.tiled, tiled) {
+            log!("browser: window tiled {tiled}");
             cx.notify();
         }
         let full_screen = self.browser.window_full_screen();

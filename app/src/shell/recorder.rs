@@ -93,6 +93,7 @@ pub(crate) struct Recorder {
     pub(super) full_screen: Cell<bool>,
     pub(super) translucent: Cell<bool>,
     pub(super) maximized: Cell<bool>,
+    pub(super) tiled: Cell<bool>,
     pub(super) no_stay_on_top: Cell<bool>,
     pub(super) crash_reports: Cell<Option<bool>>,
     pub(super) threads: Cell<Option<bool>>,
@@ -1563,6 +1564,10 @@ impl Browser for Recorder {
 
     fn window_maximized(&self) -> bool {
         self.maximized.get()
+    }
+
+    fn window_tiled(&self) -> bool {
+        self.tiled.get()
     }
 
     fn window_translucent(&self) -> bool {

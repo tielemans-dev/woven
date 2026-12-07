@@ -18,6 +18,7 @@
 #include "base/task/single_thread_task_runner.h"
 #include "browser_core/hooks.h"
 #include "chrome/browser/shell_integration_linux.h"
+#include "ui/aura/client/aura_constants.h"
 #include "ui/aura/window.h"
 #include "ui/aura/window_tree_host.h"
 #include "ui/base/hit_test.h"
@@ -159,6 +160,12 @@ const wl_keyboard_listener kFocusListener = {
     .repeat_info = [](void*, wl_keyboard*, int32_t, int32_t) {},
 };
 
+}
+
+bool IsTiled(views::Widget* widget) {
+  const ui::WindowTiledEdges edges =
+      widget->GetNativeWindow()->GetProperty(aura::client::kTiledEdges);
+  return edges.left || edges.right || edges.top || edges.bottom;
 }
 
 bool OnWayland() {

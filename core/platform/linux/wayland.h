@@ -37,6 +37,9 @@ void StartMove(views::Widget* widget, std::optional<gfx::Point> press = std::nul
 
 void StartResize(views::Widget* widget, bool right);
 
+// Whether the compositor tiles the window against any edge; always false on X11.
+bool IsTiled(views::Widget* widget);
+
 bool KeyboardIsUI(views::Widget* widget);
 
 bool KeyboardInChild(views::Widget* widget);

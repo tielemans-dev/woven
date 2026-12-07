@@ -300,6 +300,15 @@ bool bc_window_is_maximized(bc_id id) {
 #endif
 }
 
+bool bc_window_is_tiled(bc_id id) {
+#if BUILDFLAG(IS_LINUX)
+  views::Widget* widget = OpenWidget(id);
+  return widget && browser_core::platform::IsTiled(widget);
+#else
+  return false;
+#endif
+}
+
 bool bc_window_is_full_screen(bc_id id) {
 #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_WIN)
   views::Widget* widget = OpenWidget(id);

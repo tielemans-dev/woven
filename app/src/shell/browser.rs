@@ -374,6 +374,9 @@ pub trait Browser {
     fn start_window_move(&self, cx: &mut App);
     fn start_window_resize(&self, right: bool, cx: &mut App);
     fn window_maximized(&self) -> bool;
+    fn window_tiled(&self) -> bool {
+        false
+    }
     fn window_full_screen(&self) -> bool;
     fn window_translucent(&self) -> bool {
         false

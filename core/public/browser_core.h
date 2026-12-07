@@ -1970,6 +1970,9 @@ BC_EXPORT bool bc_window_is_maximized(bc_id window);
 
 BC_EXPORT bool bc_window_is_full_screen(bc_id window);
 
+// True while a Wayland compositor tiles the window against any edge.
+BC_EXPORT bool bc_window_is_tiled(bc_id window);
+
 BC_EXPORT void bc_window_toggle_full_screen(bc_id window);
 
 BC_EXPORT bool bc_sync_set_server(const char* server);

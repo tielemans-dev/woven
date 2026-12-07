@@ -73,7 +73,11 @@ pub(crate) fn round_window(ui_view: *mut c_void) {
     let Some(id) = window_of(ui_view) else {
         return;
     };
-    let floating = unsafe { !bc::bc_window_is_maximized(id) && !bc::bc_window_is_full_screen(id) };
+    let floating = unsafe {
+        !bc::bc_window_is_maximized(id)
+            && !bc::bc_window_is_tiled(id)
+            && !bc::bc_window_is_full_screen(id)
+    };
     let radius = match floating {
         true => browser::tokens::shell::WINDOW_RADIUS * unsafe { bc::bc_display_scale() } as f32,
         false => 0.,
