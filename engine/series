@@ -115,3 +115,5 @@ mac/chromium-crashpad-mac-async-start.patch
 mac/chromium-core-touch-id-keychain-group.patch
 mac/chromium-core-page-tile.patch
 mac/chromium-core-page-screen.patch
+mac/chromium-core-page-own-display.patch
+mac/chromium-core-missed-frame-now.patch

@@ -1,0 +1,24 @@
+Times the first frame after a window's compositor starts drawing again from now, not from the
+last vsync tick (#4389). Pages on the Mac share their window's compositor, whose begin-frame
+source stops when nothing changes. On a tab switch it starts again, and the missed frame it hands
+the display is dated at the previous tick, up to one interval ago. The display's deadline is that
+time plus most of an interval, so a switch late in an interval found it already past: the display
+drew nothing new and the page waited a whole tick, on about a third of switches. A compositor
+made for the switch, as each page had before, has no last tick and dates the frame now; this does
+the same for one that has just started again.
+
+diff --color -ruN a/components/viz/service/frame_sinks/external_begin_frame_source_mac.cc b/components/viz/service/frame_sinks/external_begin_frame_source_mac.cc
+--- a/components/viz/service/frame_sinks/external_begin_frame_source_mac.cc
++++ b/components/viz/service/frame_sinks/external_begin_frame_source_mac.cc
+@@ -403,6 +403,11 @@
+     base::TimeTicks now = display_link_mac_->GetCurrentTime();
+     if (last_begin_frame_args_.IsValid()) {
+       frame_time = now.SnappedToNextTick(frame_time, interval) - interval;
++      // A source that has just started again has no tick on its way, so a frame time from the
++      // last one can leave the display's deadline already past, and its frame a tick late.
++      if (just_started_begin_frame_ && now - frame_time > interval / 2) {
++        frame_time = now;
++      }
+     } else {
+       frame_time = now;
+       interval = min_refresh_interval_ * vsync_subsampling_factor_;

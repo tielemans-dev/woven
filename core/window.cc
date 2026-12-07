@@ -100,6 +100,7 @@
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/frame_shown.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_user_data.h"
@@ -2102,6 +2103,19 @@ void Window::Show(content::WebContents* contents, const gfx::Rect& frame) {
   PasswordOffer::Moving moving(freed);
   HoldPictured();
   if (leaving != contents) {
+    // Spike probe (#4389): asked before the page is shown, so its first frame is the one timed.
+    if (content::RenderWidgetHostView* arriving = contents->GetRenderWidgetHostView()) {
+      const base::TimeTicks asked = base::TimeTicks::Now();
+      content::CallWhenFrameShown(arriving, base::BindOnce(
+                                                [](base::TimeTicks asked) {
+                                                  fprintf(stderr,
+                                                          "browser: switch's page drew after "
+                                                          "%.1f ms\n",
+                                                          (base::TimeTicks::Now() - asked)
+                                                              .InMillisecondsF());
+                                                },
+                                                asked));
+    }
     tabs->ActivateTabAt(tabs->GetIndexOfWebContents(contents));
   }
   const bc_id tab = Tab::IdOf(contents);

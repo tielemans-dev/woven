@@ -2,6 +2,7 @@
 
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
 
 #include <cmath>
 #include <cstdio>
@@ -10,6 +11,7 @@
 
 #include "base/apple/foundation_util.h"
 #include "base/functional/callback.h"
+#include "base/scoped_observation.h"
 #include "base/strings/stringprintf.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
@@ -21,9 +23,145 @@
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/stretch_content_on_resize_mac.h"
 #include "content/public/browser/web_contents.h"
+#include "third_party/skia/include/core/SkColor.h"
+#import "ui/base/cocoa/views_hostable.h"
+#include "ui/compositor/compositor.h"
+#include "ui/compositor/layer.h"
+#include "ui/compositor/layer_observer.h"
 #include "ui/events/base_event_utils.h"
 #include "ui/gfx/geometry/rect.h"
+#include "ui/gfx/geometry/rounded_corners_f.h"
+#include "ui/gfx/geometry/transform.h"
 #include "ui/views/widget/widget.h"
+
+namespace browser_core::platform {
+namespace {
+
+// A page drawn in its window's compositor, as Chrome's tabs are (#4389): the page's
+// ui::Layer sits under the window's, so showing it again makes no compositor of its own.
+class PageLayer final : public ui::ViewsHostableView::Host {
+ public:
+  PageLayer(ui::ViewsHostableView* page, ui::Layer* window)
+      : page_(page), layer_(ui::Layer::Create(ui::LAYER_NOT_DRAWN)) {
+    layer_->SetName("BrowserCorePage");
+    layer_->SetMasksToBounds(true);
+    layer_->SetVisible(false);
+    window->Add(layer_.get());
+    page_->ViewsHostableAttach(this);
+  }
+
+  ~PageLayer() {
+    if (page_) {
+      page_->ViewsHostableDetach();
+    }
+  }
+
+  ui::Layer* layer() { return layer_.get(); }
+  bool In(ui::Layer* window) const { return page_ && layer_->parent() == window; }
+
+  ui::Layer* GetUiLayer() const override { return layer_.get(); }
+  remote_cocoa::mojom::Application* GetRemoteCocoaApplication() const override { return nullptr; }
+  uint64_t GetNSViewId() const override { return 0; }
+  void OnHostableViewDestroying() override {
+    std::exchange(page_, nullptr)->ViewsHostableDetach();
+    layer_->SetVisible(false);
+  }
+  base::ScopedClosureRunner CreateVideoCaptureLock() override { return {}; }
+
+ private:
+  raw_ptr<ui::ViewsHostableView> page_;
+  std::unique_ptr<ui::Layer> layer_;
+};
+
+// Tells the window's view when the window's layer goes, as the window closes, so its pages leave
+// the compositor that goes with it.
+class WindowLayerWatch final : public ui::LayerObserver {
+ public:
+  WindowLayerWatch(ui::Layer* layer, base::OnceClosure gone) : gone_(std::move(gone)) {
+    observation_.Observe(layer);
+  }
+
+  void LayerDestroyed(ui::Layer*) override {
+    observation_.Reset();
+    std::move(gone_).Run();
+  }
+
+ private:
+  base::OnceClosure gone_;
+  base::ScopedObservation<ui::Layer, ui::LayerObserver> observation_{this};
+};
+
+bool SharedCompositor() {
+  static const bool shared = getenv("BROWSER_SHARED_COMPOSITOR");
+  return shared;
+}
+
+}  // namespace
+}  // namespace browser_core::platform
+
+@interface BrowserCorePageLayer : NSObject
+@end
+
+@implementation BrowserCorePageLayer {
+ @public
+  std::unique_ptr<browser_core::platform::PageLayer> _host;
+}
+@end
+
+namespace browser_core::platform {
+namespace {
+
+const char kPageLayerKey = 0;
+
+PageLayer* PageLayerOf(NSView* page) {
+  BrowserCorePageLayer* held = objc_getAssociatedObject(page, &kPageLayerKey);
+  return held ? held->_host.get() : nullptr;
+}
+
+// Takes the page out of its window's compositor, so it draws itself again, as in a tile.
+void DetachPage(NSView* page) {
+  if (page && objc_getAssociatedObject(page, &kPageLayerKey)) {
+    objc_setAssociatedObject(page, &kPageLayerKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+  }
+}
+
+// Puts the page in the window's compositor, out of any other window's.
+void AttachPage(NSView* page, ui::Layer* window) {
+  if (!window) {
+    return;
+  }
+  if (PageLayer* held = PageLayerOf(page); held && held->In(window)) {
+    return;
+  }
+  DetachPage(page);
+  if (![page conformsToProtocol:@protocol(ViewsHostable)]) {
+    return;
+  }
+  ui::ViewsHostableView* hostable = [(id<ViewsHostable>)page viewsHostableView];
+  if (!hostable) {
+    return;
+  }
+  BrowserCorePageLayer* held = [[BrowserCorePageLayer alloc] init];
+  held->_host = std::make_unique<PageLayer>(hostable, window);
+  objc_setAssociatedObject(page, &kPageLayerKey, held, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+gfx::RoundedCornersF CornersOf(NSView* view) {
+  const CALayer* layer = view.layer;
+  const float radius = layer.masksToBounds ? layer.cornerRadius : 0;
+  const CACornerMask mask = layer.maskedCorners;
+  const bool flipped = view.isFlipped;
+  auto at = [&](CACornerMask top, CACornerMask bottom) {
+    return (mask & (flipped ? top : bottom)) ? radius : 0.f;
+  };
+  return gfx::RoundedCornersF(at(kCALayerMinXMinYCorner, kCALayerMinXMaxYCorner),
+                              at(kCALayerMaxXMinYCorner, kCALayerMaxXMaxYCorner),
+                              at(kCALayerMaxXMaxYCorner, kCALayerMaxXMinYCorner),
+                              at(kCALayerMinXMaxYCorner, kCALayerMinXMinYCorner));
+}
+
+}  // namespace
+}  // namespace browser_core::platform
 
 @interface BrowserCorePane : NSObject
 @property(weak, nonatomic) NSView* page;
@@ -70,14 +208,22 @@
 @property(copy, nonatomic) void (^leavingGone)(void);
 @property(nonatomic) double pageScale;
 @property(nonatomic) BOOL little;
+@property(nonatomic) ui::Layer* windowLayer;
+@property(weak, nonatomic) NSView* compositorView;
+@property(strong, nonatomic) NSHashTable<NSView*>* layered;
 - (void)layOutPage;
+- (void)layerPage:(NSView*)page;
+- (void)shareWindowLayer:(ui::Layer*)layer;
+- (void)arrangePageLayers;
 - (void)scalePages;
 - (void)letLeavingGo;
 - (void)letLeavingGoAtNextFrame:(void (^)(void))gone;
 - (void)keepLeaving;
 @end
 
-@implementation BrowserCoreWindowView
+@implementation BrowserCoreWindowView {
+  std::unique_ptr<browser_core::platform::WindowLayerWatch> _windowLayerWatch;
+}
 @synthesize uiView = _uiView;
 @synthesize panes = _panes;
 @synthesize focused = _focused;
@@ -90,6 +236,9 @@
 @synthesize leavingGone = _leavingGone;
 @synthesize pageScale = _pageScale;
 @synthesize little = _little;
+@synthesize windowLayer = _windowLayer;
+@synthesize compositorView = _compositorView;
+@synthesize layered = _layered;
 
 - (BOOL)isFlipped {
   return YES;
@@ -135,6 +284,86 @@
     }
   }
   [self.leaving removeAllObjects];
+  [self arrangePageLayers];
+}
+
+- (void)shareWindowLayer:(ui::Layer*)layer {
+  self.windowLayer = layer;
+  __weak BrowserCoreWindowView* weak_self = self;
+  _windowLayerWatch = std::make_unique<browser_core::platform::WindowLayerWatch>(
+      layer, base::BindOnce(^{
+        BrowserCoreWindowView* view = weak_self;
+        view.windowLayer = nullptr;
+        for (NSView* page in view.layered.allObjects) {
+          browser_core::platform::DetachPage(page);
+        }
+        [view.layered removeAllObjects];
+      }));
+}
+
+- (void)layerPage:(NSView*)page {
+  if (!self.windowLayer || !page) {
+    return;
+  }
+  browser_core::platform::AttachPage(page, self.windowLayer);
+  if (!self.layered) {
+    self.layered = [NSHashTable weakObjectsHashTable];
+  }
+  [self.layered addObject:page];
+}
+
+// Mirrors the page views' frames, corners, order and scale onto their layers in the window's
+// compositor. The views stay for input, focus and accessibility; they draw nothing once layered.
+- (void)arrangePageLayers {
+  ui::Layer* window = self.windowLayer;
+  if (!window) {
+    return;
+  }
+  NSMutableSet<NSView*>* scaled = [NSMutableSet set];
+  for (BrowserCorePane* pane in self.panes) {
+    for (NSView* view in @[ pane.page ?: NSNull.null, pane.devtools ?: NSNull.null ]) {
+      if ([view isKindOfClass:NSView.class] && view.superview == self) {
+        [scaled addObject:view];
+      }
+    }
+  }
+  CGRect frames = CGRectNull;
+  for (NSView* view in scaled) {
+    frames = CGRectUnion(frames, view.frame);
+  }
+  const double scale = self.pageScale > 0 ? self.pageScale : 1;
+  const CGPoint about = CGRectIsNull(frames) ? CGPointZero
+                                             : CGPointMake(CGRectGetMidX(frames), CGRectGetMidY(frames));
+  for (NSView* page in self.layered.allObjects) {
+    browser_core::platform::PageLayer* held = browser_core::platform::PageLayerOf(page);
+    if (!held || !held->In(window)) {
+      [self.layered removeObject:page];
+      continue;
+    }
+    if (page.superview != self) {
+      held->layer()->SetVisible(false);
+    }
+  }
+  for (NSView* page in self.subviews) {
+    browser_core::platform::PageLayer* held = browser_core::platform::PageLayerOf(page);
+    if (!held || !held->In(window)) {
+      continue;
+    }
+    ui::Layer* layer = held->layer();
+    const NSRect frame = page.frame;
+    layer->SetBounds(gfx::Rect(NSMinX(frame), NSMinY(frame), NSWidth(frame), NSHeight(frame)));
+    layer->SetRoundedCornerRadius(browser_core::platform::CornersOf(page));
+    layer->SetIsFastRoundedCorner(true);
+    gfx::Transform transform;
+    if (scale != 1 && [scaled containsObject:page]) {
+      transform.Translate((1 - scale) * (about.x - NSMinX(frame)),
+                          (1 - scale) * (about.y - NSMinY(frame)));
+      transform.Scale(scale, scale);
+    }
+    layer->SetTransform(transform);
+    layer->SetVisible(!page.hidden);
+    window->StackAtTop(layer);
+  }
 }
 
 - (void)letLeavingGoAtNextFrame:(void (^)(void))gone {
@@ -243,6 +472,7 @@
     }
   }
   [CATransaction commit];
+  [self arrangePageLayers];
 }
 @end
 
@@ -368,6 +598,14 @@ void HoldLeaving(BrowserCoreWindowView* view,
       kLeavingAtMost);
 }
 
+// With pages in the window's compositor, a switch needs no hold: the compositor's next frame has
+// the arriving page's last frame, or waits for its new one, as Chrome's tab switches do.
+void LetLeavingGoNow(BrowserCoreWindowView* view) {
+  ++view.holds;
+  [view.awaited removeAllObjects];
+  [view letLeavingGo];
+}
+
 bool SamePages(NSArray<BrowserCorePane*>* shown, base::span<const Pane> panes) {
   if (shown.count != panes.size()) {
     return false;
@@ -397,6 +635,25 @@ void AddWindowViews(views::Widget* widget, void* ui_view) {
   }
   [content addSubview:view];
   content.embeddedView = view;
+  if (!SharedCompositor() || !widget->GetLayer()) {
+    return;
+  }
+  // The window's compositor draws in the bridge's ViewsCompositorSuperview, under every other
+  // view. Pages drawn in it must be over the UI view, so it moves there; it takes no input.
+  for (NSView* subview in content.subviews) {
+    if ([subview isKindOfClass:NSClassFromString(@"ViewsCompositorSuperview")]) {
+      [subview removeFromSuperview];
+      subview.frame = view.bounds;
+      subview.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+      [view addSubview:subview positioned:NSWindowAbove relativeTo:view.uiView];
+      view.compositorView = subview;
+      [view shareWindowLayer:widget->GetLayer()];
+      widget->GetLayer()->SetFillsBoundsOpaquely(false);
+      widget->GetCompositor()->SetBackgroundColor(SK_ColorTRANSPARENT);
+      fprintf(stderr, "browser: pages share the window's compositor\n");
+      break;
+    }
+  }
 }
 
 void SetLittle(views::Widget* widget, bool little) {
@@ -450,7 +707,8 @@ void ShowPages(views::Widget* widget,
   }
   NSWindow* window = view.window;
   for (NSView* subview in [view.subviews copy]) {
-    if (subview == view.uiView || subview == view.ring || [staying containsObject:subview]) {
+    if (subview == view.uiView || subview == view.ring || subview == view.compositorView ||
+        [staying containsObject:subview]) {
       continue;
     }
     const bool kept = [view.leaving containsObject:subview];
@@ -488,6 +746,8 @@ void ShowPages(views::Widget* widget,
     BrowserCorePane* record = [[BrowserCorePane alloc] init];
     record.page = page_view;
     record.devtools = devtools_view;
+    [view layerPage:page_view];
+    [view layerPage:devtools_view];
     Unhide(page_view, hidden);
     if (devtools_view) {
       Unhide(devtools_view, hidden);
@@ -527,6 +787,7 @@ void ShowPages(views::Widget* widget,
     BrowserCorePane* record = [[BrowserCorePane alloc] init];
     record.page = panel_view;
     record.insets = insets(side_panel->frame);
+    [view layerPage:panel_view];
     Unhide(panel_view, hidden);
     RoundCorners(panel_view, corner_radius,
                  panel_view.isFlipped ? kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner
@@ -563,7 +824,9 @@ void ShowPages(views::Widget* widget,
   if ((!had_page && !panes.empty()) || arriving) {
     UpdateOcclusion(view.window);
   }
-  if (holding) {
+  if (holding && view.windowLayer) {
+    LetLeavingGoNow(view);
+  } else if (holding) {
     HoldLeaving(view, panes, arrivals);
   }
 }
@@ -606,6 +869,7 @@ void ShowPageIn(views::Widget*,
   if (!holder || !page_view) {
     return;
   }
+  DetachPage(page_view);
   Unhide(page_view, false);
   RoundCorners(page_view, corner_radius, kAllCorners);
   if (page_view.superview != holder) {
@@ -656,6 +920,7 @@ void ShowTile(content::WebContents* contents,
   if (!holder || !page_view) {
     return;
   }
+  DetachPage(page_view);
   BrowserCoreTileView* tile = TileOf(page_view);
   if (!tile && page_view.superview) {
     [page_view removeFromSuperview];
