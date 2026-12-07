@@ -978,10 +978,18 @@ class Bridge : public syncer::DataTypeSyncBridge,
       }
       Tab* tab = Tab::Get(row);
       if (tab && Syncs(url) && url != tab->Url() && !Window::Showing(row)) {
+        auto repoint = base::BindOnce(
+            [](bc_id row, const GURL& url, const std::u16string& title) {
+              if (Tab* tab = Tab::Get(row)) {
+                tab->Repoint(url, title);
+              }
+            },
+            row, url, title);
         if (tab->web_contents()) {
-          tab->Unload();
+          tab->Unload(std::move(repoint));
+        } else {
+          std::move(repoint).Run();
         }
-        tab->Repoint(url, title);
       }
       if (tab && seen > tab->last_seen()) {
         tab->set_last_seen(seen);

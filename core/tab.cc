@@ -736,7 +736,12 @@ bool Tab::Repoint(const GURL& url, const std::u16string& title) {
   return true;
 }
 
-void Tab::Unload() {
+void Tab::Unload(base::OnceClosure then) {
+  UnloadPage(false, std::move(then));
+}
+
+void Tab::UnloadPage(bool copied_back, base::OnceClosure then) {
+  base::ScopedClosureRunner done(std::move(then));
   content::WebContents* contents = web_contents();
   tabs::TabInterface* in = contents ? tabs::TabInterface::MaybeGetFromContents(contents) : nullptr;
   if (!in || waiting_) {
@@ -744,6 +749,29 @@ void Tab::Unload() {
   }
   TabStripModel* tabs = in->GetBrowserWindowInterface()->GetTabStripModel();
   if (browser_shutdown::IsTryingToQuit() || tabs->closing_all()) {
+    return;
+  }
+  if (system_page_ && !copied_back) {
+    // The system's engine holds this page's newest cookies and storage; copy
+    // them back first so the page wakes signed in, in either engine.
+    if (copying_back_) {
+      return;
+    }
+    copying_back_ = true;
+    system_engine::CopyPageBack(
+        Profile::FromBrowserContext(contents->GetBrowserContext()), *system_page_,
+        base::BindOnce(
+            [](base::WeakPtr<Tab> tab, int page, base::ScopedClosureRunner done) {
+              if (!tab) {
+                return;
+              }
+              tab->copying_back_ = false;
+              if (tab->system_page_ && tab->system_pages_ != page) {
+                return;
+              }
+              tab->UnloadPage(true, done.Release());
+            },
+            weak_factory_.GetWeakPtr(), system_pages_, std::move(done)));
     return;
   }
   SavedTab saved = SaveTab(*contents);

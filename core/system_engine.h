@@ -53,6 +53,9 @@ void CopyToSystemEngine(Profile* profile,
                         const GURL& url,
                         base::OnceCallback<void(platform::StorageByOrigin)> done);
 void ReturnToChromium(Profile* profile, const GURL& url);
+// Copies `page`'s storage and its site's system cookies back into Chromium
+// without handing any tab back; `done` runs once they are written.
+void CopyPageBack(Profile* profile, platform::SystemPage& page, base::OnceClosure done);
 
 void DeleteStore(const base::FilePath& path, base::OnceClosure then);
 void RegisterLocalStatePrefs(PrefRegistrySimple* registry);

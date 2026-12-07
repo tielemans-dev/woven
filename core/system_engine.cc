@@ -909,20 +909,17 @@ void CopyToSystemEngine(Profile* profile,
           profile->GetWeakPtr(), StoreOf(profile), site, std::move(done)));
 }
 
-void ReturnToChromium(Profile* profile, const GURL& url) {
-  const std::string site = SiteOf(url);
-  std::vector<bc_id> tabs;
-  std::vector<platform::SystemPage*> pages;
-  for (content::WebContents* each : Tab::Pages()) {
-    platform::SystemPage* page = Tab::FromWebContents(each)->system_page();
-    if (each->GetBrowserContext() == profile && page && SiteOf(page->url()) == site) {
-      tabs.push_back(Tab::IdOf(each));
-      pages.push_back(page);
-    }
-  }
+namespace {
+
+// Reads `pages`' storage and the system's cookies for `site`, writes both into
+// Chromium, then runs `done` while the profile is still alive.
+void CopyBack(Profile* profile,
+              const std::string& site,
+              const std::vector<platform::SystemPage*>& pages,
+              base::OnceClosure done) {
   using Read = std::pair<url::Origin, platform::StorageItems>;
   auto write = base::BindOnce(
-      [](base::WeakPtr<Profile> profile, const std::string& site, std::vector<bc_id> tabs,
+      [](base::WeakPtr<Profile> profile, const std::string& site, base::OnceClosure done,
          std::vector<Read> reads, std::vector<net::CanonicalCookie> cookies) {
         if (!profile) {
           return;
@@ -937,16 +934,18 @@ void ReturnToChromium(Profile* profile, const GURL& url) {
             profile->GetDefaultStoragePartition(), cookies, storage,
             base::BindOnce(
                 [](base::WeakPtr<Profile> profile, const std::string& site,
-                   const std::vector<bc_id>& tabs, size_t cookies, size_t items) {
+                   base::OnceClosure done, size_t cookies, size_t items) {
                   fprintf(stderr,
                           "browser: copied %zu cookies and %zu storage items for %s back to "
                           "Chromium\n",
                           cookies, items, site.c_str());
-                  HandBack(profile, site, tabs);
+                  if (profile) {
+                    std::move(done).Run();
+                  }
                 },
-                profile, site, std::move(tabs)));
+                profile, site, std::move(done)));
       },
-      profile->GetWeakPtr(), site, std::move(tabs));
+      profile->GetWeakPtr(), site, std::move(done));
   auto read_cookies = base::BindOnce(
       [](base::WeakPtr<Profile> profile, const std::string& site,
          base::OnceCallback<void(std::vector<Read>, std::vector<net::CanonicalCookie>)> write,
@@ -970,6 +969,30 @@ void ReturnToChromium(Profile* profile, const GURL& url) {
            platform::StorageItems items) { read.Run({std::move(origin), std::move(items)}); },
         read));
   }
+}
+
+}
+
+void ReturnToChromium(Profile* profile, const GURL& url) {
+  const std::string site = SiteOf(url);
+  std::vector<bc_id> tabs;
+  std::vector<platform::SystemPage*> pages;
+  for (content::WebContents* each : Tab::Pages()) {
+    platform::SystemPage* page = Tab::FromWebContents(each)->system_page();
+    if (each->GetBrowserContext() == profile && page && SiteOf(page->url()) == site) {
+      tabs.push_back(Tab::IdOf(each));
+      pages.push_back(page);
+    }
+  }
+  CopyBack(profile, site, pages,
+           base::BindOnce(
+               [](base::WeakPtr<Profile> profile, const std::string& site,
+                  const std::vector<bc_id>& tabs) { HandBack(profile, site, tabs); },
+               profile->GetWeakPtr(), site, std::move(tabs)));
+}
+
+void CopyPageBack(Profile* profile, platform::SystemPage& page, base::OnceClosure done) {
+  CopyBack(profile, SiteOf(page.url()), {&page}, std::move(done));
 }
 
 void DeleteStore(const base::FilePath& path, base::OnceClosure then) {

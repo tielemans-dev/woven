@@ -120,7 +120,9 @@ class Tab : public content::WebContentsObserver,
   SavedTab Save() const;
   std::string SessionStorageId() const;
 
-  void Unload();
+  // Unloads the page; `then` runs once it is gone or the unload is declined.
+  // A system's-engine page first copies its cookies and storage back.
+  void Unload(base::OnceClosure then = {});
   bool unloading() const { return unloading_; }
   bool Repoint(const GURL& url, const std::u16string& title);
   bool AsksBeforeLeaving() const;
@@ -305,6 +307,7 @@ class Tab : public content::WebContentsObserver,
   void ClearHang();
   void LayOutSoon();
   void UnloadDead();
+  void UnloadPage(bool copied_back, base::OnceClosure then);
   void NoteKept();
   void ShowOnPageColor();
   void DropSystemPage();
@@ -334,6 +337,7 @@ class Tab : public content::WebContentsObserver,
   std::optional<SavedTab> unloaded_;
   scoped_refptr<content::SessionStorageNamespaceHandle> storage_;
   bool unloading_ = false;
+  bool copying_back_ = false;
   int closes_ = 0;
   int unreturned_close_ = 0;
   std::optional<PagesToForget> forgetting_;
