@@ -1409,16 +1409,16 @@ mod tests {
 
     #[test]
     fn only_a_finished_download_whose_file_is_there_has_one() {
-        let path = |each: Download| Download {
-            path: "/tmp/a.zip".into(),
-            ..each
+        assert!(download(DownloadState::Done, false).has_file());
+        let pathless = Download {
+            path: "".into(),
+            ..download(DownloadState::Done, false)
         };
-        assert!(path(download(DownloadState::Done, false)).has_file());
-        assert!(!download(DownloadState::Done, false).has_file());
-        assert!(!path(download(DownloadState::Running, false)).has_file());
+        assert!(!pathless.has_file());
+        assert!(!download(DownloadState::Running, false).has_file());
         let gone = Download {
             removed: true,
-            ..path(download(DownloadState::Done, false))
+            ..download(DownloadState::Done, false)
         };
         assert!(!gone.has_file());
     }
