@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
 use std::hash::{Hash, Hasher};
@@ -42,7 +43,33 @@ pub enum Verdict {
 
 const TRUSTED: u8 = 1;
 
-fn options(folder: &Path, list: &Path, text: &str) -> ParseOptions {
+fn trusted_keys(folder: &Path) -> HashSet<String> {
+    let Ok(text) = fs::read_to_string(folder.join("assets").join("assets.json")) else {
+        return HashSet::new();
+    };
+    let Ok(serde_json::Value::Object(assets)) = serde_json::from_str(&text) else {
+        return HashSet::new();
+    };
+    assets
+        .into_iter()
+        .filter(|(key, entry)| {
+            key.starts_with("ublock-") && entry["content"].as_str() == Some("filters")
+        })
+        .map(|(key, _)| key)
+        .collect()
+}
+
+fn is_trusted_list(folder: &Path, list: &Path, trusted: &HashSet<String>) -> bool {
+    if list.starts_with(folder.join("assets").join("ublock")) {
+        return true;
+    }
+    list.file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_suffix(".txt"))
+        .is_some_and(|key| trusted.contains(key))
+}
+
+fn options(folder: &Path, list: &Path, text: &str, trusted: &HashSet<String>) -> ParseOptions {
     let (mut hosts, mut all) = (0, 0);
     for line in text
         .lines()
@@ -53,7 +80,7 @@ fn options(folder: &Path, list: &Path, text: &str) -> ParseOptions {
             hosts += 1;
         }
     }
-    let own = list.starts_with(folder.join("assets").join("ublock"));
+    let own = is_trusted_list(folder, list, trusted);
     ParseOptions {
         format: match hosts * 2 > all {
             true => FilterFormat::Hosts,
@@ -308,11 +335,12 @@ pub fn compile(setup: &Setup) -> Engine {
             popups.add_filter_list(hostnames_anchored(popup_text), options);
         }
     };
+    let trusted = trusted_keys(&setup.folder);
     for list in &setup.lists {
         match fs::read_to_string(list) {
             Ok(text) => {
                 let text = if_evaluated(text);
-                let options = options(&setup.folder, list, &text);
+                let options = options(&setup.folder, list, &text, &trusted);
                 add(text, options);
             }
             Err(error) => log!("browser: ad block list {}: {error}", list.display()),
@@ -590,7 +618,7 @@ pub fn hide(engine: &Engine, classes: &[String], ids: &[String], exceptions: &[S
     serde_json::Value::from(selectors).to_string()
 }
 
-const COMPILED: u32 = 6;
+const COMPILED: u32 = 7;
 
 fn kind(setup: &Setup, compiled: u32) -> u64 {
     let mut hasher = DefaultHasher::new();

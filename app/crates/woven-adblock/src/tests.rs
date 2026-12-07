@@ -492,6 +492,67 @@ fn a_page_hides_its_own_and_generic_selectors_and_runs_its_scriptlets() {
 }
 
 #[test]
+fn downloaded_ublock_lists_keep_trust_while_third_party_and_user_filters_do_not() {
+    let folder = folder("trust");
+    fs::create_dir_all(folder.join("js/resources")).unwrap();
+    fs::write(
+        folder.join("assets/assets.json"),
+        serde_json::json!({
+            "ublock-filters": { "content": "filters", "group": "default" },
+            "ublock-quick-fixes": { "content": "filters", "group": "default" },
+            "easylist": { "content": "filters", "group": "ads" },
+            "ublock-badlists": { "content": "internal" }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        folder.join("js/resources/scriptlets.js"),
+        "builtinScriptlets.push({\n    name: 'trusted-replace-node-text.js',\n    \
+         requiresTrust: true,\n    aliases: [ 'rpnt.js' ],\n    fn: replaceNodeText,\n});\n\
+         function replaceNodeText(node, from, to) { return [node, from, to]; }\n",
+    )
+    .unwrap();
+    let downloaded = folder.join("downloaded");
+    fs::create_dir_all(&downloaded).unwrap();
+    let ubo_filters = downloaded.join("ublock-filters.txt");
+    let easylist = downloaded.join("easylist.txt");
+    let unknown = downloaded.join("ublock-unknown.txt");
+    fs::write(&ubo_filters, "trusted.example##+js(rpnt, script, a, b)\n").unwrap();
+    fs::write(&easylist, "thirdparty.example##+js(rpnt, script, a, b)\n").unwrap();
+    fs::write(&unknown, "unknown.example##+js(rpnt, script, a, b)\n").unwrap();
+    let engine = compile(&Setup {
+        folder: folder.clone(),
+        lists: vec![ubo_filters, easylist, unknown],
+        filters: "user.example##+js(rpnt, script, a, b)\n".into(),
+    });
+    let script_for = |url: &str| {
+        let answer: serde_json::Value = serde_json::from_str(&page(&engine, url)).unwrap();
+        answer["script"].as_str().unwrap().to_string()
+    };
+    assert!(
+        script_for("https://trusted.example/")
+            .contains("replaceNodeText(\"script\", \"a\", \"b\")"),
+        "downloaded ublock-* list from assets.json must run trusted scriptlets"
+    );
+    assert_eq!(
+        script_for("https://thirdparty.example/"),
+        "",
+        "third-party list must not run trusted scriptlets"
+    );
+    assert_eq!(
+        script_for("https://unknown.example/"),
+        "",
+        "list not in assets.json must not run trusted scriptlets"
+    );
+    assert_eq!(
+        script_for("https://user.example/"),
+        "",
+        "user filters must not run trusted scriptlets"
+    );
+}
+
+#[test]
 fn a_pages_procedural_filters_run_isolated_and_a_plain_style_is_a_rule() {
     let folder = folder("procedural");
     let filters = "news.example##.post:has-text(Sponsored)\nnews.example##.x:style(height: 0 !important)\n\

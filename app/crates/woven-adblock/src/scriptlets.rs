@@ -122,6 +122,11 @@ fn read(source: &str, functions: &mut HashMap<String, String>, registered: &mut 
                     registered.push(each);
                 }
             }
+            Token::Word("builtinScriptlets") => {
+                if let Some(each) = pushed(&tokens, at) {
+                    registered.push(each);
+                }
+            }
             _ => {}
         }
         at += 1;
@@ -173,16 +178,35 @@ fn registration(tokens: &[Spanned], at: usize) -> Option<Registered> {
     ) else {
         return None;
     };
-    let end = closing(tokens, at + 4, b'{', b'}')?;
     let mut each = Registered {
         function: function.to_string(),
         ..Default::default()
     };
-    let mut index = at + 5;
-    while index + 1 < end {
+    registration_fields(tokens, at + 4, &mut each)?;
+    (!each.name.is_empty()).then_some(each)
+}
+
+fn pushed(tokens: &[Spanned], at: usize) -> Option<Registered> {
+    let (Some(Token::Mark(b'.')), Some(Token::Word("push")), Some(Token::Mark(b'('))) = (
+        tokens.get(at + 1).map(|token| &token.0),
+        tokens.get(at + 2).map(|token| &token.0),
+        tokens.get(at + 3).map(|token| &token.0),
+    ) else {
+        return None;
+    };
+    let mut each = Registered::default();
+    registration_fields(tokens, at + 4, &mut each)?;
+    (!each.name.is_empty() && !each.function.is_empty()).then_some(each)
+}
+
+fn registration_fields(tokens: &[Spanned], open: usize, each: &mut Registered) -> Option<()> {
+    let end = closing(tokens, open, b'{', b'}')?;
+    let mut index = open + 1;
+    while index + 2 < end {
         if let (Token::Word(key), Token::Mark(b':')) = (&tokens[index].0, &tokens[index + 1].0) {
             let value = &tokens[index + 2].0;
             match (*key, value) {
+                ("fn", Token::Word(word)) => each.function = word.to_string(),
                 ("name", Token::Text(text)) => each.name = text.clone(),
                 ("requiresTrust", Token::Word(word)) => each.trusted = *word == "true",
                 ("aliases" | "dependencies", Token::Mark(b'[')) => {
@@ -204,7 +228,7 @@ fn registration(tokens: &[Spanned], at: usize) -> Option<Registered> {
         }
         index += 1;
     }
-    (!each.name.is_empty()).then_some(each)
+    Some(())
 }
 
 const BEFORE_EXPRESSION: &[&str] = &[
@@ -434,6 +458,71 @@ registerScriptlet(editFn, { name: 'edit.fn', dependencies: [ Parser ] });";
         assert!(decoded(edit).starts_with("async function editFn(text) {"));
         assert_eq!(edit.dependencies, ["parser.fn"]);
     }
+
+    #[test]
+    fn a_pushed_builtin_scriptlet_comes_whole_with_its_aliases_trust_and_dependencies() {
+        let helper = r#"
+function replaceNodeTextFn(nodeName = '', pattern = '') {
+    return nodeName + pattern;
+}
+builtinScriptlets.push({
+    name: 'replace-node-text.fn',
+    fn: replaceNodeTextFn,
+    dependencies: [
+        'safe-self.fn',
+    ],
+});
+builtinScriptlets.push({
+    name: 'remove-node-text.js',
+    aliases: [
+        'rmnt.js',
+    ],
+    fn: removeNodeText,
+    world: 'ISOLATED',
+    dependencies: [
+        'replace-node-text.fn',
+    ],
+});
+function removeNodeText(nodeName, includes, ...extraArgs) {
+    replaceNodeTextFn(nodeName, '', '', 'includes', includes || '', ...extraArgs);
+}
+builtinScriptlets.push({
+    name: 'trusted-replace-node-text.js',
+    requiresTrust: true,
+    aliases: [
+        'rpnt.js',
+    ],
+    fn: replaceNodeText,
+    world: 'ISOLATED',
+    dependencies: [
+        'replace-node-text.fn',
+    ],
+});
+function replaceNodeText(...args) {
+    replaceNodeTextFn(...args);
+}
+"#;
+        let resources = resources(&[helper.to_string()]);
+        assert_eq!(resources.len(), 3);
+        let rmnt = resources
+            .iter()
+            .find(|each| each.name == "remove-node-text.js")
+            .unwrap();
+        assert_eq!(rmnt.aliases, ["rmnt.js"]);
+        assert_eq!(rmnt.dependencies, ["replace-node-text.fn"]);
+        assert!(rmnt.permission.is_injectable_by(PermissionMask::default()));
+        assert!(decoded(rmnt).starts_with("function removeNodeText("));
+        let rpnt = resources
+            .iter()
+            .find(|each| each.name == "trusted-replace-node-text.js")
+            .unwrap();
+        assert_eq!(rpnt.aliases, ["rpnt.js"]);
+        assert!(
+            rpnt.permission
+                .is_injectable_by(PermissionMask::from_bits(TRUSTED))
+        );
+        assert!(!rpnt.permission.is_injectable_by(PermissionMask::default()));
+    }
 }
 #[cfg(test)]
 mod properties {
@@ -445,6 +534,8 @@ mod properties {
             Just("class ".to_string()),
             Just("async ".to_string()),
             Just("registerScriptlet(".to_string()),
+            Just("builtinScriptlets.push({".to_string()),
+            Just("fn: ".to_string()),
             Just("name: ".to_string()),
             Just("aliases: [".to_string()),
             Just("import x from '../a.js';".to_string()),
