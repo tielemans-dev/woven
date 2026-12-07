@@ -467,6 +467,13 @@ source_set("tile_rule") {
   deps = [ "//base" ]
 }
 
+source_set("session_keep_rule") {
+  sources = [
+    "session_keep_rule.cc",
+    "session_keep_rule.h",
+  ]
+}
+
 source_set("launch_space_rule") {
   sources = [
     "launch_space_rule.cc",
@@ -1300,6 +1307,7 @@ source_set("browser_core") {
     ":sync_trouble",
     ":link_card_rule",
     ":launch_space_rule",
+    ":session_keep_rule",
     ":tile_rule",
     ":share_snapshot",
     ":shortcut_key",
@@ -1621,6 +1629,7 @@ test("browser_core_unittests") {
     "handed_place_unittest.cc",
     "tile_rule_unittest.cc",
     "launch_space_rule_unittest.cc",
+    "session_keep_rule_unittest.cc",
     "live_folder_rule_unittest.cc",
     "mojo_once_for_testing.h",
     "native_ad_block_lists_unittest.cc",
@@ -1724,6 +1733,7 @@ test("browser_core_unittests") {
     ":handed_history",
     ":handed_place",
     ":launch_space_rule",
+    ":session_keep_rule",
     ":tile_rule",
     ":dialog_take_back_rule",
     ":overlay_lend",

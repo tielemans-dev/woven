@@ -42,6 +42,7 @@
 #include "browser_core/host.h"
 #include "browser_core/launch_space_rule.h"
 #include "browser_core/profiles.h"
+#include "browser_core/session_keep_rule.h"
 #include "browser_core/sidebar_backups.h"
 #include "browser_core/space.h"
 #include "browser_core/sync_settings.h"
@@ -1218,20 +1219,27 @@ class Saver : public base::ImportantFileWriter::BackgroundDataSerializer {
   }
 
   void Changed() {
-    if (!kept_) {
+    if (keep_.saves()) {
       writer_.ScheduleWriteWithBackgroundDataSerializer(this);
     }
   }
 
   void Keep() {
-    if (!kept_) {
+    if (keep_.saves()) {
       writer_.ScheduleWriteWithBackgroundDataSerializer(this);
       writer_.DoScheduledWrite();
-      kept_ = true;
+      keep_.Keep();
     }
   }
 
-  bool kept() const { return kept_; }
+  void Resume(const SessionKeepRule::Windows& windows) {
+    if (keep_.Resume(windows)) {
+      fprintf(stderr, "browser: session saved again after a close was called off\n");
+      Changed();
+    }
+  }
+
+  bool kept() const { return !keep_.saves(); }
 
   void Flush() {
     if (writer_.HasPendingWrite()) {
@@ -1335,12 +1343,14 @@ class Saver : public base::ImportantFileWriter::BackgroundDataSerializer {
   void OnClosingAll(bool closing) {
     if (closing) {
       ForgetActiveProfiles();
+    } else {
+      ResumeSession();
     }
-    if (!closing || kept_ ||
+    if (!closing || !keep_.saves() ||
         browser_shutdown::GetShutdownType() != browser_shutdown::ShutdownType::kEndSession) {
       return;
     }
-    kept_ = true;
+    keep_.Keep();
     if (std::optional<std::string> json = ToJson(Collect())) {
       base::ImportantFileWriter::WriteFileAtomically(writer_.path(), *json);
     }
@@ -1422,7 +1432,7 @@ class Saver : public base::ImportantFileWriter::BackgroundDataSerializer {
   base::ImportantFileWriter writer_;
   base::CallbackListSubscription closing_all_;
   std::optional<Saved> loaded_;
-  bool kept_ = false;
+  SessionKeepRule keep_;
   std::map<std::string, Sidebar> sidebars_;
 };
 
@@ -1450,6 +1460,19 @@ void KeepSession() {
   if (g_saver) {
     g_saver->Keep();
   }
+}
+
+void ResumeSession() {
+  if (!g_saver) {
+    return;
+  }
+  SessionKeepRule::Windows windows{.quitting = browser_shutdown::IsTryingToQuit()};
+  for (const Window* window : Window::All()) {
+    if (!window->own_space()) {
+      (window->closing() ? windows.regular_closing : windows.regular_open) = true;
+    }
+  }
+  g_saver->Resume(windows);
 }
 
 void FlushSession() {

@@ -97,6 +97,10 @@ void SessionChanged();
 
 void KeepSession();
 
+// Starts saving again after a close or quit that kept the session was called
+// off, once no regular window is still closing and one is left open.
+void ResumeSession();
+
 void FlushSession();
 
 bool SessionKept();

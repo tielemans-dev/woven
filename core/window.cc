@@ -3220,6 +3220,7 @@ void Window::OnCloseStopped(bool closing) {
   }
   closing_ = false;
   close_stopped_ = {};
+  ResumeSession();
 }
 
 bool Window::KeepsBrowsers() const {
@@ -3313,6 +3314,7 @@ void Window::Destroy() {
   } else if (std::ranges::any_of(Windows(), [](const auto& entry) {
                return !entry.second->own_space_;
              })) {
+    ResumeSession();
     SessionChanged();
   }
   if (!browser_shutdown::IsTryingToQuit()) {
