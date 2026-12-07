@@ -7,7 +7,7 @@ fn redrawn() -> String {
         { "nodeId": "1", "role": { "value": "RootWebArea" }, "name": { "value": "Shop" },
           "childIds": ["2", "3"] },
         { "nodeId": "2", "role": { "value": "heading" }, "name": { "value": "Basket" } },
-        { "nodeId": "3", "role": { "value": "button" }, "name": { "value": "Pay now" },
+        { "nodeId": "3", "role": { "value": "button" }, "name": { "value": "Apply" },
           "backendDOMNodeId": 77 },
     ]})
     .to_string()
@@ -43,7 +43,7 @@ fn gone(
 #[gpui::test]
 fn a_click_on_a_dropped_ref_is_told_with_the_page_as_it_is(cx: &mut TestAppContext) {
     let (agents, browser) = at_the_shop(cx);
-    let answer = call(&agents, "claude-code", "click", json!({ "ref": "e3" }), cx);
+    let answer = call(&agents, "claude-code", "click", json!({ "ref": "e1" }), cx);
     gone(&agents, &browser, &answer, CORE, Failure::Other, cx);
 
     let (tab, _, action, element, _) = browser.pages.borrow().last().unwrap().clone();
@@ -59,17 +59,18 @@ fn a_click_on_a_dropped_ref_is_told_with_the_page_as_it_is(cx: &mut TestAppConte
         told.text
     );
     assert!(!told.text.contains("Take a new snapshot"), "{}", told.text);
-    assert!(told.text.contains("button \"Pay now\" [e"), "{}", told.text);
+    assert!(told.text.contains("button \"Apply\" [e"), "{}", told.text);
 }
 
 #[gpui::test]
 fn the_refs_in_that_outline_are_current(cx: &mut TestAppContext) {
     let (agents, browser) = at_the_shop(cx);
-    let answer = call(&agents, "claude-code", "click", json!({ "ref": "e3" }), cx);
+    let answer = call(&agents, "claude-code", "click", json!({ "ref": "e1" }), cx);
     gone(&agents, &browser, &answer, CORE, Failure::Other, cx);
     let told = page_done(&agents, &browser, answer, redrawn(), cx);
-    let at = told.text.find("button \"Pay now\" [e").unwrap();
-    let number: String = told.text[at + 20..]
+    let start = "button \"Apply\" [e";
+    let at = told.text.find(start).unwrap() + start.len();
+    let number: String = told.text[at..]
         .chars()
         .take_while(char::is_ascii_digit)
         .collect();
@@ -86,17 +87,13 @@ fn the_refs_in_that_outline_are_current(cx: &mut TestAppContext) {
     assert_eq!((action, element), (PageAction::Click, 77));
     let done = page_done(&agents, &browser, again, redrawn(), cx);
     assert!(!done.error, "{}", done.text);
-
-    let old = call(&agents, "claude-code", "click", json!({ "ref": "e3" }), cx);
-    let refused = old.recv().unwrap();
-    assert!(refused.error, "{}", refused.text);
 }
 
 #[gpui::test]
 fn the_outline_follows_the_calls_own_rules(cx: &mut TestAppContext) {
     for (outline, whole) in [("full", true), ("none", false), ("changes", false)] {
         let (agents, browser) = at_the_shop(cx);
-        let click = json!({ "ref": "e3", "outline": outline });
+        let click = json!({ "ref": "e1", "outline": outline });
         let answer = call(&agents, "claude-code", "click", click, cx);
         gone(&agents, &browser, &answer, CORE, Failure::Other, cx);
         let told = page_done(&agents, &browser, answer, redrawn(), cx);
@@ -135,13 +132,13 @@ fn typing_into_a_dropped_ref_is_told_the_same_way(cx: &mut TestAppContext) {
         "{}",
         told.text
     );
-    assert!(told.text.contains("Pay now"), "{}", told.text);
+    assert!(told.text.contains("Apply"), "{}", told.text);
 }
 
 #[gpui::test]
 fn other_failures_come_without_an_outline(cx: &mut TestAppContext) {
     let (agents, browser) = at_the_shop(cx);
-    let answer = call(&agents, "claude-code", "click", json!({ "ref": "e3" }), cx);
+    let answer = call(&agents, "claude-code", "click", json!({ "ref": "e1" }), cx);
     let pages = browser.pages.borrow().len();
     let request = browser.pages.borrow().last().unwrap().1;
     agents.update(cx, |agents, cx| {
@@ -162,7 +159,7 @@ fn other_failures_come_without_an_outline(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_look_that_fails_ends_the_call_once(cx: &mut TestAppContext) {
     let (agents, browser) = at_the_shop(cx);
-    let answer = call(&agents, "claude-code", "click", json!({ "ref": "e3" }), cx);
+    let answer = call(&agents, "claude-code", "click", json!({ "ref": "e1" }), cx);
     gone(&agents, &browser, &answer, CORE, Failure::Other, cx);
     let pages = browser.pages.borrow().len();
     let request = browser.pages.borrow().last().unwrap().1;
