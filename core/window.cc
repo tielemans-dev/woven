@@ -2102,6 +2102,13 @@ void Window::Show(content::WebContents* contents, const gfx::Rect& frame) {
   const bc_id freed = left && Picturing(left) ? left : 0;
   PasswordOffer::Moving moving(freed);
   HoldPictured();
+#if BUILDFLAG(IS_MAC)
+  // Pages in the window's compositor (#4389): the window's layers change before the page is
+  // shown, so the compositor's first frame after the switch already has it.
+  static const bool lay_out_first = getenv("BROWSER_SHARED_COMPOSITOR");
+#else
+  constexpr bool lay_out_first = false;
+#endif
   if (leaving != contents) {
     // Spike probe (#4389): asked before the page is shown, so its first frame is the one timed.
     if (content::RenderWidgetHostView* arriving = contents->GetRenderWidgetHostView()) {
@@ -2116,7 +2123,9 @@ void Window::Show(content::WebContents* contents, const gfx::Rect& frame) {
                                                 },
                                                 asked));
     }
-    tabs->ActivateTabAt(tabs->GetIndexOfWebContents(contents));
+    if (!lay_out_first) {
+      tabs->ActivateTabAt(tabs->GetIndexOfWebContents(contents));
+    }
   }
   const bc_id tab = Tab::IdOf(contents);
   std::vector<bc_id> panes = PanesWith(tab);
@@ -2141,6 +2150,9 @@ void Window::Show(content::WebContents* contents, const gfx::Rect& frame) {
   }
   if (!platform::PagesHeldForResize(widget_.get())) {
     LayOutPage();
+  }
+  if (lay_out_first && leaving != contents) {
+    tabs->ActivateTabAt(tabs->GetIndexOfWebContents(contents));
   }
   for (bc_id pane : taken) {
     tiles::PlacedByWindow(pane);

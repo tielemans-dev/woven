@@ -4,10 +4,12 @@
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include "base/apple/foundation_util.h"
 #include "base/functional/callback.h"
@@ -344,25 +346,48 @@ gfx::RoundedCornersF CornersOf(NSView* view) {
       held->layer()->SetVisible(false);
     }
   }
+  // Each property is set only when it changes, so a switch commits the window's layers once.
+  std::vector<ui::Layer*> order;
   for (NSView* page in self.subviews) {
     browser_core::platform::PageLayer* held = browser_core::platform::PageLayerOf(page);
     if (!held || !held->In(window)) {
       continue;
     }
     ui::Layer* layer = held->layer();
+    order.push_back(layer);
     const NSRect frame = page.frame;
-    layer->SetBounds(gfx::Rect(NSMinX(frame), NSMinY(frame), NSWidth(frame), NSHeight(frame)));
-    layer->SetRoundedCornerRadius(browser_core::platform::CornersOf(page));
-    layer->SetIsFastRoundedCorner(true);
+    const gfx::Rect bounds(NSMinX(frame), NSMinY(frame), NSWidth(frame), NSHeight(frame));
+    if (layer->bounds() != bounds) {
+      layer->SetBounds(bounds);
+    }
+    const gfx::RoundedCornersF corners = browser_core::platform::CornersOf(page);
+    if (layer->rounded_corner_radii() != corners) {
+      layer->SetRoundedCornerRadius(corners);
+      layer->SetIsFastRoundedCorner(true);
+    }
     gfx::Transform transform;
     if (scale != 1 && [scaled containsObject:page]) {
       transform.Translate((1 - scale) * (about.x - NSMinX(frame)),
                           (1 - scale) * (about.y - NSMinY(frame)));
       transform.Scale(scale, scale);
     }
-    layer->SetTransform(transform);
-    layer->SetVisible(!page.hidden);
-    window->StackAtTop(layer);
+    if (layer->transform() != transform) {
+      layer->SetTransform(transform);
+    }
+    if (layer->visible() != !page.hidden) {
+      layer->SetVisible(!page.hidden);
+    }
+  }
+  std::vector<ui::Layer*> stacked;
+  for (ui::Layer* child : window->children()) {
+    if (std::ranges::contains(order, child)) {
+      stacked.push_back(child);
+    }
+  }
+  if (stacked != order) {
+    for (ui::Layer* layer : order) {
+      window->StackAtTop(layer);
+    }
   }
 }
 
@@ -598,14 +623,6 @@ void HoldLeaving(BrowserCoreWindowView* view,
       kLeavingAtMost);
 }
 
-// With pages in the window's compositor, a switch needs no hold: the compositor's next frame has
-// the arriving page's last frame, or waits for its new one, as Chrome's tab switches do.
-void LetLeavingGoNow(BrowserCoreWindowView* view) {
-  ++view.holds;
-  [view.awaited removeAllObjects];
-  [view letLeavingGo];
-}
-
 bool SamePages(NSArray<BrowserCorePane*>* shown, base::span<const Pane> panes) {
   if (shown.count != panes.size()) {
     return false;
@@ -712,7 +729,8 @@ void ShowPages(views::Widget* widget,
       continue;
     }
     const bool kept = [view.leaving containsObject:subview];
-    if (!arriving && !(kept && (view.awaited.count > 0 || view.leavingGone))) {
+    // With pages in the window's compositor, one frame draws both, so nothing is held.
+    if (view.windowLayer || (!arriving && !(kept && (view.awaited.count > 0 || view.leavingGone)))) {
       [view.leaving removeObject:subview];
       [subview removeFromSuperview];
       continue;
@@ -824,9 +842,7 @@ void ShowPages(views::Widget* widget,
   if ((!had_page && !panes.empty()) || arriving) {
     UpdateOcclusion(view.window);
   }
-  if (holding && view.windowLayer) {
-    LetLeavingGoNow(view);
-  } else if (holding) {
+  if (holding) {
     HoldLeaving(view, panes, arrivals);
   }
 }
