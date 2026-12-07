@@ -16529,8 +16529,8 @@ mod reply_tabs;
 mod searches;
 mod sensitive;
 mod sign_ins;
-#[cfg(unix)]
 mod stale_refs;
+#[cfg(unix)]
 mod strands;
 mod switched;
 mod switches;
