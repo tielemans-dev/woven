@@ -224,10 +224,7 @@ pub fn made_up(kind: &str, mac: bool) -> Vec<PageMenuItem> {
             ),
             row(
                 50102,
-                &os(
-                    "Open Link in Private Window",
-                    "Open link in private window",
-                ),
+                &os("Open Link in Private Window", "Open link in private window"),
             ),
             line(),
             row(50103, &os("Save Link As…", "Save link as…")),
