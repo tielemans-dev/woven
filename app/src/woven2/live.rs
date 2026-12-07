@@ -70,6 +70,7 @@ pub(super) fn downloads(fetches: &[Fetch]) -> Vec<Download> {
             },
             received: fetch.received.max(0) as u64,
             total: fetch.total.max(0) as u64,
+            removed: fetch.removed,
         })
         .collect()
 }
@@ -270,7 +271,12 @@ pub(super) fn act(shell: &Entity<Shell>, engine: &Engine, action: SheetAction, c
             engine.set_folder_open(folder, !open, cx);
         }
         SheetAction::OpenDownload(download) => {
-            engine.act_on_download(download, DownloadAction::Open, cx)
+            let there = (shell.read(cx).downloads().iter())
+                .find(|each| each.id == download)
+                .is_some_and(|each| !each.removed);
+            if there {
+                engine.act_on_download(download, DownloadAction::Open, cx)
+            }
         }
         SheetAction::Downloads => open_downloads_folder(shell, cx),
         SheetAction::Reopen(tab) => {
@@ -347,6 +353,7 @@ mod tests {
             started: 0.,
             profile: 1,
             private: false,
+            removed: false,
         }
     }
 
@@ -363,6 +370,21 @@ mod tests {
         assert!(shown[0].active() && !shown[1].active());
         assert_eq!((shown[0].received, shown[0].total), (25, 100));
         assert_eq!((shown[2].received, shown[2].total), (5, 0));
+    }
+
+    #[test]
+    fn a_download_whose_file_went_is_listed_as_removed() {
+        let gone = Fetch {
+            removed: true,
+            path: "/tmp/file-2.pdf".into(),
+            ..fetch(2, DownloadState::Done, 100, 100)
+        };
+        assert!(!gone.has_file());
+        let shown = downloads(&[fetch(1, DownloadState::Done, 1, 1), gone]);
+        assert_eq!(
+            shown.iter().map(|d| d.removed).collect::<Vec<_>>(),
+            [false, true]
+        );
     }
 
     #[test]

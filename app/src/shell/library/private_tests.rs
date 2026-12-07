@@ -19,6 +19,7 @@ fn download(id: u64, name: &str, profile: u64, private: bool, state: DownloadSta
         started: id as f64,
         profile,
         private,
+        removed: false,
     }
 }
 

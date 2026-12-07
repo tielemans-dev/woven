@@ -174,6 +174,7 @@ typedef struct bc_download {
   double started;
   bc_id profile;
   bool off_the_record;
+  bool file_removed;
 } bc_download;
 
 typedef struct bc_agent_download {

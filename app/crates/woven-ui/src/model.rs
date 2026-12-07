@@ -276,6 +276,7 @@ pub struct Download {
     pub progress: Option<f32>,
     pub received: u64,
     pub total: u64,
+    pub removed: bool,
 }
 
 impl Download {

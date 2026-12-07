@@ -175,6 +175,9 @@ pub fn extension(name: &str) -> String {
 }
 
 pub fn download_cue(download: &model::Download) -> String {
+    if download.removed {
+        return "Deleted".to_string();
+    }
     match (download.progress, download.total) {
         (Some(progress), _) => format!("{}%", (progress * 100.).round() as u32),
         (None, 0) => "Finder".to_string(),
@@ -2325,6 +2328,12 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(download_cue(&running), "68%");
+        let gone = model::Download {
+            total: 142_000,
+            removed: true,
+            ..Default::default()
+        };
+        assert_eq!(download_cue(&gone), "Deleted");
     }
 
     #[test]

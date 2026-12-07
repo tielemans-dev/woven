@@ -142,6 +142,13 @@ pub struct Download {
     pub started: f64,
     pub profile: u64,
     pub private: bool,
+    pub removed: bool,
+}
+
+impl Download {
+    pub fn has_file(&self) -> bool {
+        self.state == DownloadState::Done && !self.removed && !self.path.is_empty()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -861,9 +868,7 @@ impl Shell {
                     .filter(|(_, each)| query.is_empty() || found(&each.name))
                     .map(|(index, each)| (tile(Medium::Capture(index)), each.saved));
                 let downloads = (self.downloads.iter().enumerate())
-                    .filter(|(_, each)| {
-                        each.state == DownloadState::Done && !each.held && !each.path.is_empty()
-                    })
+                    .filter(|(_, each)| each.has_file() && !each.held)
                     .filter(|(_, each)| is_video(&each.name).is_some())
                     .filter(|(_, each)| query.is_empty() || found(&each.name) || found(&each.url))
                     .map(|(index, each)| (tile(Medium::Download(index)), each.started));
@@ -1390,6 +1395,7 @@ mod tests {
             started: 0.,
             profile: 0,
             private: false,
+            removed: false,
         }
     }
 
@@ -1399,6 +1405,22 @@ mod tests {
             total,
             ..download(DownloadState::Running, false)
         }
+    }
+
+    #[test]
+    fn only_a_finished_download_whose_file_is_there_has_one() {
+        let path = |each: Download| Download {
+            path: "/tmp/a.zip".into(),
+            ..each
+        };
+        assert!(path(download(DownloadState::Done, false)).has_file());
+        assert!(!download(DownloadState::Done, false).has_file());
+        assert!(!path(download(DownloadState::Running, false)).has_file());
+        let gone = Download {
+            removed: true,
+            ..path(download(DownloadState::Done, false))
+        };
+        assert!(!gone.has_file());
     }
 
     #[test]

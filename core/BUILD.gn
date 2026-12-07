@@ -900,6 +900,17 @@ source_set("agent_download_hold") {
   ]
 }
 
+source_set("download_file_removed") {
+  sources = [
+    "download_file_removed.cc",
+    "download_file_removed.h",
+  ]
+  deps = [
+    "//base",
+    "//components/download/public/common:public",
+  ]
+}
+
 source_set("closing_way_back") {
   sources = [
     "closing_way_back.cc",
@@ -1289,6 +1300,7 @@ source_set("browser_core") {
     ":search_default",
     ":select_choices",
     ":agent_download_hold",
+    ":download_file_removed",
     ":agent_job_voter",
     ":sidebar_backups",
     ":system_stores",
@@ -1661,6 +1673,7 @@ test("browser_core_unittests") {
     "error_page_unittest.cc",
     "agent_splash_rule_unittest.cc",
     "agent_download_hold_unittest.cc",
+    "download_file_removed_unittest.cc",
     "agent_reply_limit_unittest.cc",
     "agent_job_voter_unittest.cc",
     "quit_stores_wait_unittest.cc",
@@ -1770,6 +1783,7 @@ test("browser_core_unittests") {
     ":error_page",
     ":agent_splash_rule",
     ":agent_download_hold",
+    ":download_file_removed",
     ":agent_job_voter",
     ":agent_reply_limit",
     ":quit_stores_wait",

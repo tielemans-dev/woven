@@ -176,6 +176,7 @@ mod tests {
             started: 0.,
             profile: 0,
             private: false,
+            removed: false,
         }
     }
 

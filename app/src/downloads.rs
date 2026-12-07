@@ -36,6 +36,7 @@ pub(crate) unsafe extern "C" fn downloads_changed(
             started: download.started,
             profile: download.profile,
             private: download.off_the_record,
+            removed: download.file_removed,
         })
         .collect();
     update_shells(|shell, cx| shell.set_downloads(downloads.clone(), cx));
