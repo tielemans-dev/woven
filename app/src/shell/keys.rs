@@ -148,9 +148,13 @@ fn valid(key: &str) -> bool {
 }
 
 fn bindings_of(key: &str, command: Command, action: Box<dyn Action>, cx: &App) -> Vec<KeyBinding> {
-    let contexts: &[&str] = match super::commands::moves_pane(command) {
-        true => &[KEY_CONTEXT, crate::dialog::KEY_CONTEXT],
-        false => &[KEY_CONTEXT],
+    let contexts: &[&str] = match (
+        super::commands::moves_pane(command),
+        super::commands::window_level(command),
+    ) {
+        (true, _) => &[KEY_CONTEXT, crate::dialog::KEY_CONTEXT],
+        (_, true) => &[KEY_CONTEXT, super::commands::OVERLAY_KEY_CONTEXT],
+        _ => &[KEY_CONTEXT],
     };
     let mut bindings = Vec::new();
     for &context_name in contexts {
@@ -1049,6 +1053,52 @@ mod tests {
                 .track_focus(&self.0)
                 .size_full()
         }
+    }
+
+    #[gpui::test]
+    fn the_window_keys_reach_the_shell_from_the_one_field_overlay_but_the_page_keys_dont(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::text_input::TextInput;
+        use gpui::Focusable;
+
+        struct Overlay(gpui::Entity<TextInput>);
+
+        impl Render for Overlay {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .key_context(crate::shell::OVERLAY_KEY_CONTEXT)
+                    .size_full()
+                    .child(self.0.clone())
+            }
+        }
+
+        let ran: Rc<RefCell<Vec<Command>>> = Rc::default();
+        let runs = ran.clone();
+        cx.update(|cx| {
+            crate::text_input::bind_keys(cx);
+            cx.bind_keys(key_bindings(cx));
+            cx.on_action(move |run: &Run, _| runs.borrow_mut().push(run.0));
+        });
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |window, cx| {
+                cx.new(|cx| {
+                    let input = cx.new(|cx| TextInput::new("", cx));
+                    window.focus(&input.read(cx).focus_handle(cx), cx);
+                    Overlay(input)
+                })
+            })
+        });
+        let mut cx = VisualTestContext::from_window(window.unwrap().into(), cx);
+        cx.simulate_keystrokes("ctrl-shift-w");
+        cx.simulate_keystrokes("ctrl-n");
+        cx.simulate_keystrokes("ctrl-q");
+        assert_eq!(
+            ran.take(),
+            [Command::CloseWindow, Command::NewWindow, Command::Quit]
+        );
+        cx.simulate_keystrokes("ctrl-shift-t");
+        assert_eq!(ran.take(), [], "the page's keys stay with the field");
     }
 
     #[gpui::test]

@@ -383,7 +383,9 @@ impl Render for Modal {
         } else {
             self.drawn_hidden = self.opened_at.is_some();
         }
-        let root = (div().id("ui2-modal").size_full()).children(woven_ui::probe::frame());
+        let root = (div().id("ui2-modal").size_full())
+            .key_context(browser::shell::OVERLAY_KEY_CONTEXT)
+            .children(woven_ui::probe::frame());
         match (self.shown, &self.stage) {
             (Some(Shown::Stage { .. }), Some(stage)) => root.child(stage.clone()),
             (Some(Shown::Thread { .. }), _) => match &self.thread {

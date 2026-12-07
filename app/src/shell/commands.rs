@@ -1039,6 +1039,20 @@ pub(super) fn moves_pane(command: Command) -> bool {
 
 pub const KEY_CONTEXT: &str = "Browser";
 
+pub const OVERLAY_KEY_CONTEXT: &str = "BrowserOverlay";
+
+pub(super) fn window_level(command: Command) -> bool {
+    matches!(
+        command,
+        Command::CloseWindow
+            | Command::Quit
+            | Command::NewWindow
+            | Command::NewPrivateWindow
+            | Command::NewLittleWindow
+            | Command::NewBlankWindow
+    )
+}
+
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys(keys::key_bindings(cx));
     cx.bind_keys([

@@ -187,7 +187,7 @@ pub use command_names::{BLANK_WINDOW_ITEM, STAY_ON_TOP};
 use commands::ShellHandle;
 pub use commands::{
     BAR_ROWS, BAR_TABS_SHOWN, BarCommand, BarSpace, BarTab, CancelName, Command, KEY_CONTEXT,
-    KeepName, Match, Run, agents_page_shown, bar_commands, bind_keys, copy_from_bar,
+    KeepName, Match, OVERLAY_KEY_CONTEXT, Run, agents_page_shown, bar_commands, bind_keys, copy_from_bar,
     copy_url_of_preview, find_commands, key_name, keystroke_keys, keystroke_label, menu_item,
     pane_added, pressed_label, run_from_bar, shown_tab, window_became_key, with_named_rows,
 };
