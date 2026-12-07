@@ -287,7 +287,7 @@ perf_session() {
     sed -n "/^browser: drive $step: /,\$p" "$log" |
       sed -n 's/^browser: new window first frame at \([0-9.]*\) ms$/\1/p' | head -1 >> "$perf_dir/newwindow"
     opened=$(grep '^browser: window opened ' "$log" | tail -1 | cut -d' ' -f4)
-    expect_late '^browser: resting field has the keyboard$' "⌘N's window didn't give its resting bar the caret"
+    expect_late '^browser: field Search or enter address has the keyboard$' "⌘N's window didn't give its field the caret"
     send key w cmd shift
     expect "^browser: window closed $opened\$" "⇧⌘W didn't close ⌘N's window"
   done
