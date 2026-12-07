@@ -2091,7 +2091,7 @@ mod tests {
         let body = outline.split("\n\n").nth(1).unwrap();
         assert!(
             body.starts_with(
-                "- dialog \"Cookies\"\n  - button \"Accept all\" [e1]\n  - button \"Reject\" [e2]\n- paragraph"
+                "- dialog \"Cookies\" [e1]\n  - button \"Accept all\" [e2]\n  - button \"Reject\" [e3]\n- paragraph"
             ),
             "{body}"
         );
@@ -2111,7 +2111,7 @@ mod tests {
             let nodes = long_page_with_late(dialog);
             let outline = outline(&tab(), &nodes, &mut Refs::default(), None).text();
             let body = outline.split("\n\n").nth(1).unwrap();
-            assert!(body.contains("Consent"), "{role}");
+            assert!(body.contains("Accept all"), "{role}");
             assert!(
                 body.find("Accept all") < body.find("Paragraph 10"),
                 "{role}"
