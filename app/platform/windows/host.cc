@@ -3415,6 +3415,13 @@ void host_forget_window(void* ui_view) {
   if (g_mini_bar_over == ui_view) {
     host_hide_mini_bar();
   }
+  if (g_toast_over == ui_view) {
+    host_hide_toast();
+  }
+  if (g_link_shown_over == ui_view) {
+    g_link_shown_over = nullptr;
+    host_hide_link_target(0);
+  }
   g_pane_corners.erase(ui_view);
   g_page_lefts.erase(ui_view);
   std::erase(UiViews(), Hwnd(ui_view));
@@ -3604,8 +3611,8 @@ void host_hide_offer(void* ui_view) {
 void host_set_pane_corner(void* ui_view, double left, double right, double top) {
   g_pane_corners[ui_view] = {right, top};
   g_page_lefts[ui_view] = left;
-  if (g_toast_over == ui_view) {
-    PlaceToast();
+  if (HWND root = Root(ui_view)) {
+    PlaceCorners(root);
   }
 }
 
