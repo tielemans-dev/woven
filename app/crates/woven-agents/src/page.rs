@@ -193,6 +193,7 @@ pub fn outline(tab: &Tab, nodes: &[Value], refs: &mut Refs, part: Option<i64>) -
         by_id,
         field_names,
         refs,
+        held: Vec::new(),
         lines: Vec::new(),
         size: 0,
         password: false,
@@ -219,6 +220,19 @@ pub fn outline(tab: &Tab, nodes: &[Value], refs: &mut Refs, part: Option<i64>) -
         }
         _ => {
             if let Some(root) = root {
+                if part.is_none() {
+                    let mut open = Vec::new();
+                    walk.open_dialogs(root, 0, &mut open);
+                    for dialog in &open {
+                        walk.node(dialog, 0, "", 0);
+                    }
+                    if !open.is_empty() {
+                        notes.push(COVERED);
+                        walk.held = (open.iter())
+                            .filter_map(|dialog| dialog.get("nodeId")?.as_str())
+                            .collect();
+                    }
+                }
                 walk.node(root, 0, "", 0);
             }
         }
@@ -254,6 +268,8 @@ pub fn outline(tab: &Tab, nodes: &[Value], refs: &mut Refs, part: Option<i64>) -
     }
 }
 
+pub const COVERED: &str = "A dialog is open and covers the page: its outline comes first. Deal with \
+     it, by its buttons, before anything under it.";
 pub const CUT: &str = "The outline is cut here. snapshot with the ref of a part, such as a list or \
      the main region, outlines that part alone, and read_page reads the page's text.";
 pub const MOSTLY_CHANGED: &str = "Most of the outline's elements are new, though it reads much as \
@@ -574,6 +590,7 @@ struct Walk<'a> {
     by_id: HashMap<&'a str, &'a Value>,
     field_names: Vec<String>,
     refs: &'a mut Refs,
+    held: Vec<&'a str>,
     lines: Vec<Line>,
     size: usize,
     password: bool,
@@ -834,8 +851,26 @@ impl<'a> Walk<'a> {
         Some(())
     }
 
+    fn open_dialogs(&self, node: &Value, levels: usize, found: &mut Vec<&'a Value>) {
+        if levels > 200 {
+            return;
+        }
+        for child in self.children(node) {
+            let ignored = child.get("ignored").and_then(Value::as_bool) == Some(true);
+            let dialog = matches!(role(child), "dialog" | "alertdialog") || state(child, "modal");
+            if dialog && !ignored {
+                found.push(child);
+            } else {
+                self.open_dialogs(child, levels + 1, found);
+            }
+        }
+    }
+
     fn node(&mut self, node: &Value, depth: usize, parent_name: &str, levels: usize) {
         if levels > 200 || self.size > MAX_OUTLINE {
+            return;
+        }
+        if (node.get("nodeId").and_then(Value::as_str)).is_some_and(|id| self.held.contains(&id)) {
             return;
         }
         let ignored = node
@@ -2028,6 +2063,82 @@ mod tests {
         let outline = outline(&tab(), &nodes, &mut Refs::default(), None).text();
         assert!(outline.len() < MAX_OUTLINE + 1000);
         assert!(outline.ends_with(CUT));
+    }
+
+    fn long_page_with_late(dialog: Value) -> Vec<Value> {
+        let ids: Vec<String> = (10..5000).map(|id| id.to_string()).collect();
+        let mut children: Vec<&str> = ids.iter().map(String::as_str).collect();
+        children.push("2");
+        let mut nodes = vec![node("1", "RootWebArea", "Long", &children)];
+        nodes.extend(
+            ids.iter()
+                .map(|id| node(id, "paragraph", &format!("Paragraph {id}"), &[])),
+        );
+        nodes.push(dialog);
+        nodes.push(node("3", "button", "Accept all", &[]));
+        nodes.push(node("4", "button", "Reject", &[]));
+        for (at, node) in nodes.iter_mut().enumerate() {
+            node["backendDOMNodeId"] = json!(at + 100);
+        }
+        nodes
+    }
+
+    #[test]
+    fn a_late_dialog_is_outlined_first() {
+        let dialog = node("2", "dialog", "Cookies", &["3", "4"]);
+        let nodes = long_page_with_late(dialog);
+        let outline = outline(&tab(), &nodes, &mut Refs::default(), None).text();
+        let body = outline.split("\n\n").nth(1).unwrap();
+        assert!(
+            body.starts_with(
+                "- dialog \"Cookies\"\n  - button \"Accept all\" [e1]\n  - button \"Reject\" [e2]\n- paragraph"
+            ),
+            "{body}"
+        );
+        assert_eq!(outline.matches("Accept all").count(), 1);
+        assert!(outline.contains("Paragraph 10\n") || outline.contains("Paragraph 10"));
+        assert!(outline.contains(COVERED));
+        assert!(outline.contains(CUT));
+    }
+
+    #[test]
+    fn an_alert_dialog_and_a_modal_are_outlined_first_too() {
+        for (role, modal) in [("alertdialog", false), ("generic", true)] {
+            let mut dialog = node("2", role, "Consent", &["3", "4"]);
+            if modal {
+                dialog["properties"] = json!([{ "name": "modal", "value": { "value": true } }]);
+            }
+            let nodes = long_page_with_late(dialog);
+            let outline = outline(&tab(), &nodes, &mut Refs::default(), None).text();
+            let body = outline.split("\n\n").nth(1).unwrap();
+            assert!(body.contains("Consent"), "{role}");
+            assert!(
+                body.find("Accept all") < body.find("Paragraph 10"),
+                "{role}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_page_without_a_dialog_keeps_its_order() {
+        let nodes = vec![
+            node("1", "RootWebArea", "Page", &["2", "3"]),
+            node("2", "paragraph", "First", &[]),
+            node("3", "paragraph", "Second", &[]),
+        ];
+        let outline = outline(&tab(), &nodes, &mut Refs::default(), None).text();
+        assert!(outline.ends_with("- paragraph \"First\"\n- paragraph \"Second\""));
+        assert!(!outline.contains(COVERED));
+    }
+
+    #[test]
+    fn a_hidden_dialog_is_not_moved() {
+        let mut dialog = node("2", "dialog", "Cookies", &["3", "4"]);
+        dialog["ignored"] = json!(true);
+        let nodes = long_page_with_late(dialog);
+        let outline = outline(&tab(), &nodes, &mut Refs::default(), None).text();
+        assert!(!outline.contains(COVERED));
+        assert!(!outline.contains("Accept all"));
     }
 
     #[test]
