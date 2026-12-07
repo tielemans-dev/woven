@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::rc::Rc;
+use std::time::Instant;
 
 use browser::log;
 use browser::navigator::Navigator;
@@ -176,6 +177,26 @@ pub(crate) struct Modal {
     viewport: (f32, f32),
     ui_view: *mut c_void,
     placed: Option<Rect>,
+    opened_at: Option<Instant>,
+    opened_drew: bool,
+    drawn_hidden: bool,
+}
+
+impl Modal {
+    fn log_drawn(&mut self) {
+        if let Some(opened) = self.opened_at.filter(|_| !self.opened_drew) {
+            self.opened_drew = true;
+            let ms = opened.elapsed().as_secs_f64() * 1000.;
+            log!("browser: command bar frame drawn in {ms:.1} ms");
+        }
+    }
+
+    fn log_first_frame(&mut self) {
+        if let Some(opened) = self.opened_at.take() {
+            let ms = opened.elapsed().as_secs_f64() * 1000.;
+            log!("browser: command bar first frame in {ms:.1} ms");
+        }
+    }
 }
 
 pub(super) fn thread_rect(viewport: (f32, f32), sidebar: f32, folded: bool, docked: bool) -> Rect {
@@ -355,7 +376,13 @@ impl Modal {
 }
 
 impl Render for Modal {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.log_drawn();
+        if window.is_visible() {
+            self.log_first_frame();
+        } else {
+            self.drawn_hidden = self.opened_at.is_some();
+        }
         let root = (div().id("ui2-modal").size_full()).children(woven_ui::probe::frame());
         match (self.shown, &self.stage) {
             (Some(Shown::Stage { .. }), Some(stage)) => root.child(stage.clone()),
@@ -607,6 +634,12 @@ pub(crate) fn open_modal(cx: &mut App) -> Option<*mut c_void> {
                 modal.typed(window, cx)
             })
             .detach();
+            cx.observe_window_visibility(window, |modal: &mut Modal, visible, _, _| {
+                if visible.is_visible() && std::mem::take(&mut modal.drawn_hidden) {
+                    modal.log_first_frame();
+                }
+            })
+            .detach();
             cx.observe_window_appearance(window, |modal: &mut Modal, _, cx| {
                 modal.field.update(cx, |_, cx| cx.notify());
                 if let Some(stage) = &modal.stage {
@@ -629,6 +662,9 @@ pub(crate) fn open_modal(cx: &mut App) -> Option<*mut c_void> {
                 viewport: (0., 0.),
                 ui_view: std::ptr::null_mut(),
                 placed: None,
+                opened_at: None,
+                opened_drew: false,
+                drawn_hidden: false,
             }
         })
     });
@@ -732,6 +768,8 @@ fn field_with(
     let viewport = viewport(&snapshot, cx, window);
     let models = models(cx);
     _ = modal.update(cx, |modal, window_of, cx| {
+        modal.opened_at = Some(Instant::now());
+        modal.opened_drew = false;
         modal.shown = Some(Shown::Field {
             window,
             placement,
