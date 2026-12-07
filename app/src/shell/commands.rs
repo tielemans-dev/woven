@@ -2741,7 +2741,8 @@ mod tests {
         let host = Rc::new(Recorder::default());
         let browser: Rc<dyn Browser> = host.clone();
         let regular = cx.new(|cx| Shell::new(browser.clone(), cx));
-        let private = cx.new(|cx| Shell::private_window(browser, 1, "Private Window".into(), 1, cx));
+        let private =
+            cx.new(|cx| Shell::private_window(browser, 1, "Private Window".into(), 1, cx));
         let found = |shell: &gpui::Entity<Shell>, typed: &str, cx: &mut gpui::TestAppContext| {
             shell.read_with(cx, |shell, cx| {
                 find_commands(typed, &UserKeys::default(), |name, command| {
@@ -2797,7 +2798,8 @@ mod tests {
         let host = Rc::new(Recorder::default());
         let browser: Rc<dyn Browser> = host.clone();
         let regular = cx.new(|cx| Shell::new(browser.clone(), cx));
-        let private = cx.new(|cx| Shell::private_window(browser, 1, "Private Window".into(), 1, cx));
+        let private =
+            cx.new(|cx| Shell::private_window(browser, 1, "Private Window".into(), 1, cx));
         let found = |shell: &gpui::Entity<Shell>, typed: &str, cx: &mut gpui::TestAppContext| {
             shell.read_with(cx, |shell, cx| {
                 find_commands(typed, &UserKeys::default(), |name, command| {
@@ -3006,7 +3008,8 @@ mod tests {
         });
         assert_eq!(*host.notes.borrow(), [(2, None), (2, Some(10))]);
 
-        let private = cx.new(|cx| Shell::private_window(browser, 1, "Private Window".into(), 1, cx));
+        let private =
+            cx.new(|cx| Shell::private_window(browser, 1, "Private Window".into(), 1, cx));
         private.update(cx, |shell, cx| shell.run(Command::NewNote, "keys", cx));
         assert_eq!(
             host.notes.borrow().len(),
@@ -3132,7 +3135,8 @@ mod tests {
         assert_eq!(host.boards.borrow().len(), 1);
 
         let browser: Rc<dyn Browser> = host.clone();
-        let private = cx.new(|cx| Shell::private_window(browser, 1, "Private Window".into(), 1, cx));
+        let private =
+            cx.new(|cx| Shell::private_window(browser, 1, "Private Window".into(), 1, cx));
         private.update(cx, |shell, cx| {
             assert!(!shell.offers(Command::NewBoard));
             assert_eq!(shell.bar_name("New Board", Command::NewBoard, cx), None);
