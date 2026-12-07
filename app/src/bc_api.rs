@@ -39,6 +39,9 @@ macro_rules! entries {
 pub type ProfileSearchUrl =
     unsafe extern "C" fn(bc::bc_id, *const c_char, *mut c_char, usize) -> usize;
 
+pub type WindowIsTiled = unsafe extern "C" fn(bc::bc_id) -> bool;
+
 entries! {
+    window_is_tiled: WindowIsTiled;
     profile_search_url: ProfileSearchUrl;
 }

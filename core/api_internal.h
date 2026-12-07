@@ -27,6 +27,8 @@ class Window;
 
 namespace browser_core::api {
 
+bool WindowIsTiled(bc_id window);
+
 void ClosePictureInPicture(content::WebContents* contents);
 gfx::Rect ToRect(bc_rect rect);
 views::Widget* OpenWidget(bc_id id);

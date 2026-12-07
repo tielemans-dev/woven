@@ -75,7 +75,7 @@ pub(crate) fn round_window(ui_view: *mut c_void) {
     };
     let floating = unsafe {
         !bc::bc_window_is_maximized(id)
-            && !bc::bc_window_is_tiled(id)
+            && !crate::bc_api::window_is_tiled().is_some_and(|tiled| tiled(id))
             && !bc::bc_window_is_full_screen(id)
     };
     let radius = match floating {

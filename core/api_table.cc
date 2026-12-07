@@ -2,6 +2,7 @@
 #include <cstring>
 
 #include "base/compiler_specific.h"
+#include "browser_core/api_internal.h"
 #include "browser_core/host.h"
 #include "browser_core/public/browser_core.h"
 
@@ -23,6 +24,7 @@ bc_host CopyHost(const bc_host* host) {
 const bc_api* bc_get_api(uint32_t* size) {
   static const bc_api kApi = {
       .profile_search_url = &bc_profile_search_url,
+      .window_is_tiled = &browser_core::api::WindowIsTiled,
   };
   if (size) {
     *size = sizeof(kApi);
