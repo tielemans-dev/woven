@@ -348,6 +348,12 @@ import WebKit
     #expect(try site("github.com").query(of: URL(string: "https://example.com/search?q=ilo")) == nil)
   }
 
+  @Test func `a site brings no colour of its own, its favicon is the only colour`() {
+    for site in sites {
+      #expect(Mirror(reflecting: site).children.allSatisfy { !($0.value is UInt32) && !($0.value is UInt32?) })
+    }
+  }
+
   @Test func `the built-in sites are the computer's own list`() throws {
     let root = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../..").standardizedFileURL
     let core = try String(contentsOf: root.appending(path: "core/site_searches.cc"), encoding: .utf8)

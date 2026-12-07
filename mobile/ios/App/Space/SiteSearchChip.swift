@@ -26,13 +26,6 @@ extension Browser {
 }
 
 extension SiteSearch {
-  func chip(_ palette: Palette) -> (fill: Color, text: Color) {
-    guard let colour else { return (palette.accent, Palette.ink) }
-    let red = Double((colour >> 16) & 0xFF), green = Double((colour >> 8) & 0xFF), blue = Double(colour & 0xFF)
-    let light = (0.299 * red + 0.587 * green + 0.114 * blue) / 255
-    return (Color(hex: colour), light > 0.6 ? Palette.ink : .white)
-  }
-
   var home: URL? {
     URL(string: "https://" + host)
   }
@@ -44,20 +37,17 @@ struct SiteSearchChip: View {
   @Environment(\.palette) private var palette
 
   var body: some View {
-    let colours = site.chip(palette)
     HStack(spacing: 6) {
       SiteIcon(url: site.home, label: site.name, size: 16)
-        .padding(2)
-        .background(.white.opacity(0.92), in: .rect(cornerRadius: 6, style: .continuous))
       Text(site.name)
         .scaled(15, .semibold, relativeTo: .subheadline)
         .lineLimit(1)
     }
-    .foregroundStyle(colours.text)
+    .foregroundStyle(palette.text)
     .padding(.leading, 5)
     .padding(.trailing, 9)
     .frame(height: 30)
-    .background(colours.fill, in: .rect(cornerRadius: 10, style: .continuous))
+    .background(palette.plate, in: .rect(cornerRadius: 10, style: .continuous))
     .fixedSize()
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Searching \(site.name)")

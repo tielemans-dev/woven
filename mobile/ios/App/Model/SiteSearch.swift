@@ -4,7 +4,6 @@ nonisolated struct SiteSearch: Hashable, Identifiable, Sendable {
   var name: String
   var host: String
   var template: String
-  var colour: UInt32?
 
   var id: String { host }
 
@@ -71,24 +70,24 @@ nonisolated struct SiteSearch: Hashable, Identifiable, Sendable {
   }
 
   static let builtIn: [SiteSearch] = [
-    SiteSearch(name: "Google Drive", host: "drive.google.com", template: "https://drive.google.com/drive/search?q={searchTerms}", colour: 0xFBBC04),
-    SiteSearch(name: "Gmail", host: "mail.google.com", template: "https://mail.google.com/mail/u/0/#search/{searchTerms}", colour: 0xEA4335),
-    SiteSearch(name: "Google Maps", host: "maps.google.com", template: "https://www.google.com/maps/search/{searchTerms}", colour: 0x34A853),
-    SiteSearch(name: "Google Calendar", host: "calendar.google.com", template: "https://calendar.google.com/calendar/r/search?q={searchTerms}", colour: 0x4285F4),
-    SiteSearch(name: "Google Docs", host: "docs.google.com", template: "https://docs.google.com/document/u/0/?q={searchTerms}", colour: 0x4285F4),
-    SiteSearch(name: "Dropbox", host: "dropbox.com", template: "https://www.dropbox.com/search/personal?query={searchTerms}", colour: 0x0061FF),
-    SiteSearch(name: "Amazon", host: "amazon.com", template: "https://www.amazon.com/s?k={searchTerms}", colour: 0xFF9900),
+    SiteSearch(name: "Google Drive", host: "drive.google.com", template: "https://drive.google.com/drive/search?q={searchTerms}"),
+    SiteSearch(name: "Gmail", host: "mail.google.com", template: "https://mail.google.com/mail/u/0/#search/{searchTerms}"),
+    SiteSearch(name: "Google Maps", host: "maps.google.com", template: "https://www.google.com/maps/search/{searchTerms}"),
+    SiteSearch(name: "Google Calendar", host: "calendar.google.com", template: "https://calendar.google.com/calendar/r/search?q={searchTerms}"),
+    SiteSearch(name: "Google Docs", host: "docs.google.com", template: "https://docs.google.com/document/u/0/?q={searchTerms}"),
+    SiteSearch(name: "Dropbox", host: "dropbox.com", template: "https://www.dropbox.com/search/personal?query={searchTerms}"),
+    SiteSearch(name: "Amazon", host: "amazon.com", template: "https://www.amazon.com/s?k={searchTerms}"),
     SiteSearch(name: "GitHub", host: "github.com", template: "https://github.com/search?q={searchTerms}"),
-    SiteSearch(name: "Figma", host: "figma.com", template: "https://www.figma.com/files/search?q={searchTerms}", colour: 0xA259FF),
+    SiteSearch(name: "Figma", host: "figma.com", template: "https://www.figma.com/files/search?q={searchTerms}"),
     SiteSearch(name: "X", host: "x.com", template: "https://x.com/search?q={searchTerms}"),
     SiteSearch(name: "X", host: "twitter.com", template: "https://x.com/search?q={searchTerms}"),
-    SiteSearch(name: "YouTube", host: "youtube.com", template: "https://www.youtube.com/results?search_query={searchTerms}", colour: 0xFF0033),
+    SiteSearch(name: "YouTube", host: "youtube.com", template: "https://www.youtube.com/results?search_query={searchTerms}"),
     SiteSearch(name: "Wikipedia", host: "wikipedia.org", template: "https://en.wikipedia.org/wiki/Special:Search?search={searchTerms}"),
-    SiteSearch(name: "Reddit", host: "reddit.com", template: "https://www.reddit.com/search/?q={searchTerms}", colour: 0xFF4500),
-    SiteSearch(name: "SoundCloud", host: "soundcloud.com", template: "https://soundcloud.com/search?q={searchTerms}", colour: 0xFF5500),
-    SiteSearch(name: "Asana", host: "asana.com", template: "https://app.asana.com/0/search?q={searchTerms}", colour: 0xF06A6A),
-    SiteSearch(name: "LinkedIn", host: "linkedin.com", template: "https://www.linkedin.com/search/results/all/?keywords={searchTerms}", colour: 0x0A66C2),
-    SiteSearch(name: "Apple Music", host: "music.apple.com", template: "https://music.apple.com/search?term={searchTerms}", colour: 0xFA243C),
-    SiteSearch(name: "Spotify", host: "spotify.com", template: "https://open.spotify.com/search/{searchTerms}", colour: 0x1ED760),
+    SiteSearch(name: "Reddit", host: "reddit.com", template: "https://www.reddit.com/search/?q={searchTerms}"),
+    SiteSearch(name: "SoundCloud", host: "soundcloud.com", template: "https://soundcloud.com/search?q={searchTerms}"),
+    SiteSearch(name: "Asana", host: "asana.com", template: "https://app.asana.com/0/search?q={searchTerms}"),
+    SiteSearch(name: "LinkedIn", host: "linkedin.com", template: "https://www.linkedin.com/search/results/all/?keywords={searchTerms}"),
+    SiteSearch(name: "Apple Music", host: "music.apple.com", template: "https://music.apple.com/search?term={searchTerms}"),
+    SiteSearch(name: "Spotify", host: "spotify.com", template: "https://open.spotify.com/search/{searchTerms}"),
   ]
 }
