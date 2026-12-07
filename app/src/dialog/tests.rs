@@ -931,6 +931,49 @@ fn tab_moves_to_the_next_field(cx: &mut TestAppContext) {
     );
 }
 
+fn sign_in_fields() -> Vec<Field> {
+    vec![field("", false), field("", true)]
+}
+
+fn fill(dialog: &mut Asking, page: (u64, u64)) {
+    dialog
+        .cx
+        .cx
+        .update(|cx| fill_page(page, vec!["ada".into(), "saved".into()], cx));
+    dialog.cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_saved_sign_in_fills_an_empty_dialog(cx: &mut TestAppContext) {
+    let mut dialog = Asking::page(page_question(sign_in_fields(), None), cx);
+    fill(&mut dialog, (1, 7));
+    dialog.keys("enter");
+    assert_eq!(dialog.calls(), left(&["show over 100"], "accept ada saved"));
+}
+
+#[gpui::test]
+fn a_saved_sign_in_leaves_what_was_typed(cx: &mut TestAppContext) {
+    let mut dialog = Asking::page(page_question(sign_in_fields(), None), cx);
+    dialog.cx.simulate_input("grace");
+    fill(&mut dialog, (1, 7));
+    dialog.keys("tab");
+    dialog.cx.simulate_input("typed");
+    dialog.keys("enter");
+    assert_eq!(
+        dialog.calls(),
+        left(&["show over 100"], "accept grace typed")
+    );
+}
+
+#[gpui::test]
+fn a_saved_sign_in_for_another_dialog_fills_nothing(cx: &mut TestAppContext) {
+    let mut dialog = Asking::page(page_question(sign_in_fields(), None), cx);
+    fill(&mut dialog, (1, 8));
+    fill(&mut dialog, (2, 7));
+    dialog.keys("enter");
+    assert_eq!(dialog.calls(), left(&["show over 100"], "accept  "));
+}
+
 #[gpui::test]
 fn a_reply_never_shows_what_was_typed(cx: &mut TestAppContext) {
     let reply = Reply {

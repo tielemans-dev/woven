@@ -16,6 +16,19 @@ pub struct PageDialog {
     pub check: SharedString,
     pub username: SharedString,
     pub password: SharedString,
+    pub filled: Option<SavedSignIn>,
+}
+
+#[derive(Clone, PartialEq, Default)]
+pub struct SavedSignIn {
+    pub username: SharedString,
+    pub password: SharedString,
+}
+
+impl fmt::Debug for SavedSignIn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "saved sign-in")
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -61,6 +74,21 @@ impl Shell {
         };
         self.note_waits(tab, cx);
         cx.notify();
+    }
+
+    pub fn fill_page_dialog(
+        &mut self,
+        tab: u64,
+        id: u64,
+        username: SharedString,
+        password: SharedString,
+    ) {
+        if let Some(dialog) = self.page_dialogs.get_mut(&tab)
+            && dialog.id == id
+            && dialog.kind == DialogKind::SignIn
+        {
+            dialog.filled = Some(SavedSignIn { username, password });
+        }
     }
 
     pub fn answer_page_dialog(

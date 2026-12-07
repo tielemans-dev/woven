@@ -701,9 +701,11 @@ impl Browser for Engine {
         let fields = match asked.kind {
             shell::DialogKind::Prompt => vec![field(&none, &asked.text, false)],
             shell::DialogKind::SignIn => {
+                let shell::SavedSignIn { username, password } =
+                    asked.filled.clone().unwrap_or_default();
                 vec![
-                    field(&asked.username, &none, false),
-                    field(&asked.password, &none, true),
+                    field(&asked.username, &username, false),
+                    field(&asked.password, &password, true),
                 ]
             }
             _ => Vec::new(),

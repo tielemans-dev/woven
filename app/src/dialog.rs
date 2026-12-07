@@ -658,6 +658,17 @@ pub fn ask_page(
         .ok();
 }
 
+pub fn fill_page((tab, id): (u64, u64), texts: Vec<SharedString>, cx: &mut App) {
+    let Some(window) = cx.try_global::<DialogWindow>().map(|dialog| dialog.0) else {
+        return;
+    };
+    window
+        .update(cx, |dialog, window, cx| {
+            dialog.fill_page((tab, id), texts, window, cx)
+        })
+        .ok();
+}
+
 pub fn withdraw_page(cx: &mut App) {
     let Some(window) = cx.try_global::<DialogWindow>().map(|dialog| dialog.0) else {
         return;
@@ -713,6 +724,45 @@ impl Dialog {
             answered,
         };
         self.show(request, window, cx);
+    }
+
+    fn fill_page(
+        &mut self,
+        page: (u64, u64),
+        texts: Vec<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let page = Some(page);
+        if let Some(asked) = &mut self.asked
+            && asked.page == page
+            && asked.answered_at.is_none()
+        {
+            let fields = &asked.fields;
+            let typed = fields.iter().any(|field| {
+                let field = field.read(cx);
+                field.composing() || !field.text().is_empty()
+            });
+            if typed || fields.len() != texts.len() {
+                return;
+            }
+            for (field, text) in fields.iter().zip(texts) {
+                let caret = text.len();
+                field.update(cx, |field, cx| field.set_text(text, caret, window, cx));
+            }
+            log!("browser: page dialog filled");
+            return;
+        }
+        if let Some(next) = &mut self.next_page
+            && next.page == page
+        {
+            let fields = &mut next.question.fields;
+            if fields.len() == texts.len() && fields.iter().all(|field| field.text.is_empty()) {
+                for (field, text) in fields.iter_mut().zip(texts) {
+                    field.text = text;
+                }
+            }
+        }
     }
 
     fn yield_resting(&mut self, cx: &mut Context<Self>) -> bool {

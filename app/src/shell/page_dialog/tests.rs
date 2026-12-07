@@ -42,6 +42,7 @@ fn prompt(id: u64) -> PageDialog {
         check: "".into(),
         username: "".into(),
         password: "".into(),
+        filled: None,
     }
 }
 
@@ -449,4 +450,41 @@ fn a_field_no_longer_drawn_doesnt_hold_a_dialog(cx: &mut TestAppContext) {
     });
     assert!(focused, "the test lost the case it's for");
     assert_eq!(dialogs(&host), ["page dialog 10 1"]);
+}
+
+#[gpui::test]
+fn a_saved_sign_in_waits_with_its_own_dialog_and_never_reaches_a_log(cx: &mut TestAppContext) {
+    let (shell, cx, _) = window(cx);
+    let sign_in = PageDialog {
+        kind: DialogKind::SignIn,
+        ..prompt(1)
+    };
+    ask(&shell, cx, 10, Some(sign_in));
+    ask(&shell, cx, 20, Some(prompt(2)));
+    let filled = |shell: &Entity<Shell>, cx: &mut VisualTestContext, tab: u64| {
+        shell.read_with(cx, |shell, _| shell.page_dialogs[&tab].filled.clone())
+    };
+    shell.update(cx, |shell, _| {
+        shell.fill_page_dialog(10, 2, "ada".into(), "hunter2".into());
+        shell.fill_page_dialog(20, 2, "ada".into(), "hunter2".into());
+    });
+    assert_eq!(
+        filled(&shell, cx, 10),
+        None,
+        "another dialog's sign-in filled it"
+    );
+    assert_eq!(filled(&shell, cx, 20), None, "a prompt took a sign-in");
+    shell.update(cx, |shell, _| {
+        shell.fill_page_dialog(10, 1, "ada".into(), "hunter2".into())
+    });
+    let saved = filled(&shell, cx, 10).expect("the sign-in didn't keep its saved sign-in");
+    assert_eq!((&*saved.username, &*saved.password), ("ada", "hunter2"));
+    let shown = format!(
+        "{:?}",
+        shell.read_with(cx, |shell, _| shell.page_dialogs[&10].clone())
+    );
+    assert!(
+        !shown.contains("hunter2") && !shown.contains("ada"),
+        "{shown}"
+    );
 }

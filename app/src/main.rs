@@ -1153,6 +1153,7 @@ fn switches_and_host(given: Vec<String>) -> (Vec<CString>, bc::bc_host) {
         window_resized: Some(window_resized),
         agent_session_ended: Some(agent_session_ended),
         tab_dialog: Some(tab_dialog),
+        tab_dialog_filled: Some(tab_dialog_filled),
         tab_link_to_site: Some(tab_link_to_site),
         tab_link_to_preview: Some(tab_link_to_preview),
         tab_link_dragged: Some(tab_link_dragged),

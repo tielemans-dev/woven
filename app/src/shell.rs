@@ -216,7 +216,7 @@ pub use menu_bar::{MenuBar, ProfileChoice, SidebarBackup};
 use menus::MenuAction;
 pub use menus::profile_goes_with;
 pub use menus::{MakerMark, MenuEntry, new_profile_name, profile_kept};
-pub use page_dialog::{DialogKind, PageDialog, PageReply, ShownPageDialog};
+pub use page_dialog::{DialogKind, PageDialog, PageReply, SavedSignIn, ShownPageDialog};
 pub use page_menu::{PageMenuItem, made_up as made_up_page_menu};
 pub use pair::{Pair, PairKind};
 pub use panes::page_frame;

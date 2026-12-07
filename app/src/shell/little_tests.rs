@@ -728,6 +728,7 @@ fn a_tab_sent_behind_asks_to_open_an_app_here(cx: &mut TestAppContext) {
         check: "".into(),
         username: "".into(),
         password: "".into(),
+        filled: None,
     };
     let shown = |cx: &mut gpui::VisualTestContext| {
         cx.run_until_parked();

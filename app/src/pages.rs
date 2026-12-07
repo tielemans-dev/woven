@@ -269,6 +269,7 @@ pub(crate) unsafe extern "C" fn tab_dialog(
         check: text(asked.check),
         username: text(asked.username),
         password: text(asked.password),
+        filled: None,
     });
     match &dialog {
         Some(dialog) => log!(
@@ -282,6 +283,30 @@ pub(crate) unsafe extern "C" fn tab_dialog(
     let message = dialog.as_ref().map(|dialog| dialog.message.clone());
     update_shells(|shell, cx| shell.set_page_dialog(tab, dialog.clone(), cx));
     update_app(|cx| browser::agents::page_dialog(tab, kind, &message.unwrap_or_default(), cx));
+}
+
+pub(crate) unsafe extern "C" fn tab_dialog_filled(
+    _: *mut c_void,
+    tab: bc::bc_id,
+    dialog: bc::bc_id,
+    username: *const c_char,
+    password: *const c_char,
+) {
+    if username.is_null() || password.is_null() {
+        return;
+    }
+    let text = |text: *const c_char| -> SharedString {
+        unsafe { CStr::from_ptr(text) }
+            .to_string_lossy()
+            .into_owned()
+            .into()
+    };
+    let (username, password) = (text(username), text(password));
+    log!("browser: page {tab} dialog {dialog} has a saved sign-in");
+    update_shells(|shell, _| {
+        shell.fill_page_dialog(tab, dialog, username.clone(), password.clone())
+    });
+    update_app(|cx| dialog::fill_page((tab, dialog), vec![username, password], cx));
 }
 
 pub(crate) unsafe extern "C" fn tab_permission_asked(

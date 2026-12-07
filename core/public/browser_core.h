@@ -923,6 +923,11 @@ typedef struct bc_host {
   // On the main thread, and never calls into the core. |question| is a
   // bc_agent_permission_question, |kind| a bc_agent_permission_kind, |facts| BC_AGENT_PERMISSION_FACT_*.
   int (*agent_permission)(void* context, int question, int kind, uint32_t facts);
+  // A BC_DIALOG_SIGN_IN dialog's user name and password, as the browser saved them for its site,
+  // to fill it with unless something is typed in it. Never for a page in an Agent Space. The
+  // strings last only for the call.
+  void (*tab_dialog_filled)(void* context, bc_id tab, bc_id dialog, const char* username,
+                            const char* password);
 } bc_host;
 
 // Call it once, on the main thread; it runs the main run loop.
