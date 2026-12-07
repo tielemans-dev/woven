@@ -780,7 +780,7 @@ jobs:
     needs: [version, windows, linux, mac, appcast, nightly]
     if: >-
       ${{ always() && (github.event_name == 'schedule' || inputs.tag == 'woven-nightly') &&
-      github.ref == 'refs/heads/main' && (github.repository == 'MartinPTielemans/ilo' || github.repository == 'MartinPTielemans/woven') }}
+      github.ref == 'refs/heads/main' && (github.repository == 'tielemans-dev/woven') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

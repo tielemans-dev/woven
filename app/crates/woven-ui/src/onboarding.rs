@@ -247,10 +247,10 @@ impl HostOs {
                 ),
             },
             Gesture {
-                title: "Space Sheet",
+                title: "Sidebar",
                 keys: s.clone(),
                 body: format!(
-                    "Brush the left edge or press {s} to glide open your Spaces, pins, downloads, and threads."
+                    "Press {s} or click the sidebar button to widen your Spaces, pins, downloads, and threads."
                 ),
             },
             Gesture {
@@ -4738,10 +4738,7 @@ mod tests {
         assert_eq!(HostOs::Windows.chord("T"), "Ctrl+T");
         assert_eq!(HostOs::Linux.chord("F"), "Ctrl+F");
         let titles = HostOs::MacOs.gestures().map(|gesture| gesture.title);
-        assert_eq!(
-            titles,
-            ["One Field", "Space Sheet", "Link Peek", "Split View"]
-        );
+        assert_eq!(titles, ["One Field", "Sidebar", "Link Peek", "Split View"]);
         let keys = HostOs::MacOs.gestures().map(|gesture| gesture.keys);
         assert_eq!(keys, ["⌘T · ⌘L", "⌘S", "⇧Click", "⌥Click"]);
         for os in [HostOs::Windows, HostOs::Linux] {

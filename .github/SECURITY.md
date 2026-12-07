@@ -11,7 +11,7 @@ fair chance to ship.
 with the Chromium release that carries it.
 
 **It's woven's own.** Report it through
-[GitHub's private vulnerability reporting](https://github.com/MartinPTielemans/woven/security/advisories/new).
+[GitHub's private vulnerability reporting](https://github.com/tielemans-dev/woven/security/advisories/new).
 Never in a public issue, pull request or discussion. woven's own is:
 
 - **The core**, our C++ in Chromium's browser process (`core/`), which runs outside the sandbox.

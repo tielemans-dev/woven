@@ -124,7 +124,7 @@ env:
 jobs:
   mac-gate:
     if: >-
-      ${{ !inputs.bundle && ((inputs.only || 'all') == 'all' || inputs.only == 'mac') && (github.event_name != 'schedule' || (github.repository == 'MartinPTielemans/ilo' || github.repository == 'MartinPTielemans/woven')) }}
+      ${{ !inputs.bundle && ((inputs.only || 'all') == 'all' || inputs.only == 'mac') && (github.event_name != 'schedule' || (github.repository == 'tielemans-dev/woven')) }}
     name: gate on mac
     env:
       CHECK_ON: ' on mac'
@@ -733,7 +733,7 @@ jobs:
 
   mac-report:
     needs: [mac-gate, mac-build, mac-check, mac-complete]
-    if: ${{ always() && needs.mac-gate.outputs.check == 'true' && github.ref == 'refs/heads/main' && (github.repository == 'MartinPTielemans/ilo' || github.repository == 'MartinPTielemans/woven') && inputs.runs == '' }}
+    if: ${{ always() && needs.mac-gate.outputs.check == 'true' && github.ref == 'refs/heads/main' && (github.repository == 'tielemans-dev/woven') && inputs.runs == '' }}
     name: report on mac
     env:
       CHECK_ON: ' on mac'
@@ -762,7 +762,7 @@ jobs:
 
   linux-gate:
     if: >-
-      ${{ !inputs.bundle && ((inputs.only || 'all') == 'all' || inputs.only == 'linux') && (github.event_name != 'schedule' || (github.repository == 'MartinPTielemans/ilo' || github.repository == 'MartinPTielemans/woven')) }}
+      ${{ !inputs.bundle && ((inputs.only || 'all') == 'all' || inputs.only == 'linux') && (github.event_name != 'schedule' || (github.repository == 'tielemans-dev/woven')) }}
     name: gate on linux
     env:
       CHECK_ON: ' on linux'
@@ -1797,7 +1797,7 @@ jobs:
 
   linux-report:
     needs: [linux-gate, linux-build, linux-check, flatpak]
-    if: ${{ always() && needs.linux-gate.outputs.check == 'true' && github.ref == 'refs/heads/main' && (github.repository == 'MartinPTielemans/ilo' || github.repository == 'MartinPTielemans/woven') && inputs.runs == '' && inputs.session != 'sway' && inputs.session != 'kwin' && inputs.session != 'wayland' }}
+    if: ${{ always() && needs.linux-gate.outputs.check == 'true' && github.ref == 'refs/heads/main' && (github.repository == 'tielemans-dev/woven') && inputs.runs == '' && inputs.session != 'sway' && inputs.session != 'kwin' && inputs.session != 'wayland' }}
     name: report on linux
     env:
       CHECK_ON: ' on linux'
@@ -1823,7 +1823,7 @@ jobs:
 
   windows-gate:
     if: >-
-      ${{ !inputs.bundle && ((inputs.only || 'all') == 'all' || inputs.only == 'windows') && (github.event_name != 'schedule' || (github.repository == 'MartinPTielemans/ilo' || github.repository == 'MartinPTielemans/woven')) }}
+      ${{ !inputs.bundle && ((inputs.only || 'all') == 'all' || inputs.only == 'windows') && (github.event_name != 'schedule' || (github.repository == 'tielemans-dev/woven')) }}
     name: gate${{ inputs.runner == 'windows-2025' && ' on windows-2025' || ' on windows' }}
     env:
       CHECK_ON: ${{ inputs.runner == 'windows-2025' && ' on windows-2025' || ' on windows' }}
@@ -2489,7 +2489,7 @@ jobs:
 
   windows-report:
     needs: [windows-gate, windows-engine, windows-build, windows-check, windows-complete]
-    if: ${{ always() && needs.windows-gate.outputs.check == 'true' && github.ref == 'refs/heads/main' && (github.repository == 'MartinPTielemans/ilo' || github.repository == 'MartinPTielemans/woven') && inputs.runs == '' && inputs.runner != 'windows-2025' }}
+    if: ${{ always() && needs.windows-gate.outputs.check == 'true' && github.ref == 'refs/heads/main' && (github.repository == 'tielemans-dev/woven') && inputs.runs == '' && inputs.runner != 'windows-2025' }}
     name: report${{ inputs.runner == 'windows-2025' && ' on windows-2025' || ' on windows' }}
     env:
       CHECK_ON: ${{ inputs.runner == 'windows-2025' && ' on windows-2025' || ' on windows' }}
@@ -2611,7 +2611,7 @@ jobs:
   quarantine:
     name: quarantine
     if: >-
-      ${{ !inputs.bundle && ((inputs.only || 'all') == 'all' || inputs.only == 'quarantine') && (github.event_name != 'schedule' || (github.repository == 'MartinPTielemans/ilo' || github.repository == 'MartinPTielemans/woven')) }}
+      ${{ !inputs.bundle && ((inputs.only || 'all') == 'all' || inputs.only == 'quarantine') && (github.event_name != 'schedule' || (github.repository == 'tielemans-dev/woven')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

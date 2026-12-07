@@ -508,6 +508,9 @@ typedef struct {
 } host_scripting;
 
 void host_set_scripting(const host_scripting* scripting);
+#ifdef __APPLE__
+void host_raise_window(void* ui_view);
+#endif
 
 #ifdef __cplusplus
 }

@@ -366,9 +366,7 @@ pub(crate) fn open_window_as(
     }
     DRAWN_BEFORE_SHOWN.set(drawn.then(Instant::now));
     if first {
-        cx.defer(|cx| {
-            browser::woven2_onboarding::bring_to_front(cx);
-        });
+        cx.defer(bring_onboarding_to_front);
     }
     log_frame(id, ui_view);
     if !first {
@@ -402,10 +400,14 @@ pub(crate) fn open_window_as(
                     unsafe { bc::bc_window_toggle_full_screen(id) };
                 }
                 cx.update(overlays_now);
-                cx.update(|cx| {
-                    browser::woven2_onboarding::bring_to_front(cx);
-                });
+                cx.update(bring_onboarding_to_front);
                 cx.update(agents_core::start);
+                if browser::woven2_onboarding::is_open() {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(150))
+                        .await;
+                    cx.update(bring_onboarding_to_front);
+                }
             })
             .detach();
         }
@@ -818,6 +820,20 @@ pub(crate) unsafe extern "C" fn window_closed(_: *mut c_void, id: bc::bc_id) {
         match browser::woven2_onboarding::is_open() {
             true => log!("browser: onboarding is open, so closing the last window doesn't quit"),
             false => quit_because("the last window closed"),
+        }
+    }
+}
+
+pub(crate) fn bring_onboarding_to_front(cx: &mut App) {
+    if !browser::woven2_onboarding::bring_to_front(cx) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    for window in cx.windows() {
+        if let Some(window) = window.downcast::<woven_ui::onboarding::OnboardingView>() {
+            _ = window.update(cx, |_, window, _| unsafe {
+                platform::host_raise_window(browser_windows::ns_view(window));
+            });
         }
     }
 }

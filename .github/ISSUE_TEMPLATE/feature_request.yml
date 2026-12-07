@@ -14,11 +14,11 @@ body:
         source, paid features, ads and license checks.
 
         Before asking, read
-        [docs/ux-principles.md](https://github.com/MartinPTielemans/woven/blob/main/docs/ux-principles.md):
+        [docs/ux-principles.md](https://github.com/tielemans-dev/woven/blob/main/docs/ux-principles.md):
         woven's design principles for layout, motion and interaction.
 
         Asking for something isn't asking for a PR. Agree on direction here first
-        ([CONTRIBUTING.md](https://github.com/MartinPTielemans/woven/blob/main/CONTRIBUTING.md)).
+        ([CONTRIBUTING.md](https://github.com/tielemans-dev/woven/blob/main/CONTRIBUTING.md)).
 
   - type: checkboxes
     id: checks

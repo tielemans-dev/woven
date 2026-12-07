@@ -1180,6 +1180,17 @@ void PlaceReveal(Browser* browser, bool animate = false) {
   }
   container.wantsLayer = YES;
   CALayer* layer = container.layer;
+  const bool full_screen = (browser->window.styleMask & NSWindowStyleMaskFullScreen) != 0;
+  CGFloat outer_radius = 0.0;
+  if (!full_screen) {
+    CALayer* frame_layer = browser->window.contentView.superview.layer;
+    outer_radius = frame_layer.cornerRadius > 0.0 ? frame_layer.cornerRadius : 10.0;
+  }
+  layer.masksToBounds = outer_radius > 0.0;
+  layer.cornerRadius = outer_radius;
+  layer.maskedCorners = browser->sidebar_right
+                            ? (kCALayerMaxXMinYCorner | kCALayerMaxXMaxYCorner)
+                            : (kCALayerMinXMinYCorner | kCALayerMinXMaxYCorner);
   const bool visible = !hidden;
   const bool sheet_morph =
       !g_overlays_still && (browser->reveal_width <= 0.5 || browser->reveal_width >= 200.0);
@@ -2285,6 +2296,21 @@ static void ShowWindow(void* ui_view, NSWindow* above, bool unseen);
 
 void host_show_window(void* ui_view) {
   ShowWindow(ui_view, nil, false);
+}
+
+void host_raise_window(void* ui_view) {
+  NSWindow* window = ui_view ? ((__bridge NSView*)ui_view).window : nil;
+  if (!window) {
+    return;
+  }
+  for (auto& browser : g_browsers) {
+    if (browser->window && browser->window != window) {
+      LevelOver(browser->window, false);
+      [browser->window orderBack:nil];
+    }
+  }
+  [window orderFrontRegardless];
+  [window makeKeyWindow];
 }
 
 void host_show_window_behind(void* ui_view, void* above_ui_view) {
@@ -5849,7 +5875,13 @@ void host_show_reveal(void* ui_view, double width) {
     PlaceReveal(browser, false);
     [browser->reveal_view.layer setNeedsDisplay];
     [browser->reveal_view.layer displayIfNeeded];
+    NSWindow* top = NSApp.orderedWindows.firstObject;
+    const bool preserve_top =
+        top && top != browser->window && top != browser->reveal && top.isVisible;
     AddOver(browser->window, browser->reveal);
+    if (preserve_top) {
+      [top orderWindow:NSWindowAbove relativeTo:browser->reveal.windowNumber];
+    }
     browser->reveal_monitor = [NSEvent
         addLocalMonitorForEventsMatchingMask:NSEventMaskMouseMoved | NSEventMaskLeftMouseDragged
                                      handler:^NSEvent*(NSEvent* event) {

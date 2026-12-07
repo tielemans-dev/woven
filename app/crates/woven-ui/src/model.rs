@@ -379,7 +379,11 @@ impl Snapshot {
     }
 
     pub fn space_pinned(&self) -> impl Iterator<Item = &TabInfo> {
-        self.pinned().filter(|tab| !self.is_favorite(tab.id))
+        let filed: Vec<u64> = (self.folders.iter())
+            .flat_map(|folder| folder.tabs.iter().copied())
+            .collect();
+        self.pinned()
+            .filter(move |tab| !self.is_favorite(tab.id) && !filed.contains(&tab.id))
     }
 
     pub fn split_of(&self, tab: u64) -> Option<&[u64]> {
@@ -680,5 +684,41 @@ mod tests {
         assert_eq!(snapshot.edge(), Edge::Clear);
         snapshot.slimming = Slimming::AlwaysBezel;
         assert_eq!(snapshot.edge(), Edge::Busy);
+    }
+
+    #[test]
+    fn space_pinned_skips_favorites_and_folder_tabs() {
+        let snapshot = Snapshot {
+            tabs: vec![
+                TabInfo {
+                    id: 1,
+                    title: "Fav".into(),
+                    url: "https://fav.example".into(),
+                    pinned: true,
+                },
+                TabInfo {
+                    id: 2,
+                    title: "Loose pin".into(),
+                    url: "https://pin.example".into(),
+                    pinned: true,
+                },
+                TabInfo {
+                    id: 3,
+                    title: "Folder pin".into(),
+                    url: "https://folder.example".into(),
+                    pinned: true,
+                },
+            ],
+            favorites: vec![1],
+            folders: vec![Folder {
+                id: 10,
+                name: "Reading".into(),
+                tabs: vec![3],
+                open: true,
+            }],
+            ..Default::default()
+        };
+        let ids: Vec<u64> = snapshot.space_pinned().map(|tab| tab.id).collect();
+        assert_eq!(ids, vec![2]);
     }
 }

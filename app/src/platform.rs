@@ -82,6 +82,8 @@ unsafe extern "C" {
     pub fn host_set_window_little(ui_view: *mut c_void, grows: bool);
     pub fn host_grow_little_window(ui_view: *mut c_void);
     pub fn host_show_window(ui_view: *mut c_void);
+    #[cfg(target_os = "macos")]
+    pub fn host_raise_window(ui_view: *mut c_void);
     pub fn host_show_window_behind(ui_view: *mut c_void, above_ui_view: *mut c_void);
     pub fn host_show_launch_window(
         profile_dir: *const c_char,

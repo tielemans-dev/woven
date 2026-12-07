@@ -54,7 +54,7 @@ runs:
             exit 0
           fi
           echo "::warning::The cached packages didn't install on their own, so apt fetches what they lack."
-          fix=-f
+          fix=1
         fi
         mkdir -p "$DIR/partial"
         if [ ! -e "$RUNNER_TEMP/apt-updated" ]; then
@@ -69,7 +69,11 @@ runs:
           fi
           touch "$RUNNER_TEMP/apt-updated"
         fi
-        "${apt[@]}" -o Dir::Cache::Archives="$DIR" install -yq $fix $OPTIONS $PACKAGES
+        if [ -n "$fix" ]; then
+          # dpkg left the cached packages half-configured; apt refuses to install a list on top of that ("Unmet dependencies. Try 'apt --fix-broken install' with no packages"), so repair first.
+          "${apt[@]}" -o Dir::Cache::Archives="$DIR" install -yq -f
+        fi
+        "${apt[@]}" -o Dir::Cache::Archives="$DIR" install -yq $OPTIONS $PACKAGES
         sudo apt-get -o Dir::Cache::Archives="$DIR" autoclean -q
         sudo rm -rf "$DIR/partial" "$DIR/lock"
         sudo chown -R "$(id -u):$(id -g)" "$DIR"

@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability in woven
-    url: https://github.com/MartinPTielemans/woven/security/advisories/new
+    url: https://github.com/tielemans-dev/woven/security/advisories/new
     about: Report it privately. Never in a public issue. See SECURITY.md.
   - name: Bug that happens in Chrome too
     url: https://issues.chromium.org/issues/new
