@@ -426,6 +426,7 @@ struct Acting {
     entry: u64,
     clicked: bool,
     searched: bool,
+    stale: bool,
 }
 
 struct WaitText {
@@ -718,6 +719,9 @@ const LOOK_MOST: Duration = Duration::from_secs(5);
 
 const NO_TAB: &str = "You have no tab open yet. Open one with open_tab.";
 
+const CORE_GONE: &str = "The element isn't on the page any more";
+const GONE: &str = "Not done: that element isn't on the page any more. The outline below is the \
+     page now: use its refs.";
 const BUSY: &str = "The page was still busy after 5 s, so it may change yet.";
 const REQUESTS: &str = "The page held still, with requests it made still open after 5 s.";
 
@@ -2976,6 +2980,7 @@ impl Agents {
             entry: 0,
             clicked: false,
             searched: false,
+            stale: false,
         };
         self.in_flight.acting.insert(request, acting);
         self.act_in_page(agent, tab, request, action, 0, "");
@@ -4343,6 +4348,7 @@ impl Agents {
             entry,
             clicked: page == PageAction::Click,
             searched,
+            stale: false,
         };
         self.in_flight.acting.insert(request, acting);
         self.act_in_page(&agent, tab, request, page, element, &text);
@@ -4613,6 +4619,7 @@ impl Agents {
             entry,
             clicked,
             searched,
+            stale,
             ..
         }) = self.in_flight.acting.remove(&request)
         else {
@@ -4672,7 +4679,41 @@ impl Agents {
             {
                 self.loading_late.insert(tab, (key, call));
             }
-            let text = match opened {
+            if !stale
+                && matches!(failure, Failure::Other | Failure::Action)
+                && text.starts_with(CORE_GONE)
+            {
+                let show = if show == Show::Full {
+                    Show::Full
+                } else {
+                    Show::Changes
+                };
+                let acting = Acting {
+                    agent: agent.clone(),
+                    connection,
+                    call,
+                    did: None,
+                    tab,
+                    element: 0,
+                    note: GONE.into(),
+                    show,
+                    opened: false,
+                    field: String::new(),
+                    reply,
+                    opened_tabs: vec![],
+                    wait: None,
+                    entry,
+                    clicked: false,
+                    searched,
+                    stale: true,
+                };
+                let request = self.next_request;
+                self.next_request += 1;
+                self.in_flight.acting.insert(request, acting);
+                self.act_in_page(&agent, tab, request, PageAction::Snapshot, 0, "");
+                return;
+            }
+            let text = match opened || stale {
                 true => format!("{note} {text}"),
                 false => text,
             };
@@ -4770,6 +4811,7 @@ impl Agents {
                             entry,
                             clicked,
                             searched,
+                            stale,
                         };
                         let after = LOOK_EVERY.min(until.saturating_duration_since(now));
                         return self.look_again(acting, after, cx);
@@ -4798,6 +4840,10 @@ impl Agents {
                 }
                 self.page_answer(&agent, connection, entry, tab, note, show, cx)
             }
+        };
+        let answer = ToolResult {
+            error: answer.error || stale,
+            ..answer
         };
         _ = reply.send(answer);
         self.advance(cx);

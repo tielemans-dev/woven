@@ -16530,6 +16530,7 @@ mod searches;
 mod sensitive;
 mod sign_ins;
 #[cfg(unix)]
+mod stale_refs;
 mod strands;
 mod switched;
 mod switches;
@@ -16714,6 +16715,7 @@ mod in_flight {
                 entry: 0,
                 clicked: false,
                 searched: false,
+                stale: false,
             },
         );
         (in_flight.describing).insert(key, act_of(agent, connection, 0, tab, reply("confirm")));
