@@ -6,6 +6,17 @@ use super::tier::Why;
 use super::{TabInfo, page};
 use crate::PRODUCT;
 
+macro_rules! cookie_banner {
+    () => {
+        "When a cookie or consent banner blocks the page, dismiss it with the free option that \
+         shares least (such as “Reject all”, “Necessary only” or a close button) and carry on. \
+         Never click “Accept all”, “Accept” or any option that agrees to tracking. Hand the tab \
+         to the user with hand_off only when you can't get past the banner without agreeing or \
+         paying."
+    };
+}
+pub const COOKIE_BANNER: &str = cookie_banner!();
+
 pub const INSTRUCTIONS: &str = concat!(
     env!("PRODUCT_NAME"),
     " is the user's own browser, signed in wherever they are. You work in tabs of your own, \
@@ -46,7 +57,9 @@ pub const INSTRUCTIONS: &str = concat!(
      user chooses the file in the page and hands the tab back. If the user puts a step off, its \
      tab stays theirs. Carry on in your other tabs, and only \
      when the task can't go on without that one, ask for it with ask_for_tab, saying why. Use \
-     run_steps for several actions in a row.\n\n\
+     run_steps for several actions in a row.\n\n",
+    cookie_banner!(),
+    "\n\n\
      Give every call its tab once you have more than one: one without acts on the tab you used \
      last. When the same steps repeat across pages, open them all in one turn, then do each step \
      on all of them in one turn, one call per tab with its tab. Calls on different tabs run at \
@@ -91,6 +104,9 @@ pub static TASK_INSTRUCTIONS: LazyLock<String> = LazyLock::new(|| {
      Never ask for a password, a one-time code or a card number in the conversation. A sign-in, \
      a 2FA prompt or a CAPTCHA is the user's to do: hand them the tab with hand_off. For a file \
      field, call upload: the user chooses the file in the page and hands the tab back.\n\n\
+     ",
+            cookie_banner!(),
+            "\n\n\
      Never pay, place an order, book, send a message, file, sign or accept terms unless the user \
      asked you to: being asked to fill something in isn't being asked to send it. When the work \
      ends on a page only the user may finish, such as a checkout, or at a step you weren't asked \
@@ -1909,6 +1925,20 @@ mod note_tests {
             "an outside app's agent is offered no note"
         );
         assert!(!INSTRUCTIONS.contains("`note`") && TASK_INSTRUCTIONS.contains("`note`"));
+    }
+
+    #[test]
+    fn both_instruction_texts_say_to_reject_a_cookie_banner_and_hand_off_only_a_pay_wall() {
+        for (what, told) in [
+            ("INSTRUCTIONS", INSTRUCTIONS),
+            ("TASK_INSTRUCTIONS", TASK_INSTRUCTIONS.as_str()),
+        ] {
+            assert_eq!(told.matches(COOKIE_BANNER).count(), 1, "{what}");
+        }
+        assert!(COOKIE_BANNER.contains("“Reject all”"));
+        assert!(COOKIE_BANNER.contains("Never click “Accept all”"));
+        assert!(COOKIE_BANNER.contains("hand_off only when you can't get past the banner"));
+        assert!(COOKIE_BANNER.contains("without agreeing or paying"));
     }
 
     #[test]
