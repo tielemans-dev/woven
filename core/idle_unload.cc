@@ -130,7 +130,7 @@ class PressureListener : public base::MemoryPressureListener {
 
  private:
   void OnMemoryPressure(base::MemoryPressureLevel level) override {
-    if (level == base::MEMORY_PRESSURE_LEVEL_NONE || !UserSettings().unload_idle_tabs ||
+    if (!UnloadsUnderPressure(level) || !UserSettings().unload_idle_tabs ||
         browser_shutdown::IsTryingToQuit()) {
       return;
     }

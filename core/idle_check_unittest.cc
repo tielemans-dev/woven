@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "base/functional/callback.h"
+#include "base/memory/memory_pressure_level.h"
 #include "base/time/time.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
@@ -214,6 +215,12 @@ TEST(PressurePickTest, TabsAreAskedOldestFirstUntilOneMayGo) {
   tabs.facts[8].in_call = true;
   EXPECT_EQ(tabs.Pick(), 9u);
   EXPECT_EQ(tabs.asked, (std::vector<uint64_t>{8, 9}));
+}
+
+TEST(PressurePickTest, OnlyCriticalPressureUnloads) {
+  EXPECT_FALSE(UnloadsUnderPressure(base::MEMORY_PRESSURE_LEVEL_NONE));
+  EXPECT_FALSE(UnloadsUnderPressure(base::MEMORY_PRESSURE_LEVEL_MODERATE));
+  EXPECT_TRUE(UnloadsUnderPressure(base::MEMORY_PRESSURE_LEVEL_CRITICAL));
 }
 
 TEST(MayUnloadTest, OnlyATabNothingKeepsMayGo) {

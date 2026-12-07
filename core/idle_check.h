@@ -8,6 +8,7 @@
 
 #include "base/functional/callback.h"
 #include "base/functional/function_ref.h"
+#include "base/memory/memory_pressure_level.h"
 #include "base/memory/raw_ref.h"
 #include "base/time/time.h"
 
@@ -27,6 +28,11 @@ struct UnloadFacts {
 };
 
 bool MayUnload(const UnloadFacts& tab);
+
+// Only critical pressure takes a background page: moderate pressure comes
+// often on macOS, and a reload signs out sites that keep their sign-in only in
+// the page's memory.
+bool UnloadsUnderPressure(base::MemoryPressureLevel level);
 
 std::optional<uint64_t> PickUnderPressure(
     std::vector<std::pair<uint64_t, base::Time>> tabs,

@@ -17,6 +17,10 @@ bool MayUnload(const UnloadFacts& tab) {
   return !tab.devtools_open && !tab.asks_before_leaving && !tab.in_call && !tab.chrome_keeps;
 }
 
+bool UnloadsUnderPressure(base::MemoryPressureLevel level) {
+  return level == base::MEMORY_PRESSURE_LEVEL_CRITICAL;
+}
+
 std::optional<uint64_t> PickUnderPressure(
     std::vector<std::pair<uint64_t, base::Time>> tabs,
     base::FunctionRef<UnloadFacts(uint64_t)> facts) {
