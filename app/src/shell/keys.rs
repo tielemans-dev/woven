@@ -1090,14 +1090,14 @@ mod tests {
             })
         });
         let mut cx = VisualTestContext::from_window(window.unwrap().into(), cx);
-        cx.simulate_keystrokes("ctrl-shift-w");
-        cx.simulate_keystrokes("ctrl-n");
-        cx.simulate_keystrokes("ctrl-q");
+        cx.simulate_keystrokes("shift-cmd-w");
+        cx.simulate_keystrokes("cmd-n");
+        cx.simulate_keystrokes("cmd-q");
         assert_eq!(
             ran.take(),
             [Command::CloseWindow, Command::NewWindow, Command::Quit]
         );
-        cx.simulate_keystrokes("ctrl-shift-t");
+        cx.simulate_keystrokes("shift-cmd-t");
         assert_eq!(ran.take(), [], "the page's keys stay with the field");
     }
 
