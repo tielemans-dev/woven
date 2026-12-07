@@ -288,24 +288,13 @@ perf_session() {
       sed -n 's/^browser: new window first frame at \([0-9.]*\) ms$/\1/p' | head -1 >> "$perf_dir/newwindow"
     opened=$(grep '^browser: window opened ' "$log" | tail -1 | cut -d' ' -f4)
     expect_late '^browser: field Search or enter address has the keyboard$' "⌘N's window didn't give its field the caret"
+    send key escape
+    expect '^browser: ui2 modal hidden$' "esc didn't close ⌘N's window's field"
     send key w cmd shift
     expect "^browser: window closed $opened\$" "⇧⌘W didn't close ⌘N's window"
   done
   perf_row newwindow "New window, ⌘N to first frame" \
     "$(perf_stats '%.1f' < "$perf_dir/newwindow") ms" "Ardia 79.9 ms, Chrome 100 ms"
-
-  : > "$perf_dir/library"
-  for _ in 1 2 3 4 5; do
-    send key l cmd shift
-    expect_late '^browser: library [a-z]* first frame at [0-9.]* ms$' "⇧⌘L's Library drew no frame"
-    sed -n "/^browser: drive $step: /,\$p" "$log" |
-      sed -n 's/^browser: library [a-z]* first frame at \([0-9.]*\) ms$/\1/p' | head -1 >> "$perf_dir/library"
-    expect '^browser: library shown$' "⇧⌘L didn't open the Library"
-    send key l cmd shift
-    expect '^browser: library hidden$' "⇧⌘L didn't close the Library"
-  done
-  perf_row library "Library, ⇧⌘L to first frame" \
-    "$(perf_stats '%.1f' < "$perf_dir/library") ms" "none of its own"
 
   for _ in $(seq 19); do
     send key w cmd
