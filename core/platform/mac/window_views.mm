@@ -93,8 +93,10 @@ class WindowLayerWatch final : public ui::LayerObserver {
   base::ScopedObservation<ui::Layer, ui::LayerObserver> observation_{this};
 };
 
+// Pages draw in their window's compositor (#4389). BROWSER_OWN_COMPOSITOR=1 gives each page its
+// own again, a one-release opt-out.
 bool SharedCompositor() {
-  static const bool shared = getenv("BROWSER_SHARED_COMPOSITOR");
+  static const bool shared = !getenv("BROWSER_OWN_COMPOSITOR");
   return shared;
 }
 

@@ -845,7 +845,7 @@ std::optional<int> MainDelegate::BasicStartupComplete() {
         switches::kEnableFeatures,
         features + features::kWebContentsDiscard.name + "," +
             blink::features::kGetDisplayMediaRequiresUserActivation.name +
-            (getenv("BROWSER_SHARED_COMPOSITOR") ? ",HideDelegatedFrameHostMac" : ""));
+            (getenv("BROWSER_OWN_COMPOSITOR") ? "" : ",HideDelegatedFrameHostMac"));
     std::string disabled = command_line->GetSwitchValueASCII(switches::kDisableFeatures);
     disabled += disabled.empty() ? "" : ",";
     command_line->AppendSwitchASCII(

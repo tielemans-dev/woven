@@ -100,7 +100,6 @@
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/render_frame_host.h"
-#include "content/public/browser/frame_shown.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_user_data.h"
@@ -2105,27 +2104,13 @@ void Window::Show(content::WebContents* contents, const gfx::Rect& frame) {
 #if BUILDFLAG(IS_MAC)
   // Pages in the window's compositor (#4389): the window's layers change before the page is
   // shown, so the compositor's first frame after the switch already has it.
-  static const bool lay_out_first = getenv("BROWSER_SHARED_COMPOSITOR");
+  // BROWSER_OWN_COMPOSITOR=1 is a one-release opt-out to each page's own compositor.
+  static const bool lay_out_first = !getenv("BROWSER_OWN_COMPOSITOR");
 #else
   constexpr bool lay_out_first = false;
 #endif
-  if (leaving != contents) {
-    // Spike probe (#4389): asked before the page is shown, so its first frame is the one timed.
-    if (content::RenderWidgetHostView* arriving = contents->GetRenderWidgetHostView()) {
-      const base::TimeTicks asked = base::TimeTicks::Now();
-      content::CallWhenFrameShown(arriving, base::BindOnce(
-                                                [](base::TimeTicks asked) {
-                                                  fprintf(stderr,
-                                                          "browser: switch's page drew after "
-                                                          "%.1f ms\n",
-                                                          (base::TimeTicks::Now() - asked)
-                                                              .InMillisecondsF());
-                                                },
-                                                asked));
-    }
-    if (!lay_out_first) {
-      tabs->ActivateTabAt(tabs->GetIndexOfWebContents(contents));
-    }
+  if (leaving != contents && !lay_out_first) {
+    tabs->ActivateTabAt(tabs->GetIndexOfWebContents(contents));
   }
   const bc_id tab = Tab::IdOf(contents);
   std::vector<bc_id> panes = PanesWith(tab);
