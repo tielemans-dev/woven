@@ -86,8 +86,9 @@ pub(crate) unsafe extern "C" fn ad_block_request(
     match ad_block::check(&engine, &url, &text(source_url), &kind) {
         Verdict::Allow => bc::BC_AD_BLOCK_ALLOW as c_int,
         Verdict::Block => {
-            if kind == "popup" {
-                browser::log!("browser: ad block closed a pop-up at {url}");
+            match kind == "popup" {
+                true => browser::log!("browser: ad block closed a pop-up at {url}"),
+                false => browser::log!("browser: ad block blocked {url}"),
             }
             bc::BC_AD_BLOCK_BLOCK as c_int
         }

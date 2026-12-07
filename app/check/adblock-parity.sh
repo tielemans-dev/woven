@@ -24,7 +24,10 @@ step=0
 ms() { perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000'; }
 scratch=$(mktemp -d)
 engine_switch=
-case $engine in ublock | off) ;; *) engine_switch=--ad-block-engine=$engine ;; esac
+case $engine in
+off) engine_switch=--ad-block-engine=ublock ;;
+*) engine_switch=--ad-block-engine=$engine ;;
+esac
 if [ -d "$app/ublock" ]; then
   ublock="$app/ublock"
 else
@@ -137,7 +140,7 @@ while [ "$engine" != off ] && ! grep -q "^browser: title $tab ad script blocked"
   done
 done
 engine_log='^browser: ad block engine \(loaded\|compiled\) in '
-if [ -n "$engine_switch" ] && ! grep -q "$engine_log" "$log"; then
+if [ "$engine" != ublock ] && [ "$engine" != off ] && ! grep -q "$engine_log" "$log"; then
   quit
   exec 5>&-
   rm -rf "$scratch"
@@ -312,12 +315,12 @@ rm -rf "$scratch"
 result="$dir/result.txt"
 looked=1
 [ -z "${ADBLOCK_PARITY_NO_CAPTURE:-}" ] || looked=
-python3 -I - "$requests" "$starts" "$videos" "$hides" "$contents" "$dir/sites.tsv" "${ADBLOCK_PARITY_BASELINE:-}" "$looked" > "$result" << 'PY' || fail "$(cat "$result")"
+python3 -I - "$requests" "$starts" "$videos" "$hides" "$contents" "$dir/sites.tsv" "${ADBLOCK_PARITY_BASELINE:-}" "$looked" "$log" > "$result" << 'PY' || fail "$(cat "$result")"
 
 import json, os, re, sys
 from urllib.parse import urlsplit
 
-recorded, starts, watched, hides, shown, table, baseline, looked = sys.argv[1:]
+recorded, starts, watched, hides, shown, table, baseline, looked, browser_log = sys.argv[1:]
 # Each request: its address, when it went, and whether the ad blocker blocked it or answered it
 # with a stand-in, an extension's resource it redirected the request to. Its later events come by
 # its id, which a later request can take again, once a renderer's process id comes back. An id sent
@@ -349,6 +352,23 @@ for line in open(recorded, encoding="utf-8"):
             request["how"] = "blocked"
     elif event["event"] == "answered" and request and request["how"] == "allowed":
         request["how"] = "stand-in"
+
+# A beacon sent as its page leaves can lose its failed event with the page, so it reads as allowed
+# (#3602). The browser's own engine logs each request it blocks; a block its log has that no failed
+# event shows goes to a request to that address that reads as allowed with no error, one a line.
+# uBlock Origin logs none, so its runs read as before.
+logged = {}
+for line in open(browser_log, encoding="utf-8", errors="replace"):
+    if line.startswith("browser: ad block blocked "):
+        url = line[len("browser: ad block blocked "):].rstrip("\r\n")
+        logged[url] = logged.get(url, 0) + 1
+for request in requests:
+    if request["how"] == "blocked" and logged.get(request["url"]):
+        logged[request["url"]] -= 1
+for request in requests:
+    if request["how"] == "allowed" and "error" not in request and logged.get(request["url"]):
+        logged[request["url"]] -= 1
+        request["how"] = "blocked"
 
 sites = []
 for line in open(starts, encoding="utf-8"):
