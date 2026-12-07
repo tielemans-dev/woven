@@ -62,7 +62,9 @@ descriptor.setValue(
   forKey: "sizeInMillimeters")
 descriptor.setValue(0xb0c, forKey: "vendorID")
 descriptor.setValue(0x5747, forKey: "productID")
-descriptor.setValue(UInt32(ProcessInfo.processInfo.processIdentifier), forKey: "serialNum")
+// Fixed serial: macOS ColorSync registers a permanent device per (vendor, product, serial),
+// so a per-run value (e.g. the PID) leaks a new profile on every invocation.
+descriptor.setValue(UInt32(1), forKey: "serialNum")
 
 let initDisplay = unsafeBitCast(send, to: InitWith.self)
 guard
