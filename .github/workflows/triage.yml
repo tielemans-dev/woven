@@ -250,6 +250,7 @@ jobs:
               ["needs-decision", "f9d0c4", "Blocked on a maintainer call; states question, options and recommendation."],
               ["needs-mac-repro", "fef2c0", "macOS-only, needs reproduction or verification on a Mac."],
               ["needs-more-info", "d876e3", "Waiting on the reporter for details."],
+              ["on-hold", "d4c5f9", "Decided and parked until a later milestone or a second sighting."],
               ["superseded", "ededed", "Replaced by another issue, PR or decision."],
               ["good first issue", "7057ff", "Good for newcomers"],
               ["help wanted", "008672", "Extra attention is needed"],

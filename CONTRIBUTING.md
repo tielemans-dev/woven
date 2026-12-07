@@ -17,7 +17,7 @@ woven is in beta on macOS, Windows, and Linux with one maintainer and limited re
 ## Evidence & triage
 
 - State how you reproduced the problem, what checks you ran, and what you could not check. Include before/after captures (`tools/window-screenshot.sh` / `tools/window-record.sh`, uploaded to GitHub, never committed) for UI/motion changes, and before/after timings against [docs/roadmap.md](docs/roadmap.md) for hot-path changes.
-- Issue states (mutually exclusive): `needs-triage` → one of `ready`, `needs-repro`, `needs-mac-repro`, `needs-decision` (requires question + 2–3 options + recommendation), or `needs-more-info` (closes after 7 quiet days). Record decisions in place and remove `needs-decision`.
+- Issue states (mutually exclusive): `needs-triage` → one of `ready`, `needs-repro`, `needs-mac-repro`, `needs-decision` (requires question + 2–3 options + recommendation), `needs-more-info` (closes after 7 quiet days), or `on-hold` (decided, parked until a later milestone or a second sighting). Record decisions in place and remove `needs-decision`; in the same step set the next status (`ready` if the work can start now, `on-hold` if it waits for a milestone or a second sighting, or close it if declined or a duplicate), so the issue always has exactly one status.
 
 ## Sign-off & third-party code
 
