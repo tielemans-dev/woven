@@ -88,12 +88,6 @@ motion=
 if [ "$(uname)" = Darwin ] || windows; then
   motion=full
 fi
-if ublock_selfie; then
-  echo "window: the profile has uBlock Origin's selfie"
-else
-  selfie_launch "$url" "$out/window-selfie.log"
-  echo "window: uBlock Origin wrote its selfie $selfie_at s into a launch before the run's"
-fi
 launched=$(date +%s)
 BROWSER_DRIVE=1 BROWSER_MOTION=$motion BROWSER_URL="$url" "$browser" < "$out/drive" > "$log" 2>&1 &
 pid=$!

@@ -53,7 +53,8 @@ log="$out/adblock-lists.log"
 step=0
 launched=$(date +%s)
 BROWSER_DRIVE=1 BROWSER_URL="$listed" BROWSER_PROFILE_DIR="$profile_dir" \
-  "$browser" --ad-block-lists="${site}lists/assets.json" < "$out/drive" > "$log" 2>&1 &
+  "$browser" --ad-block-engine=ublock --ad-block-lists="${site}lists/assets.json" \
+  < "$out/drive" > "$log" 2>&1 &
 pid=$!
 exec 3> "$out/drive"
 await_load

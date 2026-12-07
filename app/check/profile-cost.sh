@@ -146,8 +146,8 @@ for n in 1 2 4; do
     pc_until 60
     pc_measure "$name-60s" "$dir"
     extensions=$(python3 -I check/profile_cost.py count "$pc_dir/$name-60s.json" extension)
-    [ "$extensions" = "$n" ] ||
-      fail "$name: $extensions extension processes at 60 s for $n profiles, not one a profile"
+    [ "$extensions" = 0 ] ||
+      fail "$name: $extensions extension processes at 60 s for $n profiles, where the browser's own ad blocker starts none"
     if [ "$round" = 2 ] && [ "$n" -gt 1 ]; then
       pc_space 2
       say "$name: ⌃2 to the second profile's Space shown in about $(($(date +%s%3N) - sent)) ms ($(grep '^browser: space [0-9]* in' "$log" | tail -1))"

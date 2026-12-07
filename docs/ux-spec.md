@@ -85,7 +85,7 @@ Calls decided against Arc or Dia so they aren't re-added by accident:
 - **No conflicting-shortcut warning toast** — second press within 1 s handles kept keys without nagging (owner 2026-11-01).
 - **No Dia New Tab page or built-in assistant surfaces.**
 - **No AppleScript `execute` JavaScript** — violates principle 3 (#704).
-- **No Boosts cloud gallery or account** (principle 2); **no trusted YouTube exception** in uBlock Origin (owner 2026-10-29).
+- **No Boosts cloud gallery or account** (principle 2); **no trusted YouTube exception** in the ad blocker (owner 2026-10-29).
 - **No websites reading Space theme data** (#684).
 
 ## Security and cross-cutting constraints
@@ -95,7 +95,7 @@ Non-obvious invariants whose rationale isn't obvious from reading code alone:
 - **Passwords & agent handoff.** Whenever a tab becomes an agent's (session start or user handback), the core blurs the page first so Blink's reveal eye masks any typed password before an agent screenshot.
 - **Scripts (AppleScript, macOS).** "Let scripts control the browser" is off by default (#704) because macOS Automation grants access to the parent terminal app, admitting every child process (including agents). Answer only `app/platform/mac/woven.sdef`, never Chromium's dictionary or page JS.
 - **Sync backward/forward compatibility.** The `shown:<sync-id>` record deliberately uses a non-UUID id so older versions drop it instead of halting sync; adding fields to Spaces/pins/tabs halts older devices (`core/sync_spaces_newer_unittest.cc`). Sync server knows device kind only, never name.
-- **Ad blocking.** Ships upstream uBlock Origin (no default exceptions, including YouTube, owner 2026-10-29), patched (`app/fetch-ublock.sh`) so housekeeping timers never re-arm while idle.
+- **Ad blocking.** The browser's own engine by default (#2111): Brave's adblock-rust in the app, on uBlock Origin's lists, scriptlets and stand-ins, matched off the main thread (`core/native_ad_block.h`, `app/src/ad_block.rs`), with no extension process and no page held at launch. No default exceptions, including YouTube (owner 2026-10-29). For one release, Settings › Ad Blocking › Block with uBlock Origin goes back to upstream uBlock Origin from the next launch, patched (`app/fetch-ublock.sh`) so housekeeping timers never re-arm while idle; neither engine deletes the other's data.
 
 ## Keyboard and mouse
 
@@ -107,7 +107,7 @@ Non-obvious invariants whose rationale isn't obvious from reading code alone:
 
 Features beyond Arc and Dia come in only when the owner picks them; this section lists each. Add them to a phase before building them.
 
-- **Ad blocking** (shipped, Phase 3) — built-in upstream uBlock Origin on by default in every profile, behind `core/ad_block.h`, with no trusted sites and no agent path.
+- **Ad blocking** (shipped, Phase 3) — the browser's own engine on by default in every profile (uBlock Origin a setting away for one release), behind `core/ad_block.h`, with no trusted sites and no agent path.
 - **Environments** (unbuilt, from Flecha) — one project's origins (e.g., local, staging, production) configured in Settings. `⌥⌘E` (*interim*) switches the current page to the project's next origin keeping path/query/hash; command bar lists sibling origins; URL field badges the environment, with production in red; agents ask before acting on production origins (owner to confirm).
 
 ## Unbuilt specs

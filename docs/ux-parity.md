@@ -14,7 +14,7 @@ Open parity items not yet built or verified. For shipped behavior, the code (`ap
 |---|---|---|---|---|
 | [ ] | Settings › Ad Blocking | MVP | Built (#2107): section with global switch, allowed sites, My filters, grouped filter lists (annoyances/regional off by default) and admin policy locks, behind `core/ad_block.h` (#2069). To tick: `./check.sh adblock` passing on Mac, Linux and Windows | Ours |
 | [ ] | Blocked count | MVP | Built (#2107): Site Controls' ad-block tile shows live blocked count on the page without polling. To tick: `./check.sh adblock` passing on Mac and Linux | Ours |
-| [ ] | First launch (ad blocking) | MVP | Requests pass for ~3 s until lists load on a new profile's first launch (7.2 s measured on Mac); measure cost against launch gate before holding them | principle 1 |
+| [ ] | First launch (ad blocking) | MVP | The default native engine (#2111) blocks from a new profile's first page with no hold; on the uBlock Origin way back, requests pass for ~3 s until its lists load. To tick: `./check.sh adblock-native` on Mac, Linux and Windows | principle 1 |
 | [ ] | Cost (ad blocking) | MVP | Page-load and memory numbers with vs without ad blocking against the performance gate (`./check.sh adblock-cost`) | principle 1 |
 | [ ] | File › Share… | MVP | Built on Mac and Windows (none on Linux); `./check.sh clear` chooses it. To tick: capture of the macOS share sheet from the menu | Arc 1.170.0 menus |
 | [ ] | Arc's command list and ⌘T over the page | MVP | ⌘T/⌘L panel with up to 15 rows (5 shown), ~110 Arc commands by name and hidden keywords. Built: 81 commands + New/View Boards (#3073). Remaining: ~40 commands waiting on their features; whole list needs an Arc recording | Arc 1.170.0 ax, cap |

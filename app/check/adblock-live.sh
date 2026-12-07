@@ -55,7 +55,7 @@ ublock_peaks() {
   fi
 }
 BROWSER_DRIVE=1 BROWSER_URL="${site}live.html" BROWSER_PROFILE_DIR="$profile_dir" \
-  "$browser" < "$out/drive" > "$log" 2>&1 &
+  "$browser" --ad-block-engine=ublock < "$out/drive" > "$log" 2>&1 &
 pid=$!
 exec 3> "$out/drive"
 ublock_id=$(ublock_process 600) || fail "uBlock Origin had no process 60 s after the launch"

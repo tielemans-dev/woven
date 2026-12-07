@@ -13,7 +13,7 @@ Open parity rows live in [ux-parity.md](ux-parity.md); per-OS check coverage is 
 
 ## Performance gate
 
-**Not held** (`./check.sh perf`, #2142; release-time comparison #456 open). Current gaps: 10/20-tab memory 12–62% over Chrome (#2138), ~2 s first-page wait for uBO (#2139), 15–20 ms tab switch.
+**Not held** (`./check.sh perf`, #2142; release-time comparison #456 open). Current gaps: 10/20-tab memory 12–62% over Chrome (#2138), 15–20 ms tab switch.
 
 | Metric | Target |
 |---|---|

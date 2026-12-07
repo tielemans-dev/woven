@@ -80,7 +80,8 @@ step=0
 filters="$(printf '/check-ad.js\n127.0.0.1##.check-ad')"
 launched=$(python3 -I -c 'import time; print(time.time())')
 BROWSER_DRIVE=1 BROWSER_URL="$ads" BROWSER_PROFILE_DIR="$profile_dir" \
-  "$browser" --ad-block-filters="$filters" --ad-block-lists="$lists" < "$out/drive" > "$log" 2>&1 &
+  "$browser" --ad-block-engine=ublock --ad-block-filters="$filters" --ad-block-lists="$lists" \
+  < "$out/drive" > "$log" 2>&1 &
 pid=$!
 exec 3> "$out/drive"
 await_load
@@ -325,7 +326,8 @@ for n in 2 3 4; do
   log="$out/adblock-launch-$n.log"
   step=0
   BROWSER_DRIVE=1 BROWSER_URL="$ads?$n" BROWSER_PROFILE_DIR="$profile_dir" \
-    "$browser" --ad-block-filters="$filters" --ad-block-lists="$lists" < "$out/drive" > "$log" 2>&1 &
+    "$browser" --ad-block-engine=ublock --ad-block-filters="$filters" --ad-block-lists="$lists" \
+    < "$out/drive" > "$log" 2>&1 &
   pid=$!
   exec 3> "$out/drive"
   await "^browser: loaded [0-9]* $ads?$n\$" ||
@@ -370,7 +372,8 @@ if engine_has ../core/ad_block.cc; then
   log="$out/adblock-launch-5.log"
   step=0
   BROWSER_DRIVE=1 BROWSER_URL="$ads?5" BROWSER_PROFILE_DIR="$profile_dir" \
-    "$browser" --ad-block-filters="$filters" --ad-block-lists="$lists" < "$out/drive" > "$log" 2>&1 &
+    "$browser" --ad-block-engine=ublock --ad-block-filters="$filters" --ad-block-lists="$lists" \
+    < "$out/drive" > "$log" 2>&1 &
   pid=$!
   exec 3> "$out/drive"
   await "^browser: loaded [0-9]* $ads?5\$" ||
@@ -387,9 +390,9 @@ else
 fi
 quit
 ! grep -h "^browser: ad block engine " "$out/adblock.log" "$out"/adblock-launch-*.log ||
-  fail "without --ad-block-engine=native, the browser's own ad block engine loaded"
+  fail "with --ad-block-engine=ublock, the browser's own ad block engine loaded"
 [ ! -e "$profile_dir/Ad Blocking" ] ||
-  fail "without --ad-block-engine=native, the profile has the native engine's folder:" \
+  fail "with --ad-block-engine=ublock, the profile has the native engine's folder:" \
     "$(ls "$profile_dir/Ad Blocking")"
 store="$profile_dir/Default/Local Extension Settings/$ublock"
 [ -d "$store" ] || fail "uBlock Origin kept no storage in the profile: $store"
@@ -418,7 +421,7 @@ for engine in native ublock; do
   log="$out/adblock-way-back-$engine.log"
   step=0
   BROWSER_DRIVE=1 BROWSER_URL="$ads?$engine" BROWSER_PROFILE_DIR="$profile_dir" \
-    "$browser" --ad-block-default=native --ad-block-filters="$filters" --ad-block-lists="$lists" \
+    "$browser" --ad-block-filters="$filters" --ad-block-lists="$lists" \
     < "$out/drive" > "$log" 2>&1 &
   pid=$!
   exec 3> "$out/drive"

@@ -10,7 +10,7 @@ An open-source, Arc-style browser built on Chromium and Rust: fast to use, and b
 
 Your tabs live in a sidebar organized into Spaces. Favorites sit at the top, each Space keeps its own pinned tabs, folders, and Today tabs that archive automatically when left alone, and profiles stay separate from Spaces so several Spaces can share cookies, logins, and extensions.
 
-A command bar (`⌘T` / `Ctrl+T`) opens pages, tabs, and commands. Split view, Peek, Little Window, link rules, and Space themes are built in. Underneath is [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium), so sites work as they should, extensions install from the Chrome Web Store, and uBlock Origin blocks ads and trackers from the first page. Passwords, autofill, passkeys, and import from other browsers (plus exported passwords) come included.
+A command bar (`⌘T` / `Ctrl+T`) opens pages, tabs, and commands. Split view, Peek, Little Window, link rules, and Space themes are built in. Underneath is [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium), so sites work as they should, extensions install from the Chrome Web Store, and a built-in ad blocker on uBlock Origin's lists blocks ads and trackers from the first page. Passwords, autofill, passkeys, and import from other browsers (plus exported passwords) come included.
 
 ### Speed is the product
 
