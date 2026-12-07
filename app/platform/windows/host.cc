@@ -5485,7 +5485,7 @@ void WriteJumpListNow(const std::wstring& id,
     return refused("its app id", result);
   }
   std::vector<std::pair<std::wstring, std::wstring>> all = {
-      {L"New window", L"--new-window"}, {L"New incognito window", L"--incognito"}};
+      {L"New window", L"--new-window"}, {L"New private window", L"--incognito"}};
   if (!little_title.empty()) {
     all.emplace_back(little_title, little_arguments);
   }

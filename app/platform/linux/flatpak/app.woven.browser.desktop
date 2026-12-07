@@ -19,7 +19,7 @@ Name=New window
 Exec=woven --new-window
 
 [Desktop Action new-private-window]
-Name=New incognito window
+Name=New private window
 Exec=woven --incognito
 
 [Desktop Action new-little-window]

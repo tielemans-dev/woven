@@ -515,7 +515,7 @@ expect "^browser: window closed $fourth\$" "⇧⌘W didn't close the window the 
 send window 1
 
 if windows && engine_has ../core/main_delegate.cc; then
-  await '^browser: jump list set$' || fail "ilo didn't set the jump list's New window and New incognito window"
+  await '^browser: jump list set$' || fail "ilo didn't set the jump list's New window and New private window"
 fi
 if [ "$(uname)" = Linux ] || { windows && engine_has ../core/main_delegate.cc; }; then
   for launch in "--new-window window new-window 0" "--incognito private\ window new-private-window 1"; do

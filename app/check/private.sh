@@ -68,14 +68,14 @@ ended 1 || fail "closing the private window with no page didn't end its session"
 send window 1
 
 send key n cmd shift
-expect '^browser: command new-private-window via ' "⇧⌘N didn't run New Incognito Window"
+expect '^browser: command new-private-window via ' "⇧⌘N didn't run New Private Window"
 expect '^browser: private window opened [0-9]* profile [0-9]*$' "⇧⌘N didn't open a private window"
 first=$(grep '^browser: private window opened ' "$log" | tail -1 | cut -d' ' -f5)
 expect "^browser: window opened $first\$" "the private window didn't open"
 new_window_bar
 send window 4
 send title
-expect '^browser: key window titled Incognito$' "the private window isn't titled as one"
+expect '^browser: key window titled Private Window$' "the private window isn't titled as one"
 
 open_private_page "$first"
 p=$tab
@@ -189,7 +189,7 @@ grep -q '^browser: private window opened' "$log" &&
   fail "the relaunch brought back a private window"
 grep -q 'private-only' "$log" && fail "the relaunch brought back a private window's page"
 quit
-echo "ok: ⇧⌘N opens a private window titled Incognito, whose cookie the regular window doesn't see and the profile's other private window does, whose download its Library lists and the regular window's doesn't, closing the last one ends the session, the next starts without its cookie and refuses Customize Chrome's page, and neither the Spaces file, the history, the cookies nor a relaunch has any of it. Windows: $out/private.png, $out/private-library.png"
+echo "ok: ⇧⌘N opens a private window titled Private Window, whose cookie the regular window doesn't see and the profile's other private window does, whose download its Library lists and the regular window's doesn't, closing the last one ends the session, the next starts without its cookie and refuses Customize Chrome's page, and neither the Spaces file, the history, the cookies nor a relaunch has any of it. Windows: $out/private.png, $out/private-library.png"
 
 incognito="$PWD/$out/incognito"
 rm -rf "$incognito"

@@ -10,7 +10,7 @@ use crate::shell::{Browser, Command, Page, Shell};
 #[gpui::test]
 fn a_private_window_has_no_boards(cx: &mut TestAppContext) {
     let browser: Rc<dyn Browser> = Rc::new(Recorder::default());
-    let private = cx.new(|cx| Shell::private_window(browser, 1, "Incognito".into(), 1, cx));
+    let private = cx.new(|cx| Shell::private_window(browser, 1, "Private Window".into(), 1, cx));
     private.update(cx, |shell, cx| {
         assert!(!shell.has_section(Section::Boards));
         assert!(!shell.offers(Command::ViewBoards));
@@ -66,7 +66,7 @@ fn the_bar_duplicates_the_board_shown(cx: &mut TestAppContext) {
     assert_eq!(names, ["Trip", "Trip copy"]);
 
     let browser: Rc<dyn Browser> = Rc::new(Recorder::default());
-    let private = cx.new(|cx| Shell::private_window(browser, 1, "Incognito".into(), 1, cx));
+    let private = cx.new(|cx| Shell::private_window(browser, 1, "Private Window".into(), 1, cx));
     private.update(cx, |shell, cx| {
         let page = Page {
             url: boards::url(&id).into(),

@@ -260,8 +260,8 @@ pub(crate) unsafe extern "C" fn folder_live_answered(
 
 pub(crate) fn private_name(profile: bc::bc_id) -> SharedString {
     match ids(bc::bc_profiles).len() {
-        0 | 1 => "Incognito".into(),
-        _ => format!("Incognito · {}", name(bc::bc_profile_name, profile)).into(),
+        0 | 1 => "Private Window".into(),
+        _ => format!("Private Window · {}", name(bc::bc_profile_name, profile)).into(),
     }
 }
 

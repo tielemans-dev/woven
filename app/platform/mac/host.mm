@@ -2803,7 +2803,7 @@ static NSMenu* DockMenu(id delegate, SEL selector, NSApplication* app) {
     [menu insertItem:item atIndex:at++];
   };
   add(@"New Window", 3);
-  add(@"New Incognito Window", 4);
+  add(@"New Private Window", 4);
   const int little = g_dock_little();
   if (little >= 0) {
     add(@"New Little Window", 0);

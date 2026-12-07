@@ -281,12 +281,12 @@ if [ "$(uname)" = Darwin ]; then
     send window 1
   }
   send dock
-  expect '^browser: dock menu \(.*, \)\{0,1\}New Window, New Incognito Window, New Little Window\(, .*\)\{0,1\}$' \
-    "the Dock menu doesn't have ilo's New Window, New Incognito Window and New Little Window: \"$(dock_menu)\""
+  expect '^browser: dock menu \(.*, \)\{0,1\}New Window, New Private Window, New Little Window\(, .*\)\{0,1\}$' \
+    "the Dock menu doesn't have ilo's New Window, New Private Window and New Little Window: \"$(dock_menu)\""
   [ "$(dock_menu | grep -o 'New Window' | wc -l | tr -d ' ')" = 1 ] ||
     fail "the Dock menu kept the engine's New Window beside ilo's: \"$(dock_menu)\""
   dock_window "New Window" new-window "window"
-  dock_window "New Incognito Window" new-private-window "private window"
+  dock_window "New Private Window" new-private-window "private window"
   case "$(dock_menu)" in *"All Little "*) fail "the Dock menu offers Show or Hide All with none open" ;; esac
   send dock New Little Window
   expect '^browser: dock opened little window [0-9]*$' "the Dock's New Little Window didn't open one"

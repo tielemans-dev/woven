@@ -26,7 +26,7 @@ impl Command {
             NewTab => &["New Tab…"],
             SearchTabs => &["Search Tabs…"],
             NewWindow => &["New Window"],
-            NewPrivateWindow => &["New Incognito Window"],
+            NewPrivateWindow => &["New Private Window"],
             NewLittleWindow => &["New Little Window"],
             NewBlankWindow => &["New Blank Window", BLANK_WINDOW_ITEM],
             OpenInMainWindow => &["Open in Main Window"],

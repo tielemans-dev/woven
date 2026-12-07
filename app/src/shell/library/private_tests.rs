@@ -38,7 +38,7 @@ fn window(
     let host = Rc::new(Recorder::default());
     let browser = host.clone();
     let (shell, cx) = cx.add_window_view(|_, cx| match private {
-        true => Shell::private_window(browser, 9, "Incognito".into(), 1, cx),
+        true => Shell::private_window(browser, 9, "Private Window".into(), 1, cx),
         false => Shell::new(browser, cx),
     });
     shell.update(cx, |shell, cx| shell.set_downloads(every_session(), cx));

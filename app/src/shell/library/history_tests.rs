@@ -54,7 +54,7 @@ fn a_private_window_lists_no_history(cx: &mut TestAppContext) {
     let host = Rc::new(Recorder::default());
     let browser = host.clone();
     let (shell, cx) = cx.add_window_view(|_, cx| {
-        Shell::private_window(browser, 9, "Incognito".into(), PROFILE, cx)
+        Shell::private_window(browser, 9, "Private Window".into(), PROFILE, cx)
     });
     shell.update(cx, |shell, cx| {
         shell.run(Command::ViewArchive, "test", cx);

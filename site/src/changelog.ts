@@ -153,7 +153,7 @@ export const RELEASES: Release[] = [
         kind: "security",
         area: "Privacy",
         only: ["linux"],
-        text: "ilo no longer writes URLs you open to standard error, which GNOME keeps in the system journal. Earlier versions did, in Incognito too; nothing left your computer. Existing entries stay until the journal drops them or you clear it, and ilo's Clear Browsing Data doesn't remove them.",
+        text: "ilo no longer writes URLs you open to standard error, which GNOME keeps in the system journal. Earlier versions did, in Private Windows too; nothing left your computer. Existing entries stay until the journal drops them or you clear it, and ilo's Clear Browsing Data doesn't remove them.",
       },
       {
         kind: "security",
@@ -2206,7 +2206,7 @@ export const RELEASES: Release[] = [
         kind: "fixed",
         area: "Window",
         only: ["mac"],
-        text: "The Dock menu's New Window and New Incognito Window open ilo's windows.",
+        text: "The Dock menu's New Window and New Private Window open ilo's windows.",
       },
       {
         kind: "fixed",

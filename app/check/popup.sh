@@ -44,11 +44,11 @@ check_layout "with the popup's tab"
 if windows || [ "$(uname)" = Linux ]; then
   in_tab='Open in new tab'
   link_items="Peek link, Open in split view, $in_tab, Copy link address, Open link in new window, "
-  link_items="${link_items}Open link in incognito window, Save link as…"
+  link_items="${link_items}Open link in private window, Save link as…"
 else
   in_tab='Open in New Tab'
   link_items="Peek Link, Open in Split View, $in_tab, Copy Link Address, Open Link in New Window, "
-  link_items="${link_items}Open Link in Incognito Window, Save Link As…"
+  link_items="${link_items}Open Link in Private Window, Save Link As…"
 fi
 send key 1 cmd
 expect "^browser: selected $opener in " "⌘1 didn't show the page again"

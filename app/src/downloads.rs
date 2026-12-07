@@ -69,7 +69,7 @@ pub(crate) unsafe extern "C" fn window_downloads_question(
         }
         .into(),
         detail: match last_private {
-            true => "Quit Incognito mode anyway?",
+            true => "Quit Private Window anyway?",
             false => concat!("Quit ", env!("PRODUCT_NAME"), " anyway?"),
         }
         .into(),
