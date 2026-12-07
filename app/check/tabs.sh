@@ -1,5 +1,42 @@
 # check.sh runs this at 30.
 
+# A tab that lets go of its page (#1951) wakes still signed in. The page signs itself in, so this
+# runs with Browser in the background too.
+serve
+log="$out/tabs-sign-in.log"
+step=0
+rm -f "$saved" "$launch_frame"
+BROWSER_DRIVE=1 BROWSER_URL="${site}session-sign-in.html?tabs&set" "$browser" < "$out/drive" > "$log" 2>&1 &
+pid=$!
+exec 3> "$out/drive"
+await_load
+signed=$(today)
+all_kept="cookie kept persistent kept local kept storage kept"
+await "^browser: title $signed sign-in [a-z ]*, \(set\|drawn\)\$" ||
+  fail "the session sign-in page didn't draw"
+grep -q "^browser: title $signed sign-in $all_kept, set\$" "$log" ||
+  fail "the session sign-in page didn't sign in: $(grep "^browser: title $signed sign-in " "$log" | tail -1)"
+open_from_bar "${site}notes.txt"
+send age 7200
+open_from_bar "${site}notes.txt?again"
+expect 'browser: idle tabs checked$' "showing a tab didn't check for tabs unseen 2 hours"
+await "browser: tab $signed without its page\$" || fail "the sign-in's tab, unseen 2 hours, kept its page"
+switch "3 cmd" "$signed"
+expect "browser: tab $signed has its page\$" "the sign-in's tab didn't get its page back once shown"
+expect "^browser: title $signed sign-in [a-z ]*, \(set\|drawn\)\$" \
+  "the sign-in's tab didn't draw its page once shown"
+found=$(grep "^browser: title $signed sign-in " "$log" | tail -1)
+case "$found" in
+  *"$all_kept, drawn") ;;
+  *", set") fail "the tab that let go of its page came back signed out: its cookies and storage are all gone" ;;
+  *) fail "the tab that let go of its page came back with only part of its sign-in: ${found#*sign-in }" ;;
+esac
+../tools/window-screenshot.sh "$pid" "$out/unloaded-sign-in.png" || fail "no window to capture"
+exec 3>&-
+quit
+echo "ok: a tab unseen 2 hours lets go of its page and, shown again, comes back with its session" \
+  "and persistent cookies, localStorage and sessionStorage ($out/unloaded-sign-in.png)."
+
 page='data:text/html,<title>loading</title>
 <script>
 requestAnimationFrame(() => setTimeout(() => document.title = "ready"));

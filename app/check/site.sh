@@ -302,17 +302,34 @@ document.title = "session " + (/Chrome\//.test(navigator.userAgent) ? "chromium"
 </script>' > "$out/site/session.html"
 printf '%s' '<title>loading</title><p>s signs in.</p><script src="painted.js"></script>
 <script>
+// A sign-in kept four ways: a session cookie, a persistent cookie, localStorage and
+// sessionStorage. s signs in; with &set the page signs itself in once drawn, unless it finds
+// any of them, so a check needs no click (and so no active app) and a relaunch that lost
+// everything shows ", set" again rather than ", drawn".
 const mine = "'"$(date +%s)"'";
-const name = "sign-in" + location.search.replace("?", "-");
-const found = () => "sign-in cookie " +
-  (document.cookie.split("; ").includes(name + "=" + mine) ? "kept" : "none") + " storage " +
-  (sessionStorage.getItem("sign-in") == mine ? "kept" : "none");
-painted(() => document.title = found() + ", drawn");
+const words = location.search.slice(1).split("&");
+const auto = words.includes("set");
+const tag = words.filter(word => word && word != "set")[0];
+const name = "sign-in" + (tag ? "-" + tag : "");
+const cookie = cookie => document.cookie.split("; ").includes(cookie + "=" + mine);
+const kept = [
+  ["cookie", () => cookie(name)],
+  ["persistent", () => cookie(name + "-p")],
+  ["local", () => localStorage.getItem(name) == mine],
+  ["storage", () => sessionStorage.getItem("sign-in") == mine],
+];
+const found = () => "sign-in " + kept.map(([what, has]) => what + " " + (has() ? "kept" : "none")).join(" ");
+const signIn = () => {
+  document.cookie = name + "=" + mine + "; path=/";
+  document.cookie = name + "-p=" + mine + "; path=/; max-age=86400";
+  localStorage.setItem(name, mine);
+  sessionStorage.setItem("sign-in", mine);
+  document.title = found() + ", set";
+};
+painted(() => auto && !kept.some(([, has]) => has()) ? signIn() : document.title = found() + ", drawn");
 onkeydown = e => {
   if (e.key == "s") {
-    document.cookie = name + "=" + mine + "; path=/";
-    sessionStorage.setItem("sign-in", mine);
-    document.title = found() + ", set";
+    signIn();
   }
 };
 </script>' > "$out/site/session-sign-in.html"
