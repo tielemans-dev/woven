@@ -102,7 +102,7 @@ env:
     update-checks
     webrtc tab-drag count ranking everyday hosts policies translate pictures boosts rules
     switch-frames foot-bar later-launch peek-motion safe-start mini-bar page-menu arrange-card
-    arrange arrange-trade arrange-drop arrange-order paste share
+    arrange arrange-trade arrange-drop arrange-order paste share alt-click
   WAYLAND_RUNS: >-
     load keys tabs popup history spaces agents profiles restore relaunch find pinned clear split
     favorites cards extensions adblock adblock-lists adblock-cosmetic adblock-page private little capture board

@@ -1,10 +1,14 @@
 # check.sh runs this at 245.
 
 serve
-printf '%s' '<title>alt-click</title>
-<body style="margin:0;height:100vh">
-<a id=l href="notes.txt" style="position:fixed;left:0;top:0;width:40px;height:40px"></a>
+# Chromium drops a new page's input until its first contentful paint, which a page with no text never
+# has, so the link has text and the page names itself once it's painted (#3019).
+printf '%s' '<body style="margin:0;height:100vh">
+<a id=l href="notes.txt" style="position:fixed;left:0;top:0;width:40px;height:40px">notes</a>
 <script>
+new PerformanceObserver((list) => {
+  if (list.getEntries().some((e) => e.name == "first-contentful-paint")) document.title = "alt-click";
+}).observe({ type: "paint", buffered: true });
 let n = 0, seen = [], open = false;
 const link = document.getElementById("l");
 const say = () => { document.title = "p" + n + ": " + seen.join(" "); };
@@ -30,7 +34,7 @@ BROWSER_DRIVE=1 BROWSER_URL="${site}alt-click.html" "$browser" < "$out/drive" > 
 pid=$!
 exec 3> "$out/drive"
 await_load
-await '^browser: title [0-9]* alt-click$' || fail "the page didn't draw"
+await '^browser: title [0-9]* alt-click$' || fail "the page didn't paint its text"
 send click $page_point
 if [ "$active" != 1 ]; then
   exec 3>&-
