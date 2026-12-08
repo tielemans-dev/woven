@@ -61,7 +61,7 @@ index a5390e77f8..b221759242 100644
 +pub use linux::{keystroke_from_xkb, split_keys_renamed};
 +#[cfg(feature = "wayland")]
 +pub use linux::{
-+    commit_embedded, compose_embedded, drive_commit_in, drive_compose_in, held_clipboard_text,
++    commit_embedded, compose_embedded, held_clipboard_text,
 +    held_key, marked_range_in, open_next_window_in_surface, resize_embedded,
 +};
 diff --git a/crates/gpui_linux/src/linux.rs b/crates/gpui_linux/src/linux.rs
@@ -142,7 +142,7 @@ index e4da54b52b..2d895ccf5c 100644
  pub(crate) use wayland::*;
 +#[cfg(feature = "wayland")]
 +pub use wayland::{
-+    commit_embedded, compose_embedded, drive_commit_in, drive_compose_in, held_clipboard_text,
++    commit_embedded, compose_embedded, held_clipboard_text,
 +    held_key, marked_range_in, open_next_window_in_surface, resize_embedded,
 +};
 +#[cfg(feature = "x11")]
@@ -3376,7 +3376,7 @@ index cbc962bcff..53aed61dfc 100644
  
 +pub(crate) use client::dispatch_embedded_queue;
 +pub use client::{
-+    commit_embedded, compose_embedded, drive_commit_in, drive_compose_in, held_clipboard_text,
++    commit_embedded, compose_embedded, held_clipboard_text,
 +    held_key, marked_range_in, resize_embedded,
 +};
  pub(crate) use client::*;
@@ -4895,7 +4895,7 @@ index 2d40cf7fa9..ae6b27f85d 100644
              }
              _ => {}
          }
-@@ -3478,4 +4127,860 @@ mod tests {
+@@ -3478,4 +4127,827 @@ mod tests {
              &[(10, 20, 1, 18)]
          );
      }
@@ -5075,39 +5075,6 @@ index 2d40cf7fa9..ae6b27f85d 100644
 +        let own = window.surface().id().as_ptr().cast::<std::ffi::c_void>();
 +        window.embedder_surface().is_none() && own == surface && window.is_active()
 +    })
-+}
-+
-+/// For a test driver, as an input method, as X11's `drive_compose`: the text field with the keys
-+/// in `surface` (drive_text_window) composes `text` with `selected` selected in it, or stops
-+/// composing with `text` empty. Returns false unless one there takes text.
-+pub fn drive_compose_in(
-+    surface: *mut std::ffi::c_void,
-+    text: &str,
-+    selected: Option<std::ops::Range<usize>>,
-+) -> bool {
-+    let Some(window) = drive_text_window(surface).filter(|window| window.with_input_handler(|_| ()).is_some()) else {
-+        return false;
-+    };
-+    let text = text.to_string();
-+    window.ime(move |handler| match text.is_empty() {
-+        true => {
-+            if let Some(marked) = handler.marked_text_range() {
-+                handler.replace_text_in_range(Some(marked), "");
-+            }
-+        }
-+        false => handler.replace_and_mark_text_in_range(None, &text, selected),
-+    });
-+    true
-+}
-+
-+/// As `drive_compose_in`: commits `text` in place of what was composed.
-+pub fn drive_commit_in(surface: *mut std::ffi::c_void, text: &str) -> bool {
-+    let Some(window) = drive_text_window(surface).filter(|window| window.with_input_handler(|_| ()).is_some()) else {
-+        return false;
-+    };
-+    let text = text.to_string();
-+    window.ime(move |handler| handler.replace_text_in_range(None, &text));
-+    true
 +}
 +
 +/// What the text field with the keys in `surface` (drive_text_window) has marked, in UTF-16.
