@@ -151,8 +151,8 @@ function Help() {
         </p>
         <p>
           Other apps' agents, such as Claude Code in a terminal, can use woven too once you turn on
-          Let apps connect over MCP in Settings › Providers. Default access for apps there sets what
-          a newly connected app may do, and starts at Look only.{" "}
+          Let apps connect over MCP in Settings › Providers. Under New tasks start at, each app and
+          the woven command has its own level, Work on pages for a newly connected app.{" "}
           <a href="/mcp">Connecting an outside app</a> has the steps.
         </p>
       </section>
@@ -164,9 +164,9 @@ function Help() {
           <b>Look only</b> opens and reads pages. <b>Work on pages</b>, the default, also clicks,
           types, fills in forms and downloads, but stops before sending a message as you, ordering,
           paying or using your bank. <b>Full access</b> lifts that. The level you pick when you
-          start a thread is kept for the next one, and Settings › Providers › Default access for
-          apps sets it for other apps; a thread that stops can be given Full access for that thread
-          alone.
+          start a thread is kept for the next one. Other apps' tasks start at their app's level in
+          Settings › Providers, and a level changed on one task stays with that task alone; the
+          next starts fresh.
         </p>
         <p>
           A thread doesn't ask at a step it may not take: it stops there, says so in the thread, and

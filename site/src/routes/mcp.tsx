@@ -35,9 +35,10 @@ function Mcp() {
                 their sessions.
               </p>
               <p>
-                “Default access for apps” sets what a newly connected app may do until you change
-                it. It starts at <b>Look only</b>, which opens and reads pages; the other two levels
-                are the ones a thread has, <b>Work on pages</b> and <b>Full access</b>.{" "}
+                Each connected app, and the woven command, has its own “New tasks start at” level
+                there; a newly connected app starts at <b>Work on pages</b>. The other two levels
+                are <b>Look only</b> and <b>Full access</b>. Every task starts fresh at its app's
+                level; changing it on a task's card changes that task alone.{" "}
                 <a href="/help">Help</a> says what each allows.
               </p>
             </>

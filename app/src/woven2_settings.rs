@@ -13,9 +13,10 @@ use woven_agents::tier::Tier;
 use woven_ui::field::{Effort, ModelChoice};
 use woven_ui::model::{ActivityEntry, SiteGrant, SpaceSummary, SurfaceStyle};
 use woven_ui::settings::{
-    AboutInfo, AddressPill, ArchiveAfter, Change, Choice, LinkRule, ListedSite, Notify, PageZoom,
-    Pref, Preferences, Profile, ProfilePrefs, Provider, ReleaseTrack, Request, SearchEngine,
-    SettingsHost, SettingsRoom, SettingsState, SettingsView, Sidebar, SiteList, SiteLists, Startup,
+    AboutInfo, AddressPill, AppStarts, ArchiveAfter, Change, Choice, LinkRule, ListedSite, Notify,
+    PageZoom, Pref, Preferences, Profile, ProfilePrefs, Provider, ReleaseTrack, Request,
+    SearchEngine, SettingsHost, SettingsRoom, SettingsState, SettingsView, Sidebar, SiteList,
+    SiteLists, Startup,
 };
 
 use crate::account::{self, Status};
@@ -110,7 +111,6 @@ pub struct Ui2Prefs {
     pub hide_window_buttons: bool,
     pub hover_video_preview: bool,
     pub thread_access: Tier,
-    pub mcp_access: Tier,
     pub effort: Effort,
     pub private_threads: bool,
 }
@@ -127,7 +127,6 @@ impl Default for Ui2Prefs {
             hide_window_buttons: prefs.hide_window_buttons,
             hover_video_preview: prefs.hover_video_preview,
             thread_access: prefs.thread_access,
-            mcp_access: prefs.mcp_access,
             effort: prefs.effort,
             private_threads: prefs.private_threads,
         }
@@ -147,7 +146,6 @@ impl Ui2Prefs {
             ("hide-window-buttons", on_off(self.hide_window_buttons)),
             ("hover-video-preview", on_off(self.hover_video_preview)),
             ("thread-access", self.thread_access.id()),
-            ("mcp-access", self.mcp_access.id()),
             ("effort", Choice::label(self.effort)),
             ("private-threads", on_off(self.private_threads)),
         ]
@@ -173,7 +171,6 @@ impl Ui2Prefs {
                 "thread-access" => {
                     prefs.thread_access = Tier::from_id(value).unwrap_or(prefs.thread_access)
                 }
-                "mcp-access" => prefs.mcp_access = Tier::from_id(value).unwrap_or(prefs.mcp_access),
                 "effort" => prefs.effort = labelled(value).unwrap_or(prefs.effort),
                 "private-threads" => prefs.private_threads = value == "on",
                 _ => {}
@@ -237,6 +234,8 @@ pub struct LiveAgents {
     pub chosen_model: Option<Arc<str>>,
     pub activity: Vec<ActivityEntry>,
     pub grants: Vec<SiteGrant>,
+    pub others_start: Tier,
+    pub starts: AppStarts,
 }
 
 impl Default for LiveAgents {
@@ -251,6 +250,8 @@ impl Default for LiveAgents {
             chosen_model: None,
             activity: Vec::new(),
             grants: Vec::new(),
+            others_start: Tier::default(),
+            starts: AppStarts::default(),
         }
     }
 }
@@ -494,7 +495,8 @@ pub fn build_settings_snapshot(live: &Live) -> SettingsState {
             server => server.into(),
         },
         mcp: agents.other_apps,
-        mcp_access: ui2.mcp_access,
+        mcp_access: agents.others_start,
+        starts: agents.starts,
         threads: agents.threads,
         thread_access: ui2.thread_access,
         default_model,
@@ -579,6 +581,8 @@ pub enum AgentEdit {
     YourTabs(bool),
     Notify(Nudge),
     Model(Cli, Arc<str>),
+    OthersStart(Tier),
+    StartsAt(Client, Tier),
     Revoke { agent: Arc<str>, site: Arc<str> },
     Fence { profile: Arc<str>, site: Arc<str> },
     Unfence { profile: Arc<str>, site: Arc<str> },
@@ -645,7 +649,6 @@ fn ui2_of(state: &SettingsState) -> Ui2Prefs {
         hide_window_buttons: p.hide_window_buttons,
         hover_video_preview: p.hover_video_preview,
         thread_access: p.thread_access,
-        mcp_access: p.mcp_access,
         effort: p.effort,
         private_threads: p.private_threads,
     }
@@ -709,11 +712,17 @@ fn pref_effect(pref: Pref, state: &SettingsState) -> Effect {
         | Pref::HideWindowButtons
         | Pref::HoverVideoPreview
         | Pref::ThreadAccess
-        | Pref::McpAccess
         | Pref::ReasoningEffort
         | Pref::PrivateThreads => Effect::Ui2(ui2_of(state)),
         Pref::Threads => Effect::Agents(AgentEdit::Threads(p.threads)),
         Pref::Mcp => Effect::Agents(AgentEdit::OtherApps(p.mcp)),
+        Pref::McpAccess => Effect::Agents(AgentEdit::OthersStart(p.mcp_access)),
+        Pref::ClaudeCodeStarts | Pref::CodexStarts | Pref::OtherAppStarts | Pref::CommandStarts => {
+            match (client_of(pref), p.starts.of(pref)) {
+                (Some(client), Some(tier)) => Effect::Agents(AgentEdit::StartsAt(client, tier)),
+                _ => Effect::Kept(pref),
+            }
+        }
         Pref::SeeTabs => Effect::Agents(AgentEdit::YourTabs(p.see_tabs)),
         Pref::NotifyMe => Effect::Agents(AgentEdit::Notify(nudge(p.notify))),
         Pref::DefaultModel => model_effect(state),
@@ -729,6 +738,16 @@ fn pref_effect(pref: Pref, state: &SettingsState) -> Effect {
         },
         Pref::ProfileScope => Effect::Scope(state.scope().name.clone()),
         _ => Effect::Kept(pref),
+    }
+}
+
+fn client_of(pref: Pref) -> Option<Client> {
+    match pref {
+        Pref::ClaudeCodeStarts => Some(Client::ClaudeCode),
+        Pref::CodexStarts => Some(Client::Codex),
+        Pref::OtherAppStarts => Some(Client::Other),
+        Pref::CommandStarts => Some(Client::Command),
+        _ => None,
     }
 }
 
@@ -1017,21 +1036,23 @@ fn live_agents(cx: &App) -> LiveAgents {
     let activity: Vec<ActivityEntry> = (agents.recent().take(ACTIVITY_SHOWN))
         .map(|entry| activity_entry(entry, &agents.agent_name(&entry.agent), now))
         .collect();
-    let mut seen: Vec<&str> = (agents.recent().take(ACTIVITY_SHOWN))
-        .map(|entry| entry.agent.as_ref())
-        .collect();
-    seen.sort_unstable();
-    seen.dedup();
-    let grants = (seen.into_iter())
-        .flat_map(|agent| {
-            (agents.grants(agent).into_iter())
-                .filter(|(_, may)| *may)
-                .map(move |(site, _)| SiteGrant {
-                    site: site.as_ref().into(),
-                    agent: agent.into(),
-                })
+    let grants = (agents.granted().into_iter())
+        .map(|(agent, site, may)| SiteGrant {
+            name: agents.answers_name(&agent).into(),
+            agent: agent.into(),
+            site: site.as_ref().into(),
+            never: !may,
         })
         .collect();
+    let start = |client: Client| {
+        (agents.is_connected(client) || agents.is_stale(client)).then(|| agents.starts_at(client))
+    };
+    let starts = AppStarts {
+        claude_code: start(Client::ClaudeCode),
+        codex: start(Client::Codex),
+        other: start(Client::Other),
+        command: start(Client::Command),
+    };
     LiveAgents {
         threads: agents.threads(),
         other_apps: agents.other_apps(),
@@ -1042,6 +1063,8 @@ fn live_agents(cx: &App) -> LiveAgents {
         chosen_model,
         activity,
         grants,
+        others_start: agents.others_start(),
+        starts,
     }
 }
 
@@ -1141,6 +1164,8 @@ fn edit_agents(edit: AgentEdit, cx: &mut App) {
         AgentEdit::YourTabs(on) => agents.set_your_tabs(on, cx),
         AgentEdit::Notify(nudge) => agents.set_notify(nudge, cx),
         AgentEdit::Model(cli, id) => agents.set_task_model(cli, &id, cx),
+        AgentEdit::OthersStart(tier) => agents.set_others_start(tier, cx),
+        AgentEdit::StartsAt(client, tier) => agents.set_starts_at(client, tier, cx),
         AgentEdit::Revoke { agent, site } => agents.revoke(&agent, Some(&site), cx),
         AgentEdit::Fence { profile, site } => {
             if let Some(folder) = agents.folder_named(&profile) {

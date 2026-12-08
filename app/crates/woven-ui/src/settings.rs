@@ -178,7 +178,11 @@ impl SettingsRoom {
                 "Keys",
             ],
             SettingsRoom::SyncAccount => &["Woven Account"],
-            SettingsRoom::Providers => &["Connected accounts", "Default model & external tools"],
+            SettingsRoom::Providers => &[
+                "Connected accounts",
+                "Default model & external tools",
+                STARTS,
+            ],
             SettingsRoom::Threads => &["Defaults", "Guardrails"],
             SettingsRoom::ActivityLog => &["Activity"],
             SettingsRoom::BrowsingDev => &["Chrome & Navigation", "Developer Mode"],
@@ -196,6 +200,38 @@ impl SettingsRoom {
 }
 
 const PROFILES: &str = "Profiles (cookies, logins & extensions)";
+const STARTS: &str = "New tasks start at";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AppStarts {
+    pub claude_code: Option<Tier>,
+    pub codex: Option<Tier>,
+    pub other: Option<Tier>,
+    pub command: Option<Tier>,
+}
+
+impl AppStarts {
+    pub fn of(&self, pref: Pref) -> Option<Tier> {
+        match pref {
+            Pref::ClaudeCodeStarts => self.claude_code,
+            Pref::CodexStarts => self.codex,
+            Pref::OtherAppStarts => self.other,
+            Pref::CommandStarts => self.command,
+            _ => None,
+        }
+    }
+
+    fn slot(&mut self, pref: Pref) -> Option<&mut Option<Tier>> {
+        let slot = match pref {
+            Pref::ClaudeCodeStarts => &mut self.claude_code,
+            Pref::CodexStarts => &mut self.codex,
+            Pref::OtherAppStarts => &mut self.other,
+            Pref::CommandStarts => &mut self.command,
+            _ => return None,
+        };
+        slot.is_some().then_some(slot)
+    }
+}
 
 pub const LINK_ROUTING_INTRO: &str = "Route links clicked in other apps (Slack, Mail, Linear, Terminal) straight to the right Space.";
 
@@ -401,9 +437,13 @@ prefs! {
     AddProvider => (Providers, "Connected accounts", "Add provider…", "", "connect claude codex model"),
     DefaultModel => (Providers, "Default model & external tools", "Default model", "Pick any model across connected providers.", "provider model"),
     Mcp => (Providers, "Default model & external tools", "Let apps connect over MCP", "Outside MCP clients can work in your Agent Spaces.", "server other apps"),
-    McpAccess => (Providers, "Default model & external tools", "Default access for apps", "What a newly connected app may do until you change it.", "look work full tier permission"),
+    McpAccess => (Providers, "Default model & external tools", "Default access for apps", "Where an app's new tasks start until you pick its own below.", "look work full tier permission"),
     CopyConfig => (Providers, "Default model & external tools", "Local MCP server & CLI", "Connect Claude Code, Codex, or custom MCP clients to Woven.", "copy json config cli command line install"),
     InstallCli => (Providers, "Default model & external tools", "Woven CLI", "Drive Woven from your terminal.", "command line install"),
+    ClaudeCodeStarts => (Providers, STARTS, "Claude Code", "Over MCP. A task's chip changes only that task.", "mcp app level tier access start session"),
+    CodexStarts => (Providers, STARTS, "Codex", "Over MCP. A task's chip changes only that task.", "mcp app level tier access start session"),
+    OtherAppStarts => (Providers, STARTS, "Another MCP app", "Over MCP. A task's chip changes only that task.", "mcp app level tier access start session"),
+    CommandStarts => (Providers, STARTS, "Woven command", "Shared by every program that runs it in a terminal.", "cli terminal command level tier access start session"),
     Threads => (Threads, "Defaults", "Let your threads use Woven", "Your own claude or codex CLI works in an Agent Space.", "assistant tasks"),
     ThreadAccess => (Threads, "Defaults", "Default access mode", "How much a new thread may do before it asks you.", "look work full tier level"),
     ReasoningEffort => (Threads, "Defaults", "Reasoning effort", "How long threads think before they act.", "thinking"),
@@ -499,6 +539,7 @@ pub struct Preferences {
     pub sync_server: Arc<str>,
     pub mcp: bool,
     pub mcp_access: Tier,
+    pub starts: AppStarts,
     pub threads: bool,
     pub thread_access: Tier,
     pub default_model: usize,
@@ -546,6 +587,7 @@ impl Default for Preferences {
             sync_server: "Not set".into(),
             mcp: false,
             mcp_access: Tier::Look,
+            starts: AppStarts::default(),
             threads: true,
             thread_access: Tier::default(),
             default_model: 0,
@@ -938,6 +980,10 @@ impl SettingsState {
             | Pref::NotifyMe
             | Pref::PrivateThreads => self.prefs.threads,
             Pref::McpAccess => self.prefs.mcp,
+            Pref::ClaudeCodeStarts
+            | Pref::CodexStarts
+            | Pref::OtherAppStarts
+            | Pref::CommandStarts => self.prefs.mcp && self.prefs.starts.of(pref).is_some(),
             Pref::HideWindowButtons => self.window_buttons_optional,
             _ => SiteList::of(pref).is_none_or(|list| !self.listed_sites(list).is_empty()),
         }
@@ -1045,6 +1091,10 @@ impl SettingsState {
             Pref::ArchiveAfter => of(p.archive_after),
             Pref::PageZoom => of(p.page_zoom),
             Pref::McpAccess => of(p.mcp_access),
+            Pref::ClaudeCodeStarts
+            | Pref::CodexStarts
+            | Pref::OtherAppStarts
+            | Pref::CommandStarts => of(p.starts.of(pref)?),
             Pref::ThreadAccess => of(p.thread_access),
             Pref::ReasoningEffort => of(p.effort),
             Pref::NotifyMe => of(p.notify),
@@ -1228,6 +1278,13 @@ impl SettingsState {
             Pref::ArchiveAfter => set(&mut p.archive_after, at)?,
             Pref::PageZoom => set(&mut p.page_zoom, at)?,
             Pref::McpAccess => set(&mut p.mcp_access, at)?,
+            Pref::ClaudeCodeStarts
+            | Pref::CodexStarts
+            | Pref::OtherAppStarts
+            | Pref::CommandStarts => {
+                let slot = p.starts.slot(pref)?;
+                *slot = Some(*<Tier as Choice>::ALL.get(at)?);
+            }
             Pref::ThreadAccess => set(&mut p.thread_access, at)?,
             Pref::ReasoningEffort => set(&mut p.effort, at)?,
             Pref::NotifyMe => set(&mut p.notify, at)?,
@@ -2033,17 +2090,19 @@ impl SettingsView {
             }
             Pref::Grants => {
                 for (at, grant) in self.state.grants.iter().enumerate() {
-                    let revoke = button(theme, ("woven-grant-revoke", at), "Revoke", false)
-                        .on_press(self.listener(cx, move |view, cx| {
+                    let action = grant.action();
+                    let revoke = button(theme, ("woven-grant-revoke", at), action, false).on_press(
+                        self.listener(cx, move |view, cx| {
                             let change = view.state.revoke(at);
                             view.apply(change, cx);
-                        }));
+                        }),
+                    );
                     rows.push(
                         setting_row(
                             theme,
                             ("woven-grant", at),
                             grant.site.to_string(),
-                            Some(grant.agent.to_string()),
+                            Some(grant.cue()),
                             None,
                             Some(revoke.into_any_element()),
                         )
@@ -3423,6 +3482,55 @@ mod tests {
         assert!(host.requests.borrow().is_empty());
         cx.simulate_keystrokes("escape");
         assert_eq!(*host.requests.borrow(), [Request::Close]);
+    }
+
+    #[gpui::test]
+    fn connected_apps_show_where_their_new_tasks_start(cx: &mut TestAppContext) {
+        let (view, _, cx) = open(cx);
+        view.update(cx, |view, cx| {
+            view.update_state(cx, |state| {
+                state.prefs.mcp = true;
+                state.prefs.starts = AppStarts {
+                    codex: Some(Tier::Full),
+                    command: Some(Tier::Look),
+                    ..AppStarts::default()
+                };
+                state.open(SettingsRoom::Providers);
+            })
+        });
+        assert!(drawn("Codex", &view, cx) && drawn("Woven command", &view, cx));
+        assert!(
+            !drawn("Claude Code", &view, cx),
+            "Claude Code isn't connected"
+        );
+        let change = view.update(cx, |view, _| view.state.choose(Pref::CodexStarts, 0));
+        assert_eq!(change, Some(Change::Pref(Pref::CodexStarts)));
+        let starts = view.read_with(cx, |view, _| view.state().prefs.starts);
+        assert_eq!(starts.codex, Some(Tier::Look));
+        assert_eq!(starts.claude_code, None, "no row, no level");
+    }
+
+    #[gpui::test]
+    fn old_never_answers_are_drawn_with_remove_only_while_any_remain(cx: &mut TestAppContext) {
+        let (view, _, cx) = open(cx);
+        let never = SiteGrant {
+            site: "bank.example".into(),
+            agent: "codex".into(),
+            name: "Codex".into(),
+            never: true,
+        };
+        view.update(cx, |view, cx| {
+            view.update_state(cx, |state| {
+                state.grants = vec![never];
+                state.open(SettingsRoom::Threads);
+            })
+        });
+        assert!(drawn("Remembered site permissions", &view, cx));
+        view.update(cx, |view, cx| view.press(Pref::Grants, cx));
+        assert!(drawn("Remove", &view, cx) && !drawn("Revoke", &view, cx));
+        let change = view.update(cx, |view, _| view.state.revoke(0));
+        assert!(matches!(change, Some(Change::Revoke(grant)) if grant.never));
+        assert!(!drawn("Remove", &view, cx), "none left, none drawn");
     }
 
     #[gpui::test]

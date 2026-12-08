@@ -2390,6 +2390,37 @@ fn with_other_apps_off_no_app_is_at_work(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn every_old_site_answer_is_listed_by_who_gave_it_and_removable(cx: &mut TestAppContext) {
+    let (browser, configs) = (Made::with_agent_space(), Arc::new(Configs::default()));
+    let agents = agents(&browser, &configs, None, cx);
+    let saved = json!({ "grants": { "codex": {
+        "bank.example": "never",
+        "shop.example": "always",
+    } } });
+    agents.update(cx, |agents, cx| agents.load(&saved.to_string(), cx));
+    let granted = |cx: &mut TestAppContext| agents.read_with(cx, |agents, _| agents.granted());
+    assert_eq!(
+        granted(cx),
+        [
+            ("codex".to_string(), "bank.example".into(), false),
+            ("codex".to_string(), "shop.example".into(), true),
+        ]
+    );
+    let names = agents.read_with(cx, |agents, _| {
+        let threads = crate::agents::task_answers(crate::agents::runner::Cli::Claude);
+        (agents.answers_name("codex"), agents.answers_name(&threads))
+    });
+    assert_eq!(names, ("Codex".to_string(), "Claude threads".to_string()));
+    agents.update(cx, |agents, cx| {
+        agents.revoke("codex", Some("bank.example"), cx)
+    });
+    assert_eq!(
+        granted(cx),
+        [("codex".to_string(), "shop.example".into(), true)]
+    );
+}
+
+#[gpui::test]
 fn the_switch_and_the_agents_come_back(cx: &mut TestAppContext) {
     let dir = std::env::temp_dir().join(format!("agents-test-{}", random_token()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -2399,6 +2430,10 @@ fn the_switch_and_the_agents_come_back(cx: &mut TestAppContext) {
     agents.update(cx, |agents, cx| agents.connect(Client::Codex, cx));
     cx.run_until_parked();
     agents.update(cx, |agents, cx| agents.set_threads(true, cx));
+    agents.update(cx, |agents, cx| {
+        agents.set_starts_at(Client::Codex, Tier::Full, cx);
+        agents.set_starts_at(Client::Command, Tier::Look, cx);
+    });
     let saved = std::fs::read_to_string(&path).unwrap();
     #[cfg(unix)]
     {
@@ -2412,6 +2447,10 @@ fn the_switch_and_the_agents_come_back(cx: &mut TestAppContext) {
     later.update(cx, |agents, cx| agents.load(&saved, cx));
     assert!(later.read_with(cx, |agents, _| agents.threads() && agents.server.is_some()));
     assert!(later.read_with(cx, |agents, _| agents.is_connected(Client::Codex)));
+    let starts = later.read_with(cx, |agents, _| {
+        Client::ALL.map(|client| agents.starts_at(client))
+    });
+    assert_eq!(starts, [Tier::Work, Tier::Full, Tier::Work, Tier::Look]);
     let token = configs.connected.lock().unwrap()[0].1.token.clone();
     let tokens = later.read_with(cx, |agents, _| agents.tokens.lock().unwrap().clone());
     assert_eq!(tokens.get(&token).map(String::as_str), Some("codex"));
@@ -14284,52 +14323,67 @@ mod sessions {
         assert!(refused.text.contains("(Look only)"), "{}", refused.text);
     }
 
-    #[gpui::test]
-    fn a_lowered_level_outlives_its_task_until_the_user_picks_again(cx: &mut TestAppContext) {
-        let (agents, browser, first) = lowered(Tier::Look, cx);
-        let said = call_as(&agents, 4, "done", json!({}), cx).recv().unwrap();
+    fn done(agents: &Entity<Agents>, id: u64, cx: &mut TestAppContext) {
+        let said = call_as(agents, id, "done", json!({}), cx).recv().unwrap();
         assert!(!said.error, "{}", said.text);
-        answered(&agents, 4, cx);
+        answered(agents, id, cx);
+    }
 
-        let pages = browser.pages.borrow().len();
-        refused_as_look_only(coupon(&agents, (1, 5, 20), cx));
+    #[track_caller]
+    fn clicks(
+        answer: mpsc::Receiver<ToolResult>,
+        browser: &Made,
+        agents: &Entity<Agents>,
+        cx: &mut TestAppContext,
+    ) {
+        let clicked = page_done(agents, browser, answer, shop_tree(), cx);
+        assert!(!clicked.error, "{}", clicked.text);
+    }
+
+    #[gpui::test]
+    fn a_lowered_level_stays_with_its_task_and_the_next_starts_fresh(cx: &mut TestAppContext) {
+        let (agents, browser, first) = lowered(Tier::Look, cx);
+        done(&agents, 4, cx);
+
+        clicks(coupon(&agents, (1, 5, 20), cx), &browser, &agents, cx);
         answered(&agents, 5, cx);
-        assert_eq!(browser.pages.borrow().len(), pages, "the click went");
         let second = cards(&agents, cx)[0].agent.to_string();
         assert_ne!(first, second);
-        assert_eq!(tier(&agents, &second, cx), Tier::Look);
+        assert_eq!(tier(&agents, &second, cx), Tier::Work, "it starts fresh");
+        assert_eq!(
+            tier(&agents, &first, cx),
+            Tier::Look,
+            "the first keeps its own"
+        );
         assert!(!says_changed(&agents, &second, cx));
-        let held = agents.read_with(cx, |agents, _| agents.stops(&second));
-        assert_eq!(held.len(), 1, "{held:?}");
-        assert_eq!((held[0].why, held[0].tier), (Why::Act, Tier::Look));
+        assert!(agents.read_with(cx, |agents, _| agents.stops(&second).is_empty()));
         let logged = agents.read_with(cx, |agents, _| {
             let mut entries = agents.activity("claude-code");
             let click = entries.find(|entry| entry.action == "click");
             click.expect("its entry").tier.to_string()
         });
-        assert_eq!(logged, "Look only");
+        assert_eq!(logged, "Work on pages");
 
-        agents.update(cx, |agents, cx| agents.set_tier(&second, Tier::Work, cx));
-        let clicked = coupon(&agents, (1, 6, 20), cx);
-        assert!(!page_done(&agents, &browser, clicked, shop_tree(), cx).error);
+        agents.update(cx, |agents, cx| agents.set_tier(&second, Tier::Look, cx));
+        refused_as_look_only(coupon(&agents, (1, 6, 20), cx));
         answered(&agents, 6, cx);
-
-        let said = call_as(&agents, 7, "done", json!({}), cx).recv().unwrap();
-        assert!(!said.error, "{}", said.text);
+        agents.update(cx, |agents, cx| agents.set_tier(&second, Tier::Work, cx));
+        clicks(coupon(&agents, (1, 7, 20), cx), &browser, &agents, cx);
         answered(&agents, 7, cx);
-        let clicked = coupon(&agents, (1, 8, 20), cx);
-        assert!(!page_done(&agents, &browser, clicked, shop_tree(), cx).error);
+
+        agents.update(cx, |agents, cx| agents.set_tier(&second, Tier::Look, cx));
+        done(&agents, 8, cx);
+        clicks(coupon(&agents, (1, 9, 20), cx), &browser, &agents, cx);
         let third = cards(&agents, cx)[0].agent.to_string();
         assert_ne!(second, third);
         assert_eq!(tier(&agents, &third, cx), Tier::Work);
+        assert_eq!(tier(&agents, &second, cx), Tier::Look);
     }
 
     #[gpui::test]
-    fn a_lowered_level_holds_on_a_page_opened_after_done(cx: &mut TestAppContext) {
+    fn a_task_after_a_lowered_one_acts_on_a_page_opened_after_done(cx: &mut TestAppContext) {
         let (agents, browser, first) = lowered(Tier::Look, cx);
-        let said = call_as(&agents, 4, "done", json!({}), cx).recv().unwrap();
-        assert!(!said.error, "{}", said.text);
-        answered(&agents, 4, cx);
+        done(&agents, 4, cx);
 
         let answer = call_as(&agents, 5, "open_tab", json!({ "url": "example.org" }), cx);
         let opened = page_done(&agents, &browser, answer, shop_tree(), cx);
@@ -14337,13 +14391,12 @@ mod sessions {
         answered(&agents, 5, cx);
         let second = cards(&agents, cx)[0].agent.to_string();
         assert_ne!(first, second);
-        let pages = browser.pages.borrow().len();
-        refused_as_look_only(coupon(&agents, (1, 6, 30), cx));
-        assert_eq!(browser.pages.borrow().len(), pages, "the click went");
+        clicks(coupon(&agents, (1, 6, 30), cx), &browser, &agents, cx);
+        assert_eq!(tier(&agents, &second, cx), Tier::Work);
     }
 
     #[gpui::test]
-    fn a_lowered_level_holds_after_stop_on_a_new_connection(cx: &mut TestAppContext) {
+    fn a_stopped_task_holds_its_pages_but_not_the_next_tasks_level(cx: &mut TestAppContext) {
         let (agents, browser, first) = lowered(Tier::Look, cx);
         agents.update(cx, |agents, cx| {
             agents.task_action(&first, TaskAction::Stop, cx)
@@ -14378,9 +14431,60 @@ mod sessions {
         answered(&agents, 5, cx);
         let second = cards(&agents, cx)[0].agent.to_string();
         assert_ne!(first, second);
-        let pages = browser.pages.borrow().len();
-        refused_as_look_only(coupon(&agents, (2, 6, 30), cx));
-        assert_eq!(browser.pages.borrow().len(), pages, "the click went");
+        assert_eq!(tier(&agents, &second, cx), Tier::Work);
+        clicks(coupon(&agents, (2, 6, 30), cx), &browser, &agents, cx);
+    }
+
+    #[gpui::test]
+    fn each_app_starts_its_new_tasks_at_a_level_of_its_own(cx: &mut TestAppContext) {
+        let (agents, browser, _) = connected(cx);
+        let starts = |agents: &Entity<Agents>, cx: &mut TestAppContext| {
+            agents.read_with(cx, |agents, _| {
+                Client::ALL.map(|client| agents.starts_at(client))
+            })
+        };
+        assert_eq!(
+            starts(&agents, cx),
+            [Tier::Work; 4],
+            "a new app starts at Work on pages"
+        );
+        agents.update(cx, |agents, cx| {
+            agents.set_starts_at(Client::ClaudeCode, Tier::Look, cx);
+            agents.set_starts_at(Client::Command, Tier::Full, cx);
+        });
+        assert_eq!(
+            starts(&agents, cx),
+            [Tier::Look, Tier::Work, Tier::Work, Tier::Full],
+            "each app's own, and the others' untouched"
+        );
+
+        hello(&agents, "claude-code", "claude-code", cx);
+        let looked = call_as(&agents, 2, "snapshot", json!({ "tab": 20 }), cx);
+        page_done(&agents, &browser, looked, shop_tree(), cx);
+        answered(&agents, 2, cx);
+        let first = cards(&agents, cx)[0].agent.to_string();
+        assert_eq!(tier(&agents, &first, cx), Tier::Look);
+        refused_as_look_only(coupon(&agents, (1, 3, 20), cx));
+        answered(&agents, 3, cx);
+
+        agents.update(cx, |agents, cx| agents.set_tier(&first, Tier::Work, cx));
+        clicks(coupon(&agents, (1, 4, 20), cx), &browser, &agents, cx);
+        answered(&agents, 4, cx);
+        done(&agents, 5, cx);
+        let looked = call_as(&agents, 6, "snapshot", json!({ "tab": 20 }), cx);
+        page_done(&agents, &browser, looked, shop_tree(), cx);
+        let second = cards(&agents, cx)[0].agent.to_string();
+        assert_ne!(first, second);
+        assert_eq!(
+            tier(&agents, &second, cx),
+            Tier::Look,
+            "raised only for the first"
+        );
+
+        agents.update(cx, |agents, cx| agents.set_others_start(Tier::Full, cx));
+        let after = starts(&agents, cx);
+        assert_eq!(after[0], Tier::Look, "an app's own outlives the default");
+        assert_eq!(after[1], Tier::Full, "an app without its own follows it");
     }
 
     #[gpui::test]
@@ -14419,7 +14523,7 @@ mod sessions {
     }
 
     #[gpui::test]
-    fn a_task_takes_an_ended_tasks_page_at_no_more_than_its_level(cx: &mut TestAppContext) {
+    fn a_task_takes_an_ended_tasks_page_at_its_own_level(cx: &mut TestAppContext) {
         let (agents, browser, first) = lowered(Tier::Full, cx);
         (browser.tabs.borrow_mut()).push((31, 2, "Other", "https://example.org/"));
         hello_on(&agents, "claude-code", 2, "claude-code", cx);
@@ -14439,19 +14543,17 @@ mod sessions {
         answered(&agents, 4, cx);
         assert_eq!(tier(&agents, &second, cx), Tier::Work);
 
-        let pages = browser.pages.borrow().len();
-        refused_as_look_only(coupon(&agents, (2, 5, 20), cx));
-        answered(&agents, 5, cx);
-        assert_eq!(browser.pages.borrow().len(), pages, "the click went");
-        assert_eq!(tier(&agents, &second, cx), Tier::Look);
-        assert!(!says_changed(&agents, &second, cx));
-        let held = agents.read_with(cx, |agents, _| agents.stops(&second));
-        assert_eq!(held.len(), 1, "{held:?}");
-
-        agents.update(cx, |agents, cx| agents.set_tier(&second, Tier::Work, cx));
-        let clicked = coupon(&agents, (2, 6, 20), cx);
+        let clicked = coupon(&agents, (2, 5, 20), cx);
         assert!(!page_done(&agents, &browser, clicked, shop_tree(), cx).error);
-        assert_eq!(tier(&agents, &second, cx), Tier::Work);
+        answered(&agents, 5, cx);
+        assert_eq!(
+            tier(&agents, &second, cx),
+            Tier::Work,
+            "the first's level stays its own"
+        );
+        assert_eq!(tier(&agents, &first, cx), Tier::Look);
+        assert!(!says_changed(&agents, &second, cx));
+        assert!(agents.read_with(cx, |agents, _| agents.stops(&second).is_empty()));
     }
 
     #[gpui::test]
@@ -14480,7 +14582,7 @@ mod sessions {
     }
 
     #[gpui::test]
-    fn a_new_task_starts_at_the_lowest_of_its_clients_under_way(cx: &mut TestAppContext) {
+    fn a_new_task_starts_at_its_clients_level_whatever_its_others_are_at(cx: &mut TestAppContext) {
         let (agents, browser, first) = lowered(Tier::Look, cx);
         (browser.tabs.borrow_mut()).extend([
             (31, 2, "Other", "https://example.org/"),
@@ -14497,8 +14599,9 @@ mod sessions {
         call_on(&agents, 3, 5, "snapshot", json!({ "tab": 32 }), now(), cx);
         let third = cards(&agents, cx)[0].agent.to_string();
         assert!(third != first && third != second);
-        assert_eq!(tier(&agents, &third, cx), Tier::Look);
+        assert_eq!(tier(&agents, &third, cx), Tier::Work);
         assert_eq!(tier(&agents, &second, cx), Tier::Full);
+        assert_eq!(tier(&agents, &first, cx), Tier::Look);
     }
 
     #[gpui::test]
@@ -16318,7 +16421,9 @@ mod sessions {
     }
 
     #[gpui::test]
-    fn a_reopened_thread_holds_its_lowered_level_for_the_next(cx: &mut TestAppContext) {
+    fn a_reopened_thread_keeps_its_lowered_level_and_the_next_starts_fresh(
+        cx: &mut TestAppContext,
+    ) {
         let (agents, _) = typing(cx);
         let looking = (server::CONVERSATIONS + 1, "Researcher");
         let working = (server::CONVERSATIONS + 2, "Writer");
@@ -16336,7 +16441,8 @@ mod sessions {
         assert_eq!(tier(&agents, &lowered, cx), Tier::Look);
         typed(&agents, next, 5, "snapshot", json!({ "tab": 21 }), cx);
         let reviewer = thread_named(&agents, "Reviewer", cx);
-        assert_eq!(tier(&agents, &reviewer, cx), Tier::Look);
+        assert_eq!(tier(&agents, &reviewer, cx), Tier::Work);
+        assert_eq!(tier(&agents, &lowered, cx), Tier::Look);
     }
 
     #[gpui::test]

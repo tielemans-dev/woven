@@ -144,6 +144,24 @@ impl SpaceSummary {
 pub struct SiteGrant {
     pub site: Arc<str>,
     pub agent: Arc<str>,
+    pub name: Arc<str>,
+    pub never: bool,
+}
+
+impl SiteGrant {
+    pub fn cue(&self) -> String {
+        match self.never {
+            true => format!("{} · Never", self.name),
+            false => format!("{} · Always allowed", self.name),
+        }
+    }
+
+    pub fn action(&self) -> &'static str {
+        match self.never {
+            true => "Remove",
+            false => "Revoke",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

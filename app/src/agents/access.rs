@@ -308,7 +308,6 @@ impl Agents {
         if ended {
             task.picked_from.get_or_insert(from);
         }
-        self.picked_past(key);
         let Some(task) = self.task_mut(key) else {
             return;
         };

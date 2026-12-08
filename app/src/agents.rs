@@ -982,6 +982,14 @@ impl Agents {
         self.tasks.others_start = (tasks.get("others_level").and_then(Value::as_str))
             .and_then(tier::Tier::from_id)
             .unwrap_or_default();
+        let starts = (tasks.get("starts").and_then(Value::as_object))
+            .into_iter()
+            .flatten();
+        self.tasks.starts = (starts.filter_map(|(client, tier)| {
+            let tier = tier.as_str().and_then(tier::Tier::from_id)?;
+            Some((Client::from_id(client)?, tier))
+        }))
+        .collect();
         let tasks_off = tasks.get("on").and_then(Value::as_bool) == Some(false);
         self.take_old_kept(cx);
         self.notes_off = saved.get("notes").and_then(Value::as_bool) == Some(false);
@@ -4139,6 +4147,26 @@ impl Agents {
         grants
     }
 
+    pub fn granted(&self) -> Vec<(String, SharedString, bool)> {
+        let mut granted: Vec<(String, SharedString, bool)> = (self.grants.iter())
+            .flat_map(|(agent, sites)| {
+                (sites.iter()).map(|(site, &may)| (agent.clone(), site.clone().into(), may))
+            })
+            .collect();
+        granted.sort();
+        granted
+    }
+
+    pub fn answers_name(&self, agent: &str) -> String {
+        if let Some(client) = Client::from_id(agent) {
+            return client.name().to_string();
+        }
+        match (runner::Cli::ALL.into_iter()).find(|&cli| task_answers(cli) == agent) {
+            Some(cli) => format!("{} threads", cli.name()),
+            None => agent.to_string(),
+        }
+    }
+
     pub fn fenced(&self, profile: &str) -> &[String] {
         self.fenced.get(profile).map_or(&[], Vec::as_slice)
     }
@@ -5960,6 +5988,9 @@ impl Agents {
             "found": found,
             "last": last,
             "others_level": self.tasks.others_start.id(),
+            "starts": (self.tasks.starts.iter())
+                .map(|(client, tier)| (client.id().to_string(), json!(tier.id())))
+                .collect::<serde_json::Map<String, Value>>(),
             "notify": self.notify.id(),
             "mid_turn": if self.goes_in_now { "goes_in" } else { "waits" },
             "sound": self.sound,

@@ -321,7 +321,7 @@ fn a_new_task_has_none_of_the_stopped_tasks_pages(cx: &mut TestAppContext) {
         .map(|card| card.agent.to_string())
         .find(|key| *key != first)
         .expect("the new connection's task");
-    assert_eq!(tier(&agents, &second, cx), Tier::Look);
+    assert_eq!(tier(&agents, &second, cx), Tier::Work, "it starts fresh");
     assert_eq!(rail(&agents, &second, cx), [30]);
     assert_eq!(rail(&agents, &first, cx), [20]);
     let tabs = listed(7, cx);
@@ -350,7 +350,7 @@ fn the_users_own_open_gives_nothing_back(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn hand_back_gives_a_stopped_tasks_pages_back_at_its_level(cx: &mut TestAppContext) {
+fn hand_back_gives_a_stopped_tasks_pages_to_a_task_at_its_own_level(cx: &mut TestAppContext) {
     let (agents, browser, first) = lowered(Tier::Look, cx);
     stop(&agents, &first, cx);
     hello_on(&agents, "claude-code", 2, "claude-code", cx);
@@ -383,15 +383,16 @@ fn hand_back_gives_a_stopped_tasks_pages_back_at_its_level(cx: &mut TestAppConte
         [(String::new(), "1 page".to_string())]
     );
 
-    let pages = browser.pages.borrow().len();
-    refused_as_look_only(coupon(&agents, (2, 5, 20), cx));
+    let clicked = coupon(&agents, (2, 5, 20), cx);
+    let clicked = page_done(&agents, &browser, clicked, shop_tree(), cx);
+    assert!(!clicked.error, "{}", clicked.text);
     answered(&agents, 5, cx);
-    assert_eq!(browser.pages.borrow().len(), pages, "the click went");
     let second = (cards(&agents, cx).into_iter())
         .map(|card| card.agent.to_string())
         .find(|key| *key != first)
         .expect("the new connection's task");
-    assert_eq!(tier(&agents, &second, cx), Tier::Look);
+    assert_eq!(tier(&agents, &second, cx), Tier::Work, "it starts fresh");
+    assert_eq!(tier(&agents, &first, cx), Tier::Look);
     assert_eq!(rail(&agents, &second, cx), [20]);
 
     stop(&agents, &second, cx);

@@ -478,7 +478,6 @@ pub struct Session {
     quiet: Option<gpui::Task<()>>,
     last: Option<Instant>,
     renamed: Option<Instant>,
-    passed: bool,
     pub(super) stopped: Option<Instant>,
     pub(super) withheld: bool,
 }
@@ -952,6 +951,7 @@ pub struct Tasks {
     pub models: HashMap<Cli, String>,
     pub(super) last: HashMap<String, Last>,
     pub(super) others_start: Tier,
+    pub(super) starts: HashMap<Client, Tier>,
     pub(super) limits: HashMap<Cli, Option<SharedString>>,
     pub(super) events: Option<(
         futures::channel::mpsc::UnboundedSender<runner::Event>,
@@ -3520,7 +3520,6 @@ impl Agents {
                         .any(|member| agents.browser.agent_spaces(member).contains(&space))
             })
         };
-        let left = did.tab.and_then(|tab| self.left_at(key, tab));
         let others = |agents: &Self, tab: u64| {
             (agents.tasks.tasks.iter()).any(|task| {
                 task.agent != key
@@ -3543,7 +3542,6 @@ impl Agents {
             && !session.tabs.contains(&tab)
         {
             session.tabs.push(tab);
-            task.tier = task.tier.min(left.unwrap_or(task.tier));
         }
         if let (Some(session), Some(tab)) = (&mut task.session, did.tab)
             && !session.acted.contains(&tab)
@@ -3719,15 +3717,27 @@ impl Agents {
         })
     }
 
-    fn held_to<'a>(&'a self, agent: &'a str) -> impl Iterator<Item = &'a Task> {
-        (self.tasks.tasks.iter()).filter(move |task| {
-            (task.session.as_ref()).is_some_and(|session| session.has(agent) && !session.passed)
-        })
+    pub(super) fn starting_tier(&self, agent: &str) -> Tier {
+        Client::from_id(agent).map_or(self.tasks.others_start, |client| self.starts_at(client))
     }
 
-    pub(super) fn starting_tier(&self, agent: &str) -> Tier {
-        let held = self.held_to(agent).map(|task| task.tier);
-        held.fold(self.tasks.others_start, Tier::min)
+    pub fn starts_at(&self, client: Client) -> Tier {
+        let own = self.tasks.starts.get(&client).copied();
+        own.unwrap_or(self.tasks.others_start)
+    }
+
+    pub fn set_starts_at(&mut self, client: Client, tier: Tier, cx: &mut Context<Self>) {
+        if self.tasks.starts.get(&client) == Some(&tier) {
+            return;
+        }
+        self.tasks.starts.insert(client, tier);
+        log!(
+            "browser: {}'s new tasks start at {}",
+            client.id(),
+            tier.id()
+        );
+        self.save();
+        cx.notify();
     }
 
     pub fn others_start(&self) -> Tier {
@@ -3742,29 +3752,6 @@ impl Agents {
         log!("browser: other apps start at {}", tier.id());
         self.save();
         cx.notify();
-    }
-
-    fn left_at(&self, key: &str, tab: u64) -> Option<Tier> {
-        let agent = &self.task(key)?.session.as_ref()?.agent;
-        let held = |task: &&Task| {
-            task.state != State::Working
-                && (task.session.as_ref()).is_some_and(|session| session.tabs.contains(&tab))
-        };
-        self.held_to(agent).filter(held).map(|task| task.tier).min()
-    }
-
-    pub(super) fn picked_past(&mut self, key: &str) {
-        let Some(agent) =
-            (self.task(key)).and_then(|task| Some(task.session.as_ref()?.agent.clone()))
-        else {
-            return;
-        };
-        for task in &mut self.tasks.tasks {
-            let (picked, ended) = (task.agent == key, task.state != State::Working);
-            if let Some(session) = (task.session.as_mut()).filter(|session| session.has(&agent)) {
-                session.passed = !picked && ended;
-            }
-        }
     }
 
     pub(super) fn tell_task(&mut self, key: &str, text: String, now: bool, cx: &mut Context<Self>) {
@@ -4030,7 +4017,6 @@ impl Agents {
             quiet: None,
             last: None,
             renamed: None,
-            passed: false,
             stopped: None,
             withheld: false,
         };
@@ -4148,7 +4134,6 @@ impl Agents {
         let taken: Vec<u64> = session.tabs.iter().copied().filter(elsewhere).collect();
         let session = (self.tasks.tasks[at].session.as_mut()).expect("a session, as found");
         session.tabs.retain(|tab| !taken.contains(tab));
-        session.passed = false;
         let starts = self.starting_tier(&call.agent);
         let task = &mut self.tasks.tasks[at];
         task.tier = task.tier.min(starts);

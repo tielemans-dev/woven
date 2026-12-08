@@ -404,6 +404,8 @@ fn every_request_routes() {
     let grant = SiteGrant {
         site: "example.com".into(),
         agent: "claude-1".into(),
+        name: "Claude Code".into(),
+        never: true,
     };
     let state = build_settings_snapshot(&live());
     assert_eq!(requested(Request::Close), Effect::Close);
@@ -488,7 +490,6 @@ fn ui2_prefs_round_trip_through_text() {
         hide_window_buttons: true,
         hover_video_preview: false,
         thread_access: Tier::Look,
-        mcp_access: Tier::Full,
         effort: Effort::High,
         private_threads: true,
     };
@@ -735,4 +736,111 @@ fn taking_a_grant_back_reaches_the_core_for_its_profile() {
         2,
         "the other profile keeps its own"
     );
+}
+
+fn with_outside_apps(starts: AppStarts) -> Live {
+    Live {
+        agents: LiveAgents {
+            other_apps: true,
+            others_start: Tier::Work,
+            starts,
+            ..LiveAgents::default()
+        },
+        ..live()
+    }
+}
+
+#[test]
+fn each_connected_outside_app_has_a_starting_level_of_its_own() {
+    let starts = AppStarts {
+        claude_code: Some(Tier::Work),
+        command: Some(Tier::Look),
+        ..AppStarts::default()
+    };
+    let mut state = build_settings_snapshot(&with_outside_apps(starts));
+    let rows = state.prefs_in(SettingsRoom::Providers, "New tasks start at");
+    assert_eq!(
+        rows,
+        [Pref::ClaudeCodeStarts, Pref::CommandStarts],
+        "only connected apps"
+    );
+    let change = state.choose(Pref::ClaudeCodeStarts, 2).unwrap();
+    assert_eq!(
+        changed(&state, change),
+        Effect::Agents(AgentEdit::StartsAt(Client::ClaudeCode, Tier::Full))
+    );
+    let change = state.choose(Pref::CommandStarts, 1).unwrap();
+    assert_eq!(
+        changed(&state, change),
+        Effect::Agents(AgentEdit::StartsAt(Client::Command, Tier::Work))
+    );
+    assert!(
+        state.choose(Pref::CodexStarts, 2).is_none(),
+        "Codex isn't connected"
+    );
+    assert_eq!(state.prefs.starts.claude_code, Some(Tier::Full));
+    assert_eq!(state.prefs.starts.command, Some(Tier::Work));
+
+    let off = Live {
+        agents: LiveAgents {
+            other_apps: false,
+            ..with_outside_apps(starts).agents
+        },
+        ..live()
+    };
+    let state = build_settings_snapshot(&off);
+    assert!(
+        (state.prefs_in(SettingsRoom::Providers, "New tasks start at")).is_empty(),
+        "no outside app connects while MCP is off"
+    );
+}
+
+#[test]
+fn the_default_for_apps_is_the_agents_own_and_goes_back_to_them() {
+    let mut state = build_settings_snapshot(&with_outside_apps(AppStarts::default()));
+    assert_eq!(state.prefs.mcp_access, Tier::Work, "read from agents");
+    let change = state.choose(Pref::McpAccess, 0).unwrap();
+    assert_eq!(
+        changed(&state, change),
+        Effect::Agents(AgentEdit::OthersStart(Tier::Look))
+    );
+}
+
+#[test]
+fn a_never_answer_is_removed_and_an_always_one_revoked() {
+    let never = SiteGrant {
+        site: "bank.example".into(),
+        agent: "codex".into(),
+        name: "Codex".into(),
+        never: true,
+    };
+    let always = SiteGrant {
+        never: false,
+        ..never.clone()
+    };
+    assert_eq!(
+        (never.cue().as_str(), never.action()),
+        ("Codex · Never", "Remove")
+    );
+    assert_eq!(
+        (always.cue().as_str(), always.action()),
+        ("Codex · Always allowed", "Revoke")
+    );
+    let live = Live {
+        agents: LiveAgents {
+            grants: vec![never.clone()],
+            ..LiveAgents::default()
+        },
+        ..live()
+    };
+    let mut state = build_settings_snapshot(&live);
+    let change = state.revoke(0).unwrap();
+    assert_eq!(
+        changed(&state, change),
+        Effect::Agents(AgentEdit::Revoke {
+            agent: "codex".into(),
+            site: "bank.example".into(),
+        })
+    );
+    assert!(state.grants.is_empty(), "the row goes with it");
 }
