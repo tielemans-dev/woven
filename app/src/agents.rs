@@ -21,6 +21,7 @@ pub use woven_agents::page;
 pub use woven_agents::picture;
 #[cfg(windows)]
 pub use woven_agents::pipe;
+mod point;
 pub mod profiles;
 pub mod provider;
 pub use woven_agents::ready;
@@ -98,6 +99,11 @@ pub enum PageAction {
     Quiet,
     Select,
     FileField,
+    Hit,
+    ClickAt,
+    TypeAt,
+    TypeAtSubmit,
+    Drag,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -578,6 +584,7 @@ struct InFlight {
     closing: HashMap<u64, Vec<Closing>>,
     acting: HashMap<u64, Acting>,
     describing: HashMap<u64, Act>,
+    pointing: HashMap<u64, point::Pointing>,
     sending: HashMap<u64, Sending>,
     pdf_reading: HashMap<u64, file_calls::PdfReading>,
     putting: HashMap<u64, file_calls::Putting>,
@@ -618,6 +625,7 @@ impl InFlight {
             closing,
             acting,
             describing,
+            pointing,
             sending,
             pdf_reading,
             putting,
@@ -636,6 +644,8 @@ impl InFlight {
         let gone = acting.extract_if(|_, it| which(Of::on(&it.agent, it.connection, it.tab)));
         replies.extend(gone.map(|(_, it)| it.reply));
         let gone = describing.extract_if(|_, it| which(Of::on(&it.agent, it.connection, it.tab)));
+        replies.extend(gone.map(|(_, it)| it.reply));
+        let gone = pointing.extract_if(|_, it| which(Of::on(&it.agent, it.connection, it.tab)));
         replies.extend(gone.map(|(_, it)| it.reply));
         let gone = sending.extract_if(|_, it| which(Of::on(&it.agent, it.connection, it.tab)));
         replies.extend(gone.map(|(_, it)| it.reply));
@@ -1833,7 +1843,7 @@ impl Agents {
             let site = tab.map_or(String::new(), |tab| site(&self.browser.tab(tab, cx).url));
             let action = match call.tool.as_str() {
                 "select" => "select_option",
-                tool => tool,
+                tool => point::logged(tool),
             };
             self.note(&call.agent, call.connection, action, &site, STOPPED);
             cx.notify();
@@ -1913,7 +1923,7 @@ impl Agents {
         let action = match did.tool.as_str() {
             "select" => "select_option".to_string(),
             "back" | "forward" => "navigate".to_string(),
-            tool => tool.to_string(),
+            tool => point::logged(tool).to_string(),
         };
         let tab = did.tab.unwrap_or(0);
         let entry = Activity {
@@ -2210,7 +2220,7 @@ impl Agents {
                 _ = reply.send(ToolResult::text(names));
             }
             "navigate" | "snapshot" | "click" | "type" | "select" | "press_key" | "scroll"
-            | "screenshot" => {
+            | "screenshot" | "click_at" | "type_at" | "drag" => {
                 let tab = match tools::tab_argument(&arguments) {
                     Ok(Some(tab)) => tab,
                     Ok(None) => match self.default_tab(&agent, connection, cx) {
@@ -3520,11 +3530,28 @@ impl Agents {
         reply: mpsc::Sender<ToolResult>,
         cx: &mut Context<Self>,
     ) {
+        let by = (agent, connection, call, tool, tab);
+        self.page_tool_at(by, arguments, show, reply, None, cx)
+    }
+
+    fn page_tool_at(
+        &mut self,
+        (agent, connection, call, tool, tab): (&str, u64, u64, &str, u64),
+        arguments: &Value,
+        show: Show,
+        reply: mpsc::Sender<ToolResult>,
+        at: Option<point::At>,
+        cx: &mut Context<Self>,
+    ) {
         let host = site(&self.browser.tab(tab, cx).url);
         if let Some(why) = self.off_limits(agent, tab, cx) {
-            self.note_page(agent, (connection, tab), tool, &host, why);
+            self.note_page(agent, (connection, tab), point::logged(tool), &host, why);
             _ = reply.send(off_limits_refused(why).into());
             return;
+        }
+        if at.is_none() && tools::POSITION.contains(&tool) {
+            let by = (agent, connection, call, tool, tab);
+            return self.point(by, arguments, show, reply);
         }
         let string = |name: &str| {
             arguments
@@ -3532,8 +3559,9 @@ impl Agents {
                 .and_then(Value::as_str)
                 .map(str::to_string)
         };
-        let element = match string("ref") {
-            Some(name) => match self.refs.get(&tab).and_then(|refs| refs.get(&name)) {
+        let element = match (&at, string("ref")) {
+            (Some(at), _) => at.found.first().cloned().flatten(),
+            (None, Some(name)) => match self.refs.get(&tab).and_then(|refs| refs.get(&name)) {
                 Some(element) => Some(element.clone()),
                 None => {
                     _ = reply.send(ToolResult::failed(
@@ -3546,8 +3574,10 @@ impl Agents {
                     return;
                 }
             },
-            None => None,
+            (None, None) => None,
         };
+        let point = at.as_ref().map(|at| at.points[0]);
+        let at_point = point.map_or(String::new(), |point| format!(" at {point}"));
         let label = |element: &page::Element| match element.name.is_empty() {
             true => element.role.clone(),
             false => page::curly(&element.name, 60),
@@ -3626,36 +3656,72 @@ impl Agents {
                 act.element = 0;
             }
             "screenshot" => (act.action, act.page) = ("screenshot", PageAction::Screenshot),
-            "click" => {
-                let Some(element) = &element else {
-                    _ = act.reply.send(ToolResult::error("click needs a ref."));
-                    return;
-                };
+            "click" | "click_at" => {
                 act.action = "click";
                 act.page = PageAction::Click;
                 sends = true;
-                act.note = format!("Clicked {} {}.", element.role, label(element));
-                act.say(&host, |on| format!("click {}{on}", label(element)));
-                let outline = self.outlines.get(&tab);
-                let message = outline.is_some_and(|outline| outline.sends_message(element.form));
-                risk = match page::moves_money(outline, element) {
-                    true => Some(page::ORDER),
-                    false => page::risk(&host, &element.name, message, sensitive),
-                };
+                match (&element, point) {
+                    (Some(element), _) => {
+                        act.note =
+                            format!("Clicked {} {}{at_point}.", element.role, label(element));
+                        act.say(&host, |on| format!("click {}{on}", label(element)));
+                        risk = self.click_risk(tab, &host, element, sensitive);
+                    }
+                    (None, Some(point)) => {
+                        act.note =
+                            format!("Clicked at {point}, where nothing on the page is named.");
+                        act.say(&host, |on| format!("click at {point}{on}"));
+                    }
+                    (None, None) => {
+                        _ = act.reply.send(ToolResult::error("click needs a ref."));
+                        return;
+                    }
+                }
+                if let Some(at) = &at {
+                    act.page = PageAction::ClickAt;
+                    act.text = tools::point_text(&at.points);
+                }
             }
-            "type" => {
-                let (Some(element), Some(text)) = (&element, string("text")) else {
+            "drag" => {
+                let Some(at) = &at else {
+                    _ = act.reply.send(ToolResult::error("drag needs two points."));
+                    return;
+                };
+                act.action = "drag";
+                act.page = PageAction::Drag;
+                sends = true;
+                let to = at.found.get(1).cloned().flatten();
+                let end = |found: &Option<page::Element>, point: &tools::Point| match found {
+                    Some(element) => label(element),
+                    None => point.to_string(),
+                };
+                let (from, to_words) = (end(&element, &at.points[0]), end(&to, &at.points[1]));
+                act.note = format!("Dragged {from} to {to_words}.");
+                act.say(&host, |on| format!("drag {from} to {to_words}{on}"));
+                risk = [&element, &to]
+                    .into_iter()
+                    .flatten()
+                    .find_map(|element| self.click_risk(tab, &host, element, sensitive));
+                let to = to.as_ref().map_or(0, |element| element.node);
+                act.text = format!("{} {to}", tools::point_text(&at.points));
+            }
+            "type" | "type_at" => {
+                let Some(text) = string("text").filter(|_| element.is_some() || at.is_some())
+                else {
                     _ = act
                         .reply
                         .send(ToolResult::error("type needs a ref and text."));
                     return;
                 };
                 act.action = "type";
-                if element.password {
+                if element.as_ref().is_some_and(|element| element.password) {
                     let refused = Refused::of(tools::Kind::Password, PASSWORDS);
                     return self.refuse(act, &host, refused, cx);
                 }
-                if element.role == "ColorWell" {
+                if element
+                    .as_ref()
+                    .is_some_and(|element| element.role == "ColorWell")
+                {
                     _ = act.reply.send(ToolResult::error(COLOR_SHUT));
                     return;
                 }
@@ -3663,30 +3729,39 @@ impl Agents {
                     .get("submit")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                act.page = if submit {
-                    PageAction::TypeSubmit
-                } else {
-                    PageAction::Type
+                act.page = match (at.is_some(), submit) {
+                    (false, true) => PageAction::TypeSubmit,
+                    (false, false) => PageAction::Type,
+                    (true, true) => PageAction::TypeAtSubmit,
+                    (true, false) => PageAction::TypeAt,
                 };
-                act.note = format!(
-                    "Typed into {}{}.",
-                    label(element),
-                    if submit { " and pressed Enter" } else { "" }
-                );
+                let entered = if submit { " and pressed Enter" } else { "" };
+                act.note = match (&element, point) {
+                    (Some(element), _) => {
+                        format!("Typed into {}{at_point}{entered}.", label(element))
+                    }
+                    (None, point) => format!(
+                        "Typed at {}{entered}, where nothing on the page is named.",
+                        point.map_or(String::new(), |point| point.to_string())
+                    ),
+                };
                 act.say(&host, |on| format!("send {}{on}", page::curly(&text, 60)));
                 let outline = self.outlines.get(&tab);
                 let broken = text.contains(['\n', '\r'])
-                    && outline.is_some_and(|outline| outline.is_editor(element.node));
+                    && (element.as_ref()).is_some_and(|element| {
+                        outline.is_some_and(|outline| outline.is_editor(element.node))
+                    });
                 let enter = submit || broken;
                 sends = enter;
                 let pressing = (enter.then(|| {
-                    page::pressing_risk(&host, sensitive, outline, "Enter", Some(element))
+                    page::pressing_risk(&host, sensitive, outline, "Enter", element.as_ref())
                 }))
                 .flatten();
+                let into = element.as_ref().map_or(at_point.trim().to_string(), label);
                 risk = match pressing {
                     Some(pressing) => {
                         let control = label(&pressing.control);
-                        let typed = format!("{} into {}", page::curly(&text, 60), label(element));
+                        let typed = format!("{} into {into}", page::curly(&text, 60));
                         act.say(&host, |on| match pressing.surely {
                             true => {
                                 format!("press Enter to click {control}{on} after typing {typed}")
@@ -3699,8 +3774,17 @@ impl Agents {
                     }
                     None => (enter.then(|| page::risk(&host, "send", false, sensitive))).flatten(),
                 };
-                self.unshown(&mut act, element, tab);
-                act.text = text;
+                match &element {
+                    Some(element) => self.unshown(&mut act, element, tab),
+                    None => {
+                        self.unkept.mark(tab);
+                        act.asks.clear();
+                    }
+                }
+                act.text = match &at {
+                    Some(at) => format!("{}\n{text}", tools::point_text(&at.points)),
+                    None => text,
+                };
             }
             "select" => {
                 let option = string("option").unwrap_or_default().trim().to_string();
@@ -4421,7 +4505,7 @@ impl Agents {
             opened_tabs: vec![],
             wait,
             entry,
-            clicked: page == PageAction::Click,
+            clicked: matches!(page, PageAction::Click | PageAction::ClickAt),
             searched,
             stale: false,
         };
@@ -4677,6 +4761,9 @@ impl Agents {
     ) {
         if let Some(act) = self.in_flight.describing.remove(&request) {
             return self.file_field_described(act, text, error, cx);
+        }
+        if let Some(pointing) = self.in_flight.pointing.remove(&request) {
+            return self.pointed(pointing, text, error, cx);
         }
         let Some(Acting {
             agent,
@@ -6264,12 +6351,15 @@ impl Waits {
 }
 const UNSAVED: &str = "Its page may have unsaved changes, which closing it loses.";
 const FENCED: &str = "fenced";
-const FENCE_ASKS: [&str; 12] = [
+const FENCE_ASKS: [&str; 15] = [
     "read_page",
     "page_log",
     "snapshot",
     "screenshot",
     "click",
+    "click_at",
+    "type_at",
+    "drag",
     "upload",
     "type",
     "select",

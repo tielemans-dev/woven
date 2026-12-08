@@ -825,6 +825,15 @@ source_set("agent_interstitial_rule") {
   ]
 }
 
+source_set("agent_point_rule") {
+  sources = [
+    "agent_point_rule.cc",
+    "agent_point_rule.h",
+  ]
+  public_deps = [ "//base" ]
+  deps = [ ":ax_text" ]
+}
+
 source_set("agent_file_field_rule") {
   sources = [
     "agent_file_field_rule.cc",
@@ -1300,6 +1309,7 @@ source_set("browser_core") {
     ":top_bar_probe_rule",
     ":agent_file_field_rule",
     ":agent_interstitial_rule",
+    ":agent_point_rule",
     ":held_files_rule",
     ":agent_permission_rule",
     ":agent_space_rule",
@@ -1678,6 +1688,7 @@ test("browser_core_unittests") {
     "top_bar_probe_rule_unittest.cc",
     "agent_file_field_rule_unittest.cc",
     "agent_interstitial_rule_unittest.cc",
+    "agent_point_rule_unittest.cc",
     "held_files_rule_unittest.cc",
     "pdf_read_unittest.cc",
     "pdf_read_wait_unittest.cc",
@@ -1789,6 +1800,7 @@ test("browser_core_unittests") {
     ":top_bar_probe_rule",
     ":agent_file_field_rule",
     ":agent_interstitial_rule",
+    ":agent_point_rule",
     ":held_files_rule",
     ":pdf_read",
     ":pdf_read_wait",

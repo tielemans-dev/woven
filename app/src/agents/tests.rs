@@ -2259,10 +2259,10 @@ fn an_agent_not_connected_gets_nothing(cx: &mut TestAppContext) {
         .recv()
         .unwrap();
     assert_eq!(answer, ToolResult::error("This agent isn't connected."));
-    let answer = call(&agents, "claude-code", "drag", json!({}), cx)
+    let answer = call(&agents, "claude-code", "juggle", json!({}), cx)
         .recv()
         .unwrap();
-    assert_eq!(answer, ToolResult::error("There's no tool drag."));
+    assert_eq!(answer, ToolResult::error("There's no tool juggle."));
     assert!(browser.made.borrow().is_empty());
 }
 
@@ -3856,11 +3856,14 @@ fn every_tool_and_step_is_in_one_class() {
         "wait",
         "check",
     ];
-    const ACTS_ON: [&str; 6] = [
+    const ACTS_ON: [&str; 9] = [
         "click",
         "type",
         "select",
         "press_key",
+        "drag",
+        "click_at",
+        "type_at",
         "request",
         "run_steps",
     ];
@@ -3890,7 +3893,7 @@ fn every_tool_and_step_is_in_one_class() {
             .filter(|class| class.contains(&name.as_str()));
         assert_eq!(placed.count(), 1, "{name} isn't in exactly one class");
     }
-    let acts: Vec<&str> = (ACTS_ON[..4].iter())
+    let acts: Vec<&str> = (ACTS_ON[..5].iter())
         .map(|name| {
             if *name == "select" {
                 "select_option"
@@ -16777,6 +16780,7 @@ mod page_log;
 mod paused;
 mod per_profile;
 mod permission_stopped;
+mod positions;
 mod private;
 mod properties;
 mod replied;

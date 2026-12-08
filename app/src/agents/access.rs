@@ -7,7 +7,7 @@ use super::{
 
 pub const ACCESS_ACTION: &str = "access";
 
-pub(super) const ACTS: [&str; 4] = ["click", "type", "select_option", "press_key"];
+pub(super) const ACTS: [&str; 5] = ["click", "type", "select_option", "press_key", "drag"];
 
 pub(super) const IN_USE_ANSWERS: [&str; 32] = [
     "read_file",
@@ -47,8 +47,9 @@ pub(super) const IN_USE_ANSWERS: [&str; 32] = [
 fn in_use_action(tool: &str) -> &'static str {
     match tool {
         "navigate" => "navigate",
-        "click" => "click",
-        "type" => "type",
+        "click" | "click_at" => "click",
+        "type" | "type_at" => "type",
+        "drag" => "drag",
         "select" => "select_option",
         "press_key" => "press_key",
         "upload" => "upload",

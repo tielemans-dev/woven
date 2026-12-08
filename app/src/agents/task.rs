@@ -3666,6 +3666,20 @@ impl Agents {
         }
     }
 
+    pub(super) fn aimed(&mut self, agent: &str, connection: u64, call: u64, target: String) {
+        if call == 0 {
+            return;
+        }
+        let key = (self.acting_task(agent, connection, call)).map(|task| task.agent.clone());
+        let Some(task) = key.and_then(|key| self.task_mut(&key)) else {
+            return;
+        };
+        let step = (task.trace.iter_mut()).rfind(|step| step.call == call && step.ended.is_none());
+        if let Some(step) = step {
+            step.did.target = target;
+        }
+    }
+
     pub(super) fn acting_task(&self, agent: &str, connection: u64, call: u64) -> Option<&Task> {
         if let Some(task) = self.task(agent) {
             return Some(task);
@@ -4579,6 +4593,10 @@ impl Agents {
                 }
             }
             "click" => did.target = element.as_ref().map(named).unwrap_or_default(),
+            "click_at" | "type_at" | "drag" => {
+                let points = tools::points(tool, arguments).unwrap_or_default();
+                did.target = tools::aimed(tool, &points, &[]);
+            }
             "type" | "select" => {
                 did.target = element.as_ref().map(named).unwrap_or_default();
                 let put = string(if tool == "type" { "text" } else { "option" });

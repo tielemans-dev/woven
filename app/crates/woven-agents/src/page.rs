@@ -155,6 +155,10 @@ impl Refs {
         self.by_node.get(&node).copied()
     }
 
+    pub fn of_node(&self, node: i64) -> Option<&Element> {
+        self.by_ref.get(self.by_node.get(&node)?)
+    }
+
     fn forget_after(&mut self, last: u32) {
         self.by_node.retain(|_, number| *number <= last);
         self.by_ref.retain(|number, _| *number <= last);

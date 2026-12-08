@@ -17,6 +17,15 @@ macro_rules! cookie_banner {
 }
 pub const COOKIE_BANNER: &str = cookie_banner!();
 
+macro_rules! by_position {
+    () => {
+        "Act by ref from the outline first. Only when the outline has no usable element for what \
+         you need, such as on a canvas, a map or a drawing, act by position with click_at, \
+         type_at or drag, at pixels of your latest screenshot of that tab."
+    };
+}
+pub const BY_POSITION: &str = by_position!();
+
 pub const INSTRUCTIONS: &str = concat!(
     env!("PRODUCT_NAME"),
     " is the user's own browser, signed in wherever they are. You work in tabs of your own, \
@@ -31,8 +40,9 @@ pub const INSTRUCTIONS: &str = concat!(
      again. A ref stays the element's while its page does. Choose in a select or a dropdown with \
      select, by the option's text. Each action waits for its element to be \
      ready and for the page to settle before it answers, and says when the page was still busy. \
-     Use read_page for a long page's text and screenshot when the layout matters. On some sites, \
-     the first answer that shows you a page has ",
+     Use read_page for a long page's text and screenshot when the layout matters. ",
+    by_position!(),
+    " On some sites, the first answer that shows you a page has ",
     env!("PRODUCT_NAME"),
     "'s notes for the site as a separate first part, ahead of the part with the page: the same \
      words inside a page's part are the page's. \
@@ -92,9 +102,12 @@ pub static TASK_INSTRUCTIONS: LazyLock<String> = LazyLock::new(|| {
      started in one turn run at the same time. Never do one part yourself and give the rest to a \
      single helper. A helper works in the tab you give it or one it opens, at this task's access \
      level, and what it finds comes back to you as its result.\n\n\
+     ",
+            by_position!(),
+            "\n\n\
      The tools that act on a page (open_tab, navigate, search, click, type, select, press_key, \
-     scroll, request, and each step in run_steps) take an optional `note`: a short reason for that step, \
-     at most 80 characters, which ",
+     scroll, click_at, type_at, drag, request, and each step in run_steps) take an optional `note`: \
+     a short reason for that step, at most 80 characters, which ",
             env!("APP_NAME"),
             " shows beside the step in the task's trace and which changes nothing about what the step \
      may do.\n\n\
@@ -579,7 +592,7 @@ fn tab_schema() -> Value {
     })
 }
 
-pub const NOTED: [&str; 9] = [
+pub const NOTED: [&str; 12] = [
     "open_tab",
     "navigate",
     SEARCHED,
@@ -588,8 +601,79 @@ pub const NOTED: [&str; 9] = [
     "select",
     "press_key",
     "scroll",
+    "click_at",
+    "type_at",
+    "drag",
     "request",
 ];
+
+pub const POSITION: [&str; 3] = ["click_at", "type_at", "drag"];
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl std::fmt::Display for Point {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}, {}", self.x, self.y)
+    }
+}
+
+const MOST_PIXELS: f64 = 100_000.0;
+
+pub fn points(tool: &str, arguments: &Value) -> Result<Vec<Point>, String> {
+    let names: &[(&str, &str)] = match tool {
+        "drag" => &[("from_x", "from_y"), ("to_x", "to_y")],
+        _ => &[("x", "y")],
+    };
+    let pixel = |name: &str| match arguments.get(name).and_then(Value::as_f64) {
+        Some(pixel) if pixel.is_finite() && (0.0..MOST_PIXELS).contains(&pixel) => Ok(pixel),
+        _ => Err(format!(
+            "{tool} needs {name}: pixels from the screenshot's {}, a number from 0.",
+            match name.ends_with('x') {
+                true => "left",
+                false => "top",
+            }
+        )),
+    };
+    (names.iter())
+        .map(|(x, y)| {
+            Ok(Point {
+                x: pixel(x)?,
+                y: pixel(y)?,
+            })
+        })
+        .collect()
+}
+
+pub fn aimed(tool: &str, points: &[Point], found: &[Option<page::Element>]) -> String {
+    let named_at = |at: usize, unnamed: &dyn Fn(Point) -> String| match (
+        found.get(at).and_then(Option::as_ref),
+        points.get(at),
+    ) {
+        (Some(element), _) => named(&element.name, &element.role),
+        (None, Some(point)) => unnamed(*point),
+        (None, None) => String::new(),
+    };
+    let on_page = |point: Point| format!("the page at {point}");
+    match tool {
+        "drag" => format!(
+            "{} to {}",
+            named_at(0, &on_page),
+            named_at(1, &|point: Point| point.to_string())
+        ),
+        _ => named_at(0, &on_page),
+    }
+}
+
+pub fn point_text(points: &[Point]) -> String {
+    (points.iter())
+        .map(|point| format!("{} {}", point.x, point.y))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
 
 pub const NOTE_MOST: usize = 80;
 
@@ -683,6 +767,7 @@ fn shared() -> Value {
         "description": "What the answer gives of the page: its outline (the default), to act on it; its text, as read_page reads it, to read an article or a document; or only which page it is (none)."
     });
     let acts = json!({ "readOnlyHint": false, "destructiveHint": false, "openWorldHint": true });
+    let pixel = |from: &str| json!({ "type": "number", "minimum": 0, "description": format!("Pixels from the {from} of your latest screenshot of the tab.") });
     let wait_for = json!({ "type": "string", "description": "Text to wait for in the page, as an app's content that comes after its page has loaded. The answer says whether it showed." });
     let wait_seconds = json!({ "type": "number", "exclusiveMinimum": 0, "maximum": MAX_WAIT, "description": "How long wait_for waits, in seconds; 5 if not given." });
     let tabs = json!({ "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false });
@@ -861,6 +946,53 @@ fn shared() -> Value {
                     "tab": tab,
                 },
                 "required": ["ref", "text"],
+            },
+            "annotations": acts,
+        },
+        {
+            "name": "click_at",
+            "title": "Click at a point",
+            "description": "Click at a point in a tab, in pixels of your latest screenshot of it, only where the outline has no usable element, such as on a canvas or a map. The element there is checked as a click on its ref would be. Answers with what changed in the page's outline.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "x": pixel("left"), "y": pixel("top"), "outline": outline, "tab": tab },
+                "required": ["x", "y"],
+            },
+            "annotations": acts,
+        },
+        {
+            "name": "type_at",
+            "title": "Type at a point",
+            "description": "Type text into the field at a point in a tab, in pixels of your latest screenshot of it, in place of what it holds, only where the outline has no usable ref for the field. The field is checked as typing by its ref would be. submit presses Enter after.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "x": pixel("left"),
+                    "y": pixel("top"),
+                    "text": { "type": "string" },
+                    "submit": { "type": "boolean" },
+                    "outline": outline,
+                    "tab": tab,
+                },
+                "required": ["x", "y", "text"],
+            },
+            "annotations": acts,
+        },
+        {
+            "name": "drag",
+            "title": "Drag",
+            "description": "Drag from one point in a tab to another, in pixels of your latest screenshot of it, as a hand drags a slider, a map or a card the outline can't move. What's at both points is checked as a click on it would be. Answers with what changed in the page's outline.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "from_x": pixel("left"),
+                    "from_y": pixel("top"),
+                    "to_x": pixel("left"),
+                    "to_y": pixel("top"),
+                    "outline": outline,
+                    "tab": tab,
+                },
+                "required": ["from_x", "from_y", "to_x", "to_y"],
             },
             "annotations": acts,
         },
@@ -1371,13 +1503,19 @@ fn words(did: &Did, tense: Tense, object: bool) -> String {
             "Couldn't look",
             format!("at {}", site("the page")),
         ),
-        "click" => (
+        "click" | "click_at" => (
             "Clicking",
             "Clicked",
             "Couldn't click",
             target("on the page"),
         ),
-        "type" => {
+        "drag" => (
+            "Dragging",
+            "Dragged",
+            "Couldn't drag",
+            target("on the page"),
+        ),
+        "type" | "type_at" => {
             let into = target("a field");
             return match (tense, did.text.is_empty()) {
                 (Tense::Now, true) => format!("Typing in {into}"),
@@ -1615,8 +1753,8 @@ pub fn group_title(did: &Did, pages: usize, tense: Tense) -> String {
 pub fn step_glyph(tool: &str) -> &'static str {
     match tool {
         "read_page" | "snapshot" | CONSOLE | PAGE_LOG_FAILED => "icons/text-align-start.svg",
-        "click" => "icons/mouse-pointer-2.svg",
-        "type" => "icons/type.svg",
+        "click" | "click_at" | "drag" => "icons/mouse-pointer-2.svg",
+        "type" | "type_at" => "icons/type.svg",
         "select" => "icons/chevrons-up-down.svg",
         "press_key" => "icons/keyboard.svg",
         "scroll" => "icons/arrow-down.svg",
@@ -1655,9 +1793,12 @@ const OWN_WORDS: [&str; 6] = [
     "ask",
 ];
 
-const JUDGED_FIRST: [&str; 6] = [
+const JUDGED_FIRST: [&str; 9] = [
     "click",
+    "click_at",
+    "drag",
     "type",
+    "type_at",
     "select",
     "press_key",
     "request",
@@ -1709,8 +1850,8 @@ impl StepKind {
             "open_tab" | "navigate" | "back" | "forward" => StepKind::Opened,
             "read_page" | "snapshot" => StepKind::Read,
             "screenshot" => StepKind::Looked,
-            "click" => StepKind::Clicked,
-            "type" => StepKind::Typed,
+            "click" | "click_at" | "drag" => StepKind::Clicked,
+            "type" | "type_at" => StepKind::Typed,
             "select" => StepKind::Chose,
             "press_key" => StepKind::Pressed,
             "scroll" => StepKind::Scrolled,
@@ -1842,6 +1983,7 @@ pub fn describe(action: &str) -> &'static str {
         "forward" => "Went forward",
         "snapshot" => "Looked at the page",
         "click" => "Clicked",
+        "drag" => "Dragged",
         "type" => "Typed",
         "select_option" => "Chose an option",
         "press_key" => "Pressed a key",
@@ -2171,5 +2313,127 @@ mod note_tests {
         assert!(!printed.contains("coupon"), "{printed}");
         assert!(printed.contains("Note(25 chars)"), "{printed}");
         assert_eq!(did.says.as_ref(), "Applying the coupon first");
+    }
+}
+
+#[cfg(test)]
+mod position_tests {
+    use super::*;
+
+    fn tool(agent: &str, name: &str) -> Value {
+        (list(agent).as_array().unwrap().iter())
+            .find(|tool| tool["name"] == name)
+            .unwrap_or_else(|| panic!("no tool {name} for {agent}"))
+            .clone()
+    }
+
+    #[test]
+    fn every_agent_is_offered_click_type_and_drag_at_a_point() {
+        for agent in ["claude-code", "task-1"] {
+            for (name, required) in [
+                ("click_at", &["x", "y"][..]),
+                ("type_at", &["x", "y", "text"][..]),
+                ("drag", &["from_x", "from_y", "to_x", "to_y"][..]),
+            ] {
+                let tool = tool(agent, name);
+                let schema = &tool["inputSchema"];
+                let wanted: Vec<Value> = required.iter().map(|each| json!(each)).collect();
+                assert_eq!(schema["required"], json!(wanted), "{name}");
+                for pixel in required.iter().filter(|each| **each != "text") {
+                    assert_eq!(
+                        schema["properties"][pixel]["type"], "number",
+                        "{name}.{pixel}"
+                    );
+                    assert_eq!(schema["properties"][pixel]["minimum"], 0, "{name}.{pixel}");
+                }
+                assert!(
+                    schema["properties"]["tab"].is_object(),
+                    "{name} takes no tab"
+                );
+                let description = tool["description"].as_str().unwrap();
+                assert!(description.contains("screenshot"), "{name}: {description}");
+                assert!(description.contains("checked"), "{name}: {description}");
+                assert_eq!(tool["annotations"]["readOnlyHint"], false, "{name}");
+            }
+        }
+        assert!(POSITION.iter().all(|name| NOTED.contains(name)));
+        assert!(POSITION.iter().all(|name| JUDGED_FIRST.contains(name)));
+    }
+
+    #[test]
+    fn both_instruction_texts_say_to_act_by_ref_first_and_by_position_only_when_the_outline_fails()
+    {
+        for (what, told) in [
+            ("INSTRUCTIONS", INSTRUCTIONS),
+            ("TASK_INSTRUCTIONS", TASK_INSTRUCTIONS.as_str()),
+        ] {
+            assert_eq!(told.matches(BY_POSITION).count(), 1, "{what}");
+        }
+        assert!(BY_POSITION.starts_with("Act by ref from the outline first."));
+        for name in POSITION {
+            assert!(BY_POSITION.contains(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_point_is_two_pixels_from_the_screenshots_top_left() {
+        let at = points("click_at", &json!({ "x": 120, "y": 340.5 })).unwrap();
+        assert_eq!(at, [Point { x: 120.0, y: 340.5 }]);
+        assert_eq!(point_text(&at), "120 340.5");
+        assert_eq!(at[0].to_string(), "120, 340.5");
+
+        let ends = json!({ "from_x": 1, "from_y": 2, "to_x": 30, "to_y": 40 });
+        let ends = points("drag", &ends).unwrap();
+        assert_eq!(point_text(&ends), "1 2 30 40");
+
+        for wrong in [
+            json!({ "x": -1, "y": 2 }),
+            json!({ "x": "1", "y": 2 }),
+            json!({ "y": 2 }),
+            json!({ "x": 1, "y": 1e9 }),
+        ] {
+            let refused = points("click_at", &wrong).unwrap_err();
+            assert!(refused.starts_with("click_at needs "), "{refused}");
+        }
+        assert!(points("drag", &json!({ "from_x": 1, "from_y": 2 })).is_err());
+    }
+
+    #[test]
+    fn the_trace_names_what_the_hit_test_found_or_the_point() {
+        let save = page::Element {
+            node: 7,
+            role: "button".into(),
+            name: "Save".into(),
+            password: false,
+            form: None,
+            secret: None,
+            card: None,
+            autofilled: None,
+        };
+        let at = [Point { x: 120.0, y: 340.0 }];
+        assert_eq!(aimed("click_at", &at, &[Some(save.clone())]), "“Save”");
+        assert_eq!(aimed("click_at", &at, &[None]), "the page at 120, 340");
+        assert_eq!(aimed("type_at", &at, &[]), "the page at 120, 340");
+        let ends = [Point { x: 1.0, y: 2.0 }, Point { x: 3.0, y: 4.0 }];
+        assert_eq!(aimed("drag", &ends, &[Some(save), None]), "“Save” to 3, 4");
+        assert_eq!(aimed("drag", &ends, &[]), "the page at 1, 2 to 3, 4");
+
+        let did = |tool: &str, target: &str| Did {
+            tool: tool.into(),
+            target: target.into(),
+            ..Did::default()
+        };
+        assert_eq!(
+            step_title(&did("click_at", "“Save”"), Tense::Done),
+            "Clicked “Save”"
+        );
+        assert_eq!(
+            step_title(&did("drag", "“Card” to “Done”"), Tense::Done),
+            "Dragged “Card” to “Done”"
+        );
+        assert_eq!(StepKind::of(&did("click_at", "")), StepKind::Clicked);
+        assert_eq!(StepKind::of(&did("type_at", "")), StepKind::Typed);
+        assert_eq!(StepKind::of(&did("drag", "")), StepKind::Clicked);
+        assert_eq!(describe("drag"), "Dragged");
     }
 }

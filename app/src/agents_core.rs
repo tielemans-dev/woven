@@ -269,6 +269,11 @@ impl Browser for Core {
             PageAction::Quiet => bc::BC_AGENT_PAGE_QUIET,
             PageAction::Select => bc::BC_AGENT_PAGE_SELECT,
             PageAction::FileField => bc::BC_AGENT_PAGE_FILE_FIELD,
+            PageAction::Hit => bc::BC_AGENT_PAGE_HIT,
+            PageAction::ClickAt => bc::BC_AGENT_PAGE_CLICK_AT,
+            PageAction::TypeAt => bc::BC_AGENT_PAGE_TYPE_AT,
+            PageAction::TypeAtSubmit => bc::BC_AGENT_PAGE_TYPE_AT_SUBMIT,
+            PageAction::Drag => bc::BC_AGENT_PAGE_DRAG,
         };
         let text = text.split('\0').next().unwrap_or_default();
         let (Ok(agent), Ok(text)) = (CString::new(agent), CString::new(text)) else {

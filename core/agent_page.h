@@ -158,10 +158,15 @@ class AgentPage : public content::WebContentsObserver,
   void ReadTrees(uint64_t request, std::vector<Frame> frames, TreesRead then);
 
   void Click();
+  void CheckShut(base::OnceClosure then);
   void Press(bool focused);
   void PressInView();
   void ClickAt(int slot, gfx::PointF at, size_t step);
-  void Mouse(const char* type, gfx::PointF at, int slot, base::OnceClosure then);
+  void Mouse(const char* type,
+             gfx::PointF at,
+             int slot,
+             base::OnceClosure then,
+             bool held = false);
   void Choose(const base::ListValue& nodes, const std::vector<std::string>& frames);
   void ChooseNative(const std::vector<std::string>& frames,
                     size_t frame,
@@ -275,13 +280,40 @@ class AgentPage : public content::WebContentsObserver,
   void Point(const gfx::RectF& box);
   void HideSuggestions();
   void Covered(gfx::PointF at, base::OnceCallback<void(bool)> then);
-  void CoveredIn(int slot, gfx::PointF at, int depth, base::OnceCallback<void(bool)> then);
-  void CoveredBy(int slot,
-                 gfx::PointF at,
-                 int depth,
-                 int node,
-                 base::OnceCallback<void(bool)> then,
-                 const base::DictValue* described);
+  // What a point of the page holds: the DOM node there, in the deepest frame agents may use, or
+  // that it's in a frame they may not (foreign).
+  struct Spot {
+    bool foreign = false;
+    int slot = 0;
+    int node = 0;
+  };
+  using Spotted = base::OnceCallback<void(Spot)>;
+  void SpotIn(int slot, gfx::PointF at, int depth, Spotted then);
+  void SpotBy(int slot,
+              gfx::PointF at,
+              int depth,
+              int node,
+              Spotted then,
+              const base::DictValue* described);
+  // The element an act at a point is checked on, as the outline would name it: element 0 where
+  // nothing there can be named.
+  struct Found {
+    bool extension = false;
+    int64_t element = 0;
+    std::string role;
+    std::string name;
+    bool password = false;
+  };
+  using FoundThen = base::OnceCallback<void(Found)>;
+  void HitAt(gfx::PointF at, FoundThen then);
+  std::optional<gfx::PointF> PagePoint(double x, double y);
+  void FailOutside();
+  void Hit();
+  void HitNext(std::vector<gfx::PointF> points, base::ListValue found);
+  void AtPoint();
+  void AtPointFound(gfx::PointF at, std::optional<gfx::PointF> to, int64_t to_element, Found found);
+  void PointAround(gfx::PointF at);
+  void DragAt(gfx::PointF from, gfx::PointF to, int step);
   bool KeysInExtension();
   void RefuseExtension(std::string why);
 

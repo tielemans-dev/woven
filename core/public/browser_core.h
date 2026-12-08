@@ -1088,6 +1088,16 @@ BC_EXPORT size_t bc_agent_page_log(const char* agent,
 #define BC_AGENT_PAGE_SELECT 11
 #define BC_AGENT_PAGE_SCROLL_TO 12
 #define BC_AGENT_PAGE_FILE_FIELD 13
+// Acting by position, where the outline has no usable element. |text|'s first line holds pixels
+// in the tab's latest screenshot: HIT's "x y" (or "x y x y" for a drag's two ends) answers with
+// {"at": [{"element", "role", "name", "password", "extension"}, ...]}, element 0 where nothing can
+// be named. The acts then take |element| as the element they were checked on, which must still be
+// there: CLICK_AT "x y", TYPE_AT "x y" then a newline and the text, DRAG "x y x y to-element".
+#define BC_AGENT_PAGE_HIT 14
+#define BC_AGENT_PAGE_CLICK_AT 15
+#define BC_AGENT_PAGE_TYPE_AT 16
+#define BC_AGENT_PAGE_TYPE_AT_SUBMIT 17
+#define BC_AGENT_PAGE_DRAG 18
 
 #define BC_SECRET_KIND_CARD 1
 #define BC_SECRET_KIND_CODE 2

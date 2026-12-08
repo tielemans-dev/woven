@@ -2,7 +2,17 @@ use super::*;
 use crate::agents::access::IN_USE_ANSWERS;
 use crate::agents::tier::IN_USE_TOLD;
 
-const REFUSED: [&str; 6] = ["navigate", "click", "type", "select", "press_key", "upload"];
+const REFUSED: [&str; 9] = [
+    "navigate",
+    "click",
+    "type",
+    "select",
+    "press_key",
+    "upload",
+    "click_at",
+    "type_at",
+    "drag",
+];
 
 const THREADS_REFUSED: [&str; 2] = [tools::SEARCHED, tools::STRAND];
 
@@ -12,6 +22,9 @@ fn said(tool: &str) -> Value {
         "press_key" => json!({ "tab": 20, "key": "Enter" }),
         "type" => json!({ "tab": 20, "ref": "e1", "text": "SAVE10" }),
         "select" => json!({ "tab": 20, "ref": "e1", "option": "One" }),
+        "click_at" => json!({ "tab": 20, "x": 10, "y": 20 }),
+        "type_at" => json!({ "tab": 20, "x": 10, "y": 20, "text": "SAVE10" }),
+        "drag" => json!({ "tab": 20, "from_x": 1, "from_y": 2, "to_x": 3, "to_y": 4 }),
         _ => json!({ "tab": 20, "ref": "e1" }),
     }
 }

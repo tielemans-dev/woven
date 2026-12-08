@@ -33,6 +33,7 @@
 #include "browser_core/agent_interstitial_rule.h"
 #include "browser_core/agent_job_voter.h"
 #include "browser_core/agent_permissions.h"
+#include "browser_core/agent_point_rule.h"
 #include "browser_core/agent_session.h"
 #include "browser_core/agent_space_page.h"
 #include "browser_core/agent_splash_rule.h"
@@ -104,6 +105,15 @@ constexpr char kKeyboardMoved[] =
     "The page moved the keyboard away from the field, so typing stopped there. Take a new "
     "snapshot.";
 constexpr char kKeyRefused[] = "An agent's key was refused: a password field has the keyboard.";
+constexpr char kPointChanged[] =
+    "The page changed at that point since the act was checked. Take a new screenshot.";
+constexpr char kPointUnread[] =
+    "A point is two numbers, x and y, in pixels of the tab's latest screenshot.";
+constexpr char kNothingTakesTyping[] =
+    "Nothing at that point takes typing. Give a point on a field in the tab's latest screenshot.";
+// The trace pictures the square around a point acted at, this many CSS pixels a side.
+constexpr double kPointSquare = 120;
+constexpr int kDragSteps = 10;
 constexpr base::TimeDelta kRest = base::Seconds(30);
 constexpr base::TimeDelta kDownloadStart = base::Seconds(5);
 
@@ -376,11 +386,16 @@ constexpr int kFill = -1;
 const char* ActionName(int action) {
   switch (action) {
     case BC_AGENT_PAGE_CLICK:
+    case BC_AGENT_PAGE_CLICK_AT:
       return "click";
     case BC_AGENT_PAGE_TYPE:
     case BC_AGENT_PAGE_TYPE_SUBMIT:
+    case BC_AGENT_PAGE_TYPE_AT:
+    case BC_AGENT_PAGE_TYPE_AT_SUBMIT:
     case kFill:
       return "type";
+    case BC_AGENT_PAGE_DRAG:
+      return "drag";
     case BC_AGENT_PAGE_KEY:
       return "press_key";
     case BC_AGENT_PAGE_SCROLL_DOWN:
@@ -394,6 +409,11 @@ const char* ActionName(int action) {
     default:
       return "act";
   }
+}
+
+bool Types(int action) {
+  return action == BC_AGENT_PAGE_TYPE || action == BC_AGENT_PAGE_TYPE_SUBMIT ||
+         action == BC_AGENT_PAGE_TYPE_AT || action == BC_AGENT_PAGE_TYPE_AT_SUBMIT;
 }
 
 constexpr char kFieldGone[] = "The element isn't on the page any more. Take a new snapshot.";
@@ -767,7 +787,8 @@ void AgentPage::Run() {
     return;
   }
   const bool looks = action == BC_AGENT_PAGE_SNAPSHOT || action == BC_AGENT_PAGE_SCREENSHOT ||
-                     action == BC_AGENT_PAGE_QUIET || action == BC_AGENT_PAGE_BACK;
+                     action == BC_AGENT_PAGE_QUIET || action == BC_AGENT_PAGE_BACK ||
+                     action == BC_AGENT_PAGE_HIT;
   if (std::optional<std::string> why =
           InterstitialRefusal(ShowsInterstitial(&GetWebContents()),
                               looks ? InterstitialAct::kLook : InterstitialAct::kInput)) {
@@ -838,6 +859,15 @@ void AgentPage::Run() {
       return;
     case BC_AGENT_PAGE_FILE_FIELD:
       FileField();
+      return;
+    case BC_AGENT_PAGE_HIT:
+      Hit();
+      return;
+    case BC_AGENT_PAGE_CLICK_AT:
+    case BC_AGENT_PAGE_TYPE_AT:
+    case BC_AGENT_PAGE_TYPE_AT_SUBMIT:
+    case BC_AGENT_PAGE_DRAG:
+      AtPoint();
       return;
     case kFill:
       FillField();
@@ -1121,18 +1151,22 @@ void AgentPage::ReadTrees(uint64_t request, std::vector<Frame> frames, TreesRead
 }
 
 void AgentPage::Click() {
+  CheckShut(base::BindOnce(&AgentPage::Press, weak_factory_.GetWeakPtr(), false));
+}
+
+void AgentPage::CheckShut(base::OnceClosure then) {
   const bool window = RefusesPagePopup(&GetWebContents(), /*system_menu=*/false,
                                        /*users_press=*/false);
   const bool system_menu = RefusesPagePopup(&GetWebContents(), /*system_menu=*/true,
                                             /*users_press=*/false);
-  if (!window && !system_menu) {
-    Press(false);
+  if ((!window && !system_menu) || !job_->element) {
+    std::move(then).Run();
     return;
   }
   Send("DOM.describeNode", base::DictValue().Set("backendNodeId", NodeOfElement(job_->element)),
        base::BindOnce(
            [](base::WeakPtr<AgentPage> page, bool window, bool system_menu,
-              const base::DictValue* described) {
+              base::OnceClosure then, const base::DictValue* described) {
              if (!page || !page->job_) {
                return;
              }
@@ -1149,9 +1183,9 @@ void AgentPage::Click() {
                const bool refused = field == ShutField::kSelect ? system_menu : window;
                page->job_->shut = refused ? field : ShutField::kNone;
              }
-             page->Press(false);
+             std::move(then).Run();
            },
-           weak_factory_.GetWeakPtr(), window, system_menu),
+           weak_factory_.GetWeakPtr(), window, system_menu, std::move(then)),
        SlotOfElement(job_->element));
 }
 
@@ -1518,7 +1552,11 @@ void AgentPage::ClickAt(int slot, gfx::PointF at, size_t step) {
         base::BindOnce(&AgentPage::ClickAt, weak_factory_.GetWeakPtr(), slot, at, step + 1));
 }
 
-void AgentPage::Mouse(const char* type, gfx::PointF at, int slot, base::OnceClosure then) {
+void AgentPage::Mouse(const char* type,
+                      gfx::PointF at,
+                      int slot,
+                      base::OnceClosure then,
+                      bool held) {
   base::DictValue params = base::DictValue()
                                .Set("type", type)
                                .Set("x", static_cast<double>(at.x()))
@@ -1526,6 +1564,10 @@ void AgentPage::Mouse(const char* type, gfx::PointF at, int slot, base::OnceClos
   if (std::string_view(type) != "mouseMoved") {
     params.Set("button", "left");
     params.Set("clickCount", 1);
+  }
+  if (held) {
+    params.Set("button", "left");
+    params.Set("buttons", 1);
   }
   Send("Input.dispatchMouseEvent", std::move(params),
        base::BindOnce(
@@ -2964,7 +3006,7 @@ void AgentPage::CheckPasswords(base::ListValue nodes,
                                std::map<int64_t, SecretKind> secrets,
                                std::map<int64_t, base::DictValue> described) {
   if (fields.empty()) {
-    if (job_ && (job_->action == BC_AGENT_PAGE_TYPE || job_->action == BC_AGENT_PAGE_TYPE_SUBMIT)) {
+    if (job_ && Types(job_->action)) {
       KeepTyped(job_->element, base::UTF8ToUTF16(job_->text));
       if (job_->named && job_->named != job_->element) {
         KeepTyped(job_->named, base::UTF8ToUTF16(job_->text));
@@ -3281,42 +3323,59 @@ void AgentPage::HideSuggestions() {
 }
 
 void AgentPage::Covered(gfx::PointF at, base::OnceCallback<void(bool)> then) {
-  CoveredIn(0, at, 0, std::move(then));
+  SpotIn(0, at, 0,
+         base::BindOnce(
+             [](base::WeakPtr<AgentPage> page, base::OnceCallback<void(bool)> then, Spot spot) {
+               if (!page) {
+                 return;
+               }
+               if (spot.foreign || !spot.node) {
+                 std::move(then).Run(spot.foreign);
+                 return;
+               }
+               page->Send(
+                   "Accessibility.getPartialAXTree",
+                   base::DictValue().Set("backendNodeId", spot.node).Set("fetchRelatives", false),
+                   base::BindOnce(
+                       [](base::OnceCallback<void(bool)> then, const base::DictValue* tree) {
+                         const base::ListValue* nodes = tree ? tree->FindList("nodes") : nullptr;
+                         std::move(then).Run(nodes && FromExtension(*nodes));
+                       },
+                       std::move(then)),
+                   spot.slot);
+             },
+             weak_factory_.GetWeakPtr(), std::move(then)));
 }
 
-void AgentPage::CoveredIn(int slot,
-                          gfx::PointF at,
-                          int depth,
-                          base::OnceCallback<void(bool)> then) {
+void AgentPage::SpotIn(int slot, gfx::PointF at, int depth, Spotted then) {
   Send("DOM.getNodeForLocation",
        base::DictValue().Set("x", static_cast<int>(at.x())).Set("y", static_cast<int>(at.y())),
        base::BindOnce(
-           [](base::WeakPtr<AgentPage> page, int slot, gfx::PointF at, int depth,
-              base::OnceCallback<void(bool)> then, const base::DictValue* found) {
+           [](base::WeakPtr<AgentPage> page, int slot, gfx::PointF at, int depth, Spotted then,
+              const base::DictValue* found) {
              if (!page) {
                return;
              }
              const std::optional<int> node = found ? found->FindInt("backendNodeId") : std::nullopt;
              if (!node) {
-               std::move(then).Run(false);
+               std::move(then).Run(Spot{});
                return;
              }
              page->Send(
                  "DOM.describeNode", base::DictValue().Set("backendNodeId", *node),
-                 base::BindOnce(&AgentPage::CoveredBy, page, slot, at, depth, *node,
-                                std::move(then)),
+                 base::BindOnce(&AgentPage::SpotBy, page, slot, at, depth, *node, std::move(then)),
                  slot);
            },
            weak_factory_.GetWeakPtr(), slot, at, depth, std::move(then)),
        slot);
 }
 
-void AgentPage::CoveredBy(int slot,
-                          gfx::PointF at,
-                          int depth,
-                          int node,
-                          base::OnceCallback<void(bool)> then,
-                          const base::DictValue* described) {
+void AgentPage::SpotBy(int slot,
+                       gfx::PointF at,
+                       int depth,
+                       int node,
+                       Spotted then,
+                       const base::DictValue* described) {
   const std::string* frame =
       described ? described->FindStringByDottedPath("node.frameId") : nullptr;
   content::RenderFrameHost* inner = nullptr;
@@ -3329,7 +3388,7 @@ void AgentPage::CoveredBy(int slot,
         });
   }
   if (inner && !IsWebFrame(inner)) {
-    std::move(then).Run(true);
+    std::move(then).Run(Spot{.foreign = true});
     return;
   }
   const int below = inner ? SlotOf(inner) : -1;
@@ -3337,40 +3396,275 @@ void AgentPage::CoveredBy(int slot,
   if (below >= 0 && below != slot && depth < kDeepest) {
     Send("DOM.getBoxModel", base::DictValue().Set("backendNodeId", node),
          base::BindOnce(
-             [](base::WeakPtr<AgentPage> page, int below, gfx::PointF at, int depth,
-                base::OnceCallback<void(bool)> then, const base::DictValue* result) {
+             [](base::WeakPtr<AgentPage> page, int below, gfx::PointF at, int depth, Spotted then,
+                const base::DictValue* result) {
                if (!page) {
                  return;
                }
                const base::ListValue* content =
                    result ? result->FindListByDottedPath("model.content") : nullptr;
                if (!content || content->size() < 2) {
-                 std::move(then).Run(false);
+                 std::move(then).Run(Spot{});
                  return;
                }
                at.Offset(-static_cast<float>((*content)[0].GetIfDouble().value_or(0)),
                          -static_cast<float>((*content)[1].GetIfDouble().value_or(0)));
-               page->CoveredIn(below, at, depth + 1, std::move(then));
+               page->SpotIn(below, at, depth + 1, std::move(then));
              },
              weak_factory_.GetWeakPtr(), below, at, depth, std::move(then)),
          slot);
     return;
   }
-  Send("Accessibility.getPartialAXTree",
-       base::DictValue().Set("backendNodeId", node).Set("fetchRelatives", false),
-       base::BindOnce(
-           [](base::OnceCallback<void(bool)> then, const base::DictValue* tree) {
-             const base::ListValue* nodes = tree ? tree->FindList("nodes") : nullptr;
-             bool made = false;
-             for (size_t i = 0; nodes && i < nodes->size(); ++i) {
-               if (const base::DictValue* dict = (*nodes)[i].GetIfDict()) {
-                 made = made || Has(*dict, "fromExtension");
-               }
-             }
-             std::move(then).Run(made);
-           },
-           std::move(then)),
-       slot);
+  std::move(then).Run(Spot{.slot = slot, .node = node});
+}
+
+void AgentPage::HitAt(gfx::PointF at, FoundThen then) {
+  SpotIn(
+      0, at, 0,
+      base::BindOnce(
+          [](base::WeakPtr<AgentPage> page, FoundThen then, Spot spot) {
+            if (!page) {
+              return;
+            }
+            if (spot.foreign || !spot.node) {
+              std::move(then).Run(Found{.extension = spot.foreign});
+              return;
+            }
+            page->Send(
+                "Accessibility.getPartialAXTree",
+                base::DictValue().Set("backendNodeId", spot.node).Set("fetchRelatives", true),
+                base::BindOnce(
+                    [](base::WeakPtr<AgentPage> page, FoundThen then, Spot spot,
+                       const base::DictValue* tree) {
+                      if (!page) {
+                        return;
+                      }
+                      const base::ListValue* nodes = tree ? tree->FindList("nodes") : nullptr;
+                      const agent_point_rule::Hit hit =
+                          nodes ? agent_point_rule::HitOf(*nodes, spot.node)
+                                : agent_point_rule::Hit();
+                      if (hit.extension || !hit.named) {
+                        std::move(then).Run(Found{.extension = hit.extension});
+                        return;
+                      }
+                      Found found{.element = ElementId(spot.slot, hit.named->node),
+                                  .role = hit.named->role,
+                                  .name = OneSpaced(hit.named->name)};
+                      page->Send(
+                          "DOM.describeNode",
+                          base::DictValue().Set("backendNodeId", hit.named->node),
+                          base::BindOnce(
+                              [](FoundThen then, Found found, const base::DictValue* described) {
+                                const base::DictValue* node =
+                                    described ? described->FindDict("node") : nullptr;
+                                found.password = node && IsPassword(*node);
+                                std::move(then).Run(std::move(found));
+                              },
+                              std::move(then), std::move(found)),
+                          spot.slot);
+                    },
+                    page, std::move(then), spot),
+                spot.slot);
+          },
+          weak_factory_.GetWeakPtr(), std::move(then)));
+}
+
+std::optional<gfx::PointF> AgentPage::PagePoint(double x, double y) {
+  content::RenderWidgetHostView* view = GetWebContents().GetRenderWidgetHostView();
+  const gfx::Size size = view ? view->GetViewBounds().size() : gfx::Size();
+  const double scale = view ? view->GetDeviceScaleFactor() : 0;
+  const std::optional<agent_point_rule::Point> at = agent_point_rule::InPage(
+      {x, y}, scale, PageZoom(GetWebContents()), size.width(), size.height());
+  if (!at) {
+    return std::nullopt;
+  }
+  return gfx::PointF(static_cast<float>(at->x), static_cast<float>(at->y));
+}
+
+void AgentPage::FailOutside() {
+  content::RenderWidgetHostView* view = GetWebContents().GetRenderWidgetHostView();
+  const gfx::Size size = view ? view->GetViewBounds().size() : gfx::Size();
+  const float scale = view ? view->GetDeviceScaleFactor() : 1;
+  Fail(base::StrCat({"That point is outside the page, whose screenshot is ",
+                     base::NumberToString(static_cast<int>(size.width() * scale)), " × ",
+                     base::NumberToString(static_cast<int>(size.height() * scale)),
+                     " pixels. Give x and y in the tab's latest screenshot."}));
+}
+
+void AgentPage::Hit() {
+  std::optional<agent_point_rule::Pointed> pointed = agent_point_rule::Parse(job_->text, 2);
+  if (!pointed) {
+    pointed = agent_point_rule::Parse(job_->text, 4);
+  }
+  if (!pointed) {
+    Fail(kPointUnread);
+    return;
+  }
+  std::vector<gfx::PointF> points;
+  for (size_t at = 0; at + 1 < pointed->numbers.size(); at += 2) {
+    std::optional<gfx::PointF> point = PagePoint(pointed->numbers[at], pointed->numbers[at + 1]);
+    if (!point) {
+      FailOutside();
+      return;
+    }
+    points.push_back(*point);
+  }
+  std::ranges::reverse(points);
+  HitNext(std::move(points), base::ListValue());
+}
+
+void AgentPage::HitNext(std::vector<gfx::PointF> points, base::ListValue found) {
+  if (points.empty()) {
+    std::string json;
+    base::JSONWriter::Write(base::DictValue().Set("at", std::move(found)), &json);
+    Answer(std::move(json), false);
+    return;
+  }
+  const gfx::PointF at = points.back();
+  points.pop_back();
+  HitAt(at, base::BindOnce(
+                [](base::WeakPtr<AgentPage> page, std::vector<gfx::PointF> points,
+                   base::ListValue found, Found hit) {
+                  if (!page || !page->job_) {
+                    return;
+                  }
+                  found.Append(base::DictValue()
+                                   .Set("element", static_cast<double>(hit.element))
+                                   .Set("role", hit.role)
+                                   .Set("name", hit.name)
+                                   .Set("password", hit.password)
+                                   .Set("extension", hit.extension));
+                  page->HitNext(std::move(points), std::move(found));
+                },
+                weak_factory_.GetWeakPtr(), std::move(points), std::move(found)));
+}
+
+void AgentPage::AtPoint() {
+  const int action = job_->action;
+  const bool drag = action == BC_AGENT_PAGE_DRAG;
+  std::optional<agent_point_rule::Pointed> pointed =
+      agent_point_rule::Parse(job_->text, drag ? 5 : 2);
+  if (!pointed) {
+    Fail(kPointUnread);
+    return;
+  }
+  const std::vector<double>& numbers = pointed->numbers;
+  const std::optional<gfx::PointF> at = PagePoint(numbers[0], numbers[1]);
+  const std::optional<gfx::PointF> to =
+      drag ? PagePoint(numbers[2], numbers[3]) : std::optional<gfx::PointF>();
+  if (!at || (drag && !to)) {
+    FailOutside();
+    return;
+  }
+  if (Types(action)) {
+    if (!job_->element) {
+      Fail(kNothingTakesTyping);
+      return;
+    }
+    job_->text = std::move(pointed->text);
+  }
+  const int64_t to_element = drag ? static_cast<int64_t>(numbers[4]) : 0;
+  HitAt(*at, base::BindOnce(&AgentPage::AtPointFound, weak_factory_.GetWeakPtr(), *at, to,
+                            to_element));
+}
+
+void AgentPage::AtPointFound(gfx::PointF at,
+                             std::optional<gfx::PointF> to,
+                             int64_t to_element,
+                             Found found) {
+  if (!job_) {
+    return;
+  }
+  if (found.extension) {
+    RefuseExtension(kExtensionCovers);
+    return;
+  }
+  if (found.element != job_->element) {
+    Fail(kPointChanged);
+    return;
+  }
+  if (to) {
+    HitAt(*to, base::BindOnce(
+                   [](base::WeakPtr<AgentPage> page, gfx::PointF at, gfx::PointF to,
+                      int64_t to_element, Found found) {
+                     if (!page || !page->job_) {
+                       return;
+                     }
+                     if (found.extension) {
+                       page->RefuseExtension(kExtensionCovers);
+                       return;
+                     }
+                     if (found.element != to_element) {
+                       page->Fail(kPointChanged);
+                       return;
+                     }
+                     page->PointAround(at);
+                     page->Listen(base::BindOnce(&AgentPage::DragAt, page, at, to, 0));
+                   },
+                   weak_factory_.GetWeakPtr(), at, *to, to_element));
+    return;
+  }
+  if (Types(job_->action)) {
+    if (found.password) {
+      FailPassword();
+      return;
+    }
+    Type(job_->action == BC_AGENT_PAGE_TYPE_AT_SUBMIT);
+    return;
+  }
+  PointAround(at);
+  CheckShut(base::BindOnce(
+      [](base::WeakPtr<AgentPage> page, gfx::PointF at) {
+        if (page && page->job_) {
+          page->Listen(base::BindOnce(&AgentPage::ClickAt, page, 0, at, size_t{0}));
+        }
+      },
+      weak_factory_.GetWeakPtr(), at));
+}
+
+void AgentPage::PointAround(gfx::PointF at) {
+  content::RenderWidgetHostView* view = GetWebContents().GetRenderWidgetHostView();
+  const gfx::Size size = view ? view->GetViewBounds().size() : gfx::Size();
+  const double zoom = PageZoom(GetWebContents());
+  if (size.IsEmpty() || !(zoom > 0)) {
+    return;
+  }
+  const agent_point_rule::Square square = agent_point_rule::Around(
+      {at.x(), at.y()}, kPointSquare, size.width() / zoom, size.height() / zoom);
+  Point(gfx::RectF(static_cast<float>(square.x), static_cast<float>(square.y),
+                   static_cast<float>(square.side), static_cast<float>(square.side)));
+}
+
+void AgentPage::DragAt(gfx::PointF from, gfx::PointF to, int step) {
+  // Moved to the start, pressed there, moved in steps with the button held, released at the end:
+  // as a hand drags, so pages that follow the pointer see the way between.
+  if (!job_) {
+    return;
+  }
+  const int last = kDragSteps + 2;
+  if (step > last) {
+    Settle();
+    return;
+  }
+  base::OnceClosure next =
+      base::BindOnce(&AgentPage::DragAt, weak_factory_.GetWeakPtr(), from, to, step + 1);
+  if (step == 0) {
+    Mouse("mouseMoved", from, 0, std::move(next));
+    return;
+  }
+  if (step == 1) {
+    job_->sent = true;
+    Mouse("mousePressed", from, 0, std::move(next));
+    return;
+  }
+  if (step == last) {
+    Mouse("mouseReleased", to, 0, std::move(next));
+    return;
+  }
+  const float done = static_cast<float>(step - 1) / kDragSteps;
+  const gfx::PointF between(from.x() + (to.x() - from.x()) * done,
+                            from.y() + (to.y() - from.y()) * done);
+  Mouse("mouseMoved", between, 0, std::move(next), /*held=*/true);
 }
 
 bool AgentPage::KeysInExtension() {
@@ -3407,7 +3701,9 @@ void AgentPage::RefuseExtension(std::string why) {
       {BC_AGENT_PAGE_CLICK, "click"},           {BC_AGENT_PAGE_TYPE, "type"},
       {BC_AGENT_PAGE_TYPE_SUBMIT, "type"},      {BC_AGENT_PAGE_KEY, "press_key"},
       {BC_AGENT_PAGE_SCROLL_DOWN, "scroll"},    {BC_AGENT_PAGE_SCROLL_UP, "scroll"},
-      {BC_AGENT_PAGE_SELECT, "select_option"},
+      {BC_AGENT_PAGE_SELECT, "select_option"},  {BC_AGENT_PAGE_CLICK_AT, "click"},
+      {BC_AGENT_PAGE_TYPE_AT, "type"},          {BC_AGENT_PAGE_TYPE_AT_SUBMIT, "type"},
+      {BC_AGENT_PAGE_DRAG, "drag"},
   };
   const char* action = "click";
   for (const auto& [each, name] : kActions) {
