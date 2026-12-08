@@ -112,7 +112,7 @@ impl TextBuffer {
     }
 
     pub fn set_text(&mut self, text: &str) {
-        let text = self.fit(0..self.text.len(), text).to_string();
+        let text = self.fit(0..self.text.len(), text).unwrap_or("").to_string();
         let end = text.len();
         self.text = text;
         self.selection = end..end;
@@ -160,17 +160,24 @@ impl TextBuffer {
         self.select(0..self.text.len(), false);
     }
 
-    fn fit<'a>(&self, range: Range<usize>, text: &'a str) -> &'a str {
+    fn fit<'a>(&self, range: Range<usize>, text: &'a str) -> Option<&'a str> {
         let Some(max) = self.max_len else {
-            return text;
+            return Some(text);
         };
-        let kept = self.text[..range.start].graphemes(true).count()
-            + self.text[range.end..].graphemes(true).count();
-        let room = max.saturating_sub(kept);
-        match text.grapheme_indices(true).nth(room) {
-            Some((cut, _)) => &text[..cut],
-            None => text,
-        }
+        let (head, tail) = (&self.text[..range.start], &self.text[range.end..]);
+        let count = |cut: usize| {
+            let mut joined = String::with_capacity(head.len() + cut + tail.len());
+            joined.push_str(head);
+            joined.push_str(&text[..cut]);
+            joined.push_str(tail);
+            joined.graphemes(true).count()
+        };
+        let mut cuts: Vec<usize> = text.grapheme_indices(true).map(|(at, _)| at).collect();
+        cuts.push(text.len());
+        cuts.into_iter()
+            .rev()
+            .find(|&cut| count(cut) <= max)
+            .map(|cut| &text[..cut])
     }
 
     fn state(&self) -> State {
@@ -218,7 +225,9 @@ impl TextBuffer {
 
     pub fn replace(&mut self, range: Option<Range<usize>>, text: &str) -> bool {
         let range = self.target(range);
-        let text = self.fit(range.clone(), text);
+        let Some(text) = self.fit(range.clone(), text) else {
+            return false;
+        };
         let composing = self.marked.is_some();
         if range.is_empty() && text.is_empty() {
             self.marked = None;
@@ -253,7 +262,9 @@ impl TextBuffer {
         selected: Option<Range<usize>>,
     ) -> bool {
         let range = self.target(range);
-        let text = self.fit(range.clone(), text);
+        let Some(text) = self.fit(range.clone(), text) else {
+            return false;
+        };
         if range.is_empty() && text.is_empty() {
             let was = self.marked.take().is_some();
             return was;
@@ -585,6 +596,51 @@ mod tests {
         buffer.undo();
         assert_eq!(buffer.text(), "");
         assert!(!buffer.can_undo());
+    }
+
+    fn limited(max: usize) -> TextBuffer {
+        let mut buffer = TextBuffer::new("");
+        buffer.set_max_len(Some(max));
+        buffer
+    }
+
+    #[test]
+    fn marking_over_half_a_joined_grapheme_never_exceeds_the_limit() {
+        let mut buffer = limited(1);
+        buffer.replace(None, "😀\u{200d}😀");
+        buffer.replace_and_mark(None, "éaa한", None);
+        let range = buffer.range_from_utf16(&(2..0));
+        assert_eq!(range, 0..4);
+        buffer.replace_and_mark(Some(range), "x", Some(0..1));
+        assert!(buffer.grapheme_count() <= 1);
+        assert_eq!(buffer.text(), "😀\u{200d}😀");
+    }
+
+    #[test]
+    fn replacing_half_a_joined_grapheme_keeps_the_limit_and_the_text() {
+        let mut buffer = limited(1);
+        buffer.replace(None, "😀\u{200d}😀");
+        assert!(!buffer.replace(Some(0..4), ""));
+        assert!(!buffer.replace(Some(4..7), ""));
+        assert_eq!(buffer.text(), "😀\u{200d}😀");
+        assert!(buffer.replace(Some(0..11), "ab"));
+        assert_eq!(buffer.text(), "a");
+        assert!(buffer.grapheme_count() <= 1);
+    }
+
+    #[test]
+    fn a_limit_counts_graphemes_that_form_across_the_edit() {
+        let mut buffer = limited(2);
+        buffer.replace(None, "e");
+        buffer.replace(None, "\u{301}");
+        buffer.replace(None, "a");
+        assert_eq!(buffer.text(), "e\u{301}a");
+        buffer.replace_and_mark(Some(1..3), "\u{301}\u{301}", None);
+        assert!(buffer.grapheme_count() <= 2);
+        buffer.replace_and_mark(Some(0..0), "zz", None);
+        assert!(buffer.grapheme_count() <= 2);
+        let marked = buffer.marked();
+        assert!(marked.is_none_or(|m| buffer.text().is_char_boundary(m.end)));
     }
 
     #[test]
