@@ -417,10 +417,10 @@ impl Edit {
                 if !shell.has_tab(tab) {
                     return None;
                 }
-                let wake = shell.wake_of(tab)?;
+                let wake = shell.wake_at(tab);
                 shell.show_the_tab_before(tab, false, cx);
                 shell.browser.close(tab, false, &|tab| shell.url(tab), cx);
-                Some(wake)
+                wake
             }
             Edit::BackToPinnedUrl(tab) => {
                 if !shell.has_tab(tab) {
@@ -932,13 +932,20 @@ impl Shell {
 
     fn wake_of(&self, tab: u64) -> Option<Edit> {
         let page = self.page(tab);
-        let web = page.url.starts_with("https://") || page.url.starts_with("http://");
         let pinned = self
             .spot_of(tab)
             .is_some_and(|spot| !matches!(spot.at, At::Today { .. }));
-        (pinned && web && page.away_from_pinned_url && !page.unloaded).then(|| Edit::Wake {
+        (pinned && page.away_from_pinned_url && !page.unloaded)
+            .then(|| self.wake_at(tab))
+            .flatten()
+    }
+
+    fn wake_at(&self, tab: u64) -> Option<Edit> {
+        let url = self.page(tab).url.to_string();
+        let web = url.starts_with("https://") || url.starts_with("http://");
+        web.then(|| Edit::Wake {
             tab,
-            url: page.url.to_string(),
+            url,
             show: self.shown_among(&[tab]).is_some(),
         })
     }
