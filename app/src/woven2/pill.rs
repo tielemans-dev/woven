@@ -88,6 +88,14 @@ pub(super) fn keep_zoom(tab: u64, percent: i32) -> u16 {
     percent
 }
 
+fn read_zoom(tab: u64) {
+    if tab != 0
+        && let Some(percent) = crate::bc_api::tab_zoom(tab)
+    {
+        keep_zoom(tab, if percent == 0 { 100 } else { percent });
+    }
+}
+
 pub(super) fn forget_zoom(tab: u64) {
     ZOOMS.with_borrow_mut(|zooms| zooms.remove(&tab));
 }
@@ -122,6 +130,8 @@ pub(super) struct SiteRead {
     microphone: Option<(i32, SiteValue)>,
     notifications: Option<(i32, SiteValue)>,
     popups: Option<(i32, SiteValue)>,
+    camera_embargoed: bool,
+    notifications_embargoed: bool,
 }
 
 impl SiteRead {
@@ -131,12 +141,18 @@ impl SiteRead {
                 .find(|permission| permission.key.as_ref() == key)
                 .map(|permission| (permission.kind, site_value(permission.value)))
         };
+        let embargoed = |keys: &[&str]| {
+            (permissions.iter())
+                .any(|permission| permission.embargoed && keys.contains(&permission.key.as_ref()))
+        };
         SiteRead {
             tab,
             camera: find("media-stream-camera"),
             microphone: find("media-stream-mic"),
             notifications: find("notifications"),
             popups: find("popups"),
+            camera_embargoed: embargoed(&["media-stream-camera", "media-stream-mic"]),
+            notifications_embargoed: embargoed(&["notifications"]),
         }
     }
 
@@ -158,6 +174,11 @@ impl SiteRead {
         for (_, each) in held.into_iter().flatten() {
             *each = value;
         }
+        match permission {
+            SitePermission::Camera => self.camera_embargoed = false,
+            SitePermission::Notifications => self.notifications_embargoed = false,
+            SitePermission::Popups => {}
+        }
     }
 
     pub(super) fn onto(&self, page: PageState) -> PageState {
@@ -167,6 +188,8 @@ impl SiteRead {
             camera: camera.unwrap_or(page.camera),
             notifications: notifications.unwrap_or(page.notifications),
             popups: self.popups.map_or(page.popups, |(_, value)| value),
+            camera_embargoed: self.camera_embargoed,
+            notifications_embargoed: self.notifications_embargoed,
             ..page
         }
     }
@@ -484,6 +507,7 @@ impl Pill {
 
     fn feed(&mut self, fed: &Fed, cx: &mut Context<Self>) {
         self.tab = fed.selected;
+        read_zoom(self.tab);
         self.page = fed.page.clone();
         self.page_width = fed.window_width;
         self.surface = fed.surface;
@@ -795,6 +819,16 @@ pub(super) fn zoomed(window: bc::bc_id, tab: u64, percent: i32, cx: &mut App) ->
     .is_ok()
 }
 
+pub(super) fn rezoom(cx: &mut App) {
+    let pills: Vec<_> = PILLS.with_borrow(|all| all.iter().map(|(_, pill)| *pill).collect());
+    for pill in pills {
+        _ = pill.update(cx, |pill, _, cx| {
+            read_zoom(pill.tab);
+            pill.refresh(cx);
+        });
+    }
+}
+
 pub(super) fn site_read(tab: u64, read: SiteRead, cx: &mut App) {
     let pills: Vec<_> = PILLS.with_borrow(|all| all.iter().map(|(_, pill)| *pill).collect());
     for pill in pills {
@@ -925,6 +959,7 @@ mod tests {
             value,
             state: "".into(),
             choices: Value::ALL.to_vec(),
+            embargoed: false,
         };
         let mut read = SiteRead::of(
             7,

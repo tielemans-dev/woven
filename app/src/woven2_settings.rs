@@ -13,9 +13,9 @@ use woven_agents::tier::Tier;
 use woven_ui::field::{Effort, ModelChoice};
 use woven_ui::model::{ActivityEntry, SiteGrant, SpaceSummary, SurfaceStyle};
 use woven_ui::settings::{
-    AboutInfo, AddressPill, ArchiveAfter, Change, Choice, LinkRule, Notify, PageZoom, Pref,
-    Preferences, Profile, ProfilePrefs, Provider, ReleaseTrack, Request, SearchEngine,
-    SettingsHost, SettingsRoom, SettingsState, SettingsView, Sidebar, Startup,
+    AboutInfo, AddressPill, ArchiveAfter, Change, Choice, LinkRule, ListedSite, Notify, PageZoom,
+    Pref, Preferences, Profile, ProfilePrefs, Provider, ReleaseTrack, Request, SearchEngine,
+    SettingsHost, SettingsRoom, SettingsState, SettingsView, Sidebar, SiteList, SiteLists, Startup,
 };
 
 use crate::account::{self, Status};
@@ -79,6 +79,14 @@ pub trait AppHost {
         None
     }
     fn keep_room(&self, _room: SettingsRoom) {}
+    fn app_opens(&self, _profile: u64) -> String {
+        String::new()
+    }
+    fn forget_app_open(&self, _profile: u64, _origin: &str, _scheme: &str) {}
+    fn zoomed_sites(&self, _profile: u64) -> String {
+        String::new()
+    }
+    fn reset_zoom(&self, _profile: u64, _host: &str, _cx: &mut App) {}
 }
 
 pub fn room_to_open(asked: Option<SettingsRoom>, kept: Option<SettingsRoom>) -> SettingsRoom {
@@ -243,6 +251,7 @@ pub struct LiveProfile {
     pub save_payments: bool,
     pub blocked: Vec<Arc<str>>,
     pub sensitive: Vec<Arc<str>>,
+    pub lists: SiteLists,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -431,6 +440,7 @@ pub fn build_settings_snapshot(live: &Live) -> SettingsState {
                 save_payments: profile.save_payments,
                 blocked: profile.blocked.clone(),
                 sensitive: profile.sensitive.clone(),
+                lists: profile.lists.clone(),
             },
         })
         .collect();
@@ -593,6 +603,7 @@ pub enum Effect {
     DeleteAccount,
     Scope(Arc<str>),
     DeleteProfile(Arc<str>),
+    Ungrant(Arc<str>, SiteList, Arc<str>),
     Kept(Pref),
     Close,
 }
@@ -751,6 +762,9 @@ pub fn route(action: SettingsAction) -> Effect {
                 profile: profile.clone(),
                 site: site.clone(),
             }),
+            Change::Ungrant { profile, list, key } => {
+                Effect::Ungrant(profile.clone(), *list, key.clone())
+            }
             Change::LinkRules => Effect::LinkRules(state.link_rules.clone()),
         },
         SettingsAction::Request(request) => match request {
@@ -842,6 +856,84 @@ fn live_search_engine(profile: u64) -> Option<SearchEngine> {
     let engines = search_engines(profile);
     let (_, name) = engines.iter().find(|(each, _)| *each == keyword)?;
     search_choice(name)
+}
+
+pub fn plain_sites(lines: &str) -> Vec<ListedSite> {
+    (lines.lines().map(str::trim).filter(|line| !line.is_empty()))
+        .map(|site| ListedSite {
+            site: site.into(),
+            cue: "".into(),
+            key: site.into(),
+        })
+        .collect()
+}
+
+pub fn app_open_sites(lines: &str) -> Vec<ListedSite> {
+    (lines.lines())
+        .filter_map(|line| {
+            let (origin, scheme) = line.split_once('\t')?;
+            let host = origin.split_once("://").map_or(origin, |(_, host)| host);
+            (!host.is_empty() && !scheme.is_empty()).then(|| ListedSite {
+                site: host.into(),
+                cue: format!("Opens {scheme}: links without asking").into(),
+                key: line.into(),
+            })
+        })
+        .collect()
+}
+
+pub fn zoomed_sites(lines: &str) -> Vec<ListedSite> {
+    (lines.lines())
+        .filter_map(|line| {
+            let (host, percent) = line.split_once('\t')?;
+            let percent: u32 = percent.trim().parse().ok()?;
+            (!host.is_empty()).then(|| ListedSite {
+                site: host.into(),
+                cue: format!("{percent}%").into(),
+                key: host.into(),
+            })
+        })
+        .collect()
+}
+
+fn site_lists(services: &Services, profile: u64) -> SiteLists {
+    let engine = unsafe { bc::bc_system_engine_available() };
+    SiteLists {
+        app_opens: app_open_sites(&services.app.app_opens(profile)),
+        developer_mode: plain_sites(&named(bc::bc_developer_mode_sites, profile)),
+        system_engine: match engine {
+            true => plain_sites(&named(bc::bc_system_engine_sites, profile)),
+            false => Vec::new(),
+        },
+        zoom: zoomed_sites(&services.app.zoomed_sites(profile)),
+    }
+}
+
+fn ungrant(services: &Services, profile: &str, list: SiteList, key: &str, cx: &mut App) {
+    let Some(id) = profile_id(profile) else {
+        return log!("browser: ui2 settings: no profile named {profile}");
+    };
+    match list {
+        SiteList::AppOpens => {
+            if let Some((origin, scheme)) = key.split_once('\t') {
+                services.app.forget_app_open(id, origin, scheme);
+            }
+        }
+        SiteList::Zoom => services.app.reset_zoom(id, key, cx),
+        SiteList::DeveloperMode | SiteList::SystemEngine => {
+            let Ok(site) = CString::new(key) else {
+                return;
+            };
+            unsafe {
+                match list {
+                    SiteList::DeveloperMode => {
+                        bc::bc_developer_mode_turn_off_site(id, site.as_ptr())
+                    }
+                    _ => bc::bc_system_engine_use_site(id, site.as_ptr(), false),
+                }
+            }
+        }
+    }
 }
 
 fn listed_for(profile: &str, cx: &App) -> (Vec<Arc<str>>, Vec<Arc<str>>) {
@@ -990,6 +1082,7 @@ pub fn gather(services: &Services, cx: &App) -> Live {
                     name: name.into(),
                     blocked,
                     sensitive,
+                    lists: site_lists(services, id),
                     save_passwords: offers_to_save(id, Saving::Passwords),
                     save_addresses: offers_to_save(id, Saving::Addresses),
                     save_payments: offers_to_save(id, Saving::Payments),
@@ -1133,6 +1226,10 @@ fn run(effect: Effect, services: &Services, cx: &mut App) {
             None => log!("browser: ui2 settings: no profile named {name}"),
         },
         Effect::Scope(profile) => log!("browser: ui2 settings for profile {profile}"),
+        Effect::Ungrant(profile, list, key) => {
+            ungrant(services, &profile, list, &key, cx);
+            refresh_window(services, cx);
+        }
         Effect::Kept(_) => refresh_window(services, cx),
         Effect::Close => close_settings_window(cx),
     }

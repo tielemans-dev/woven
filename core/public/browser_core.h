@@ -193,6 +193,9 @@ typedef struct bc_agent_download {
 #define BC_SITE_ALLOW 0
 #define BC_SITE_BLOCK 1
 #define BC_SITE_ASK 2
+// Set in a bc_site_permission's choices while Chrome's embargo after repeated dismissals blocks
+// the permission on the site. Setting BC_SITE_ALLOW or BC_SITE_ASK lifts it.
+#define BC_SITE_EMBARGOED (1u << 31)
 
 typedef struct bc_site_permission {
   int type;
@@ -956,6 +959,18 @@ typedef struct bc_api {
   // it has none, and 0 for a key that no Space or tab has now.
   size_t (*node_key)(bc_id id, char* out, size_t capacity);
   bc_id (*key_node)(const char* key);
+  // Every "Always allow" a profile gave a site to open an app, a line each as "origin\tscheme".
+  // Returns its length.
+  size_t (*profile_app_opens)(bc_id profile, char* out, size_t capacity);
+  // Takes back an origin's "Always allow" for |scheme|: the site asks again next time.
+  void (*profile_forget_app_open)(bc_id profile, const char* origin, const char* scheme);
+  // The hosts a profile keeps at a zoom other than its default, a line each as "host\tpercent".
+  // Returns its length.
+  size_t (*profile_zoomed_sites)(bc_id profile, char* out, size_t capacity);
+  // Puts |host| back at the profile's default zoom, with every tab showing it.
+  void (*profile_reset_zoom)(bc_id profile, const char* host);
+  // A tab's zoom in percent, or 0 while it's at its profile's default zoom.
+  int (*tab_zoom_percent)(bc_id tab);
 } bc_api;
 
 BC_EXPORT const bc_api* bc_get_api(uint32_t* size);

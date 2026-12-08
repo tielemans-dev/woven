@@ -212,6 +212,8 @@ pub struct PageState {
     pub popups: SiteValue,
     pub asking_quietly: bool,
     pub blocked_popups: usize,
+    pub camera_embargoed: bool,
+    pub notifications_embargoed: bool,
     pub edge: Option<Edge>,
 }
 
@@ -235,6 +237,8 @@ impl Default for PageState {
             popups: SiteValue::Ask,
             asking_quietly: false,
             blocked_popups: 0,
+            camera_embargoed: false,
+            notifications_embargoed: false,
             edge: None,
         }
     }

@@ -29,6 +29,11 @@ const bc_api* bc_get_api(uint32_t* size) {
       .keep = &browser_core::api::Keep,
       .node_key = &browser_core::api::NodeKey,
       .key_node = &browser_core::api::KeyNode,
+      .profile_app_opens = &browser_core::api::AppOpens,
+      .profile_forget_app_open = &browser_core::api::ForgetAppOpen,
+      .profile_zoomed_sites = &browser_core::api::ZoomedSites,
+      .profile_reset_zoom = &browser_core::api::ResetZoom,
+      .tab_zoom_percent = &browser_core::api::TabZoomPercent,
   };
   if (size) {
     *size = sizeof(kApi);

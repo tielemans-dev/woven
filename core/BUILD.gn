@@ -83,6 +83,15 @@ source_set("ad_block_off_sites") {
   public_deps = [ "//base" ]
 }
 
+source_set("grant_lists") {
+  sources = [
+    "grant_lists.cc",
+    "grant_lists.h",
+  ]
+  deps = [ "//third_party/blink/public/common" ]
+  public_deps = [ "//base" ]
+}
+
 source_set("system_engine_choices") {
   sources = [
     "system_engine_choices.cc",
@@ -1059,6 +1068,7 @@ source_set("browser_core") {
     "agent_space_page.h",
     "api.cc",
     "api_agent.cc",
+    "api_grants.cc",
     "api_internal.h",
     "api_kept.cc",
     "api_page.cc",
@@ -1275,6 +1285,7 @@ source_set("browser_core") {
     ":ad_block_list_check",
     ":native_ad_block_lists",
     ":ad_block_off_sites",
+    ":grant_lists",
     ":system_engine_choices",
     ":system_engine_cookies",
     ":ad_block_page",
@@ -1668,6 +1679,7 @@ test("browser_core_unittests") {
     "ad_block_carry_unittest.cc",
     "ad_block_list_check_unittest.cc",
     "ad_block_off_sites_unittest.cc",
+    "grant_lists_unittest.cc",
     "system_engine_choices_unittest.cc",
     "system_engine_cookies_unittest.cc",
     "archive_rule_unittest.cc",
@@ -1781,6 +1793,7 @@ test("browser_core_unittests") {
     ":ad_block_carry",
     ":ad_block_list_check",
     ":ad_block_off_sites",
+    ":grant_lists",
     ":system_engine_choices",
     ":system_engine_cookies",
     ":archive_rule",
@@ -1913,6 +1926,7 @@ test("browser_core_unittests") {
     "//skia",
     "//testing/gmock",
     "//testing/gtest",
+    "//third_party/blink/public/common",
     "//third_party/leveldatabase",
     "//third_party/zlib",
     "//third_party/metrics_proto",

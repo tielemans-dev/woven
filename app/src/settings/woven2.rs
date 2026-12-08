@@ -79,6 +79,23 @@ impl AppHost for Glue {
     fn front_space(&self, cx: &App) -> u64 {
         super::front_shell().map_or(0, |shell| shell.read(cx).space())
     }
+
+    fn app_opens(&self, profile: u64) -> String {
+        crate::bc_api::app_opens(profile)
+    }
+
+    fn forget_app_open(&self, profile: u64, origin: &str, scheme: &str) {
+        crate::bc_api::forget_app_open(profile, origin, scheme);
+    }
+
+    fn zoomed_sites(&self, profile: u64) -> String {
+        crate::bc_api::zoomed_sites(profile)
+    }
+
+    fn reset_zoom(&self, profile: u64, host: &str, cx: &mut App) {
+        crate::bc_api::reset_zoom(profile, host);
+        crate::woven2::rezoom(cx);
+    }
 }
 
 pub fn open(room: Option<SettingsRoom>, cx: &mut App) {

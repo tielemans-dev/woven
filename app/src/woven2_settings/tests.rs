@@ -29,6 +29,7 @@ fn profiles() -> Vec<LiveProfile> {
             save_payments: false,
             blocked: Vec::new(),
             sensitive: Vec::new(),
+            lists: SiteLists::default(),
         })
         .collect()
 }
@@ -262,6 +263,10 @@ fn every_pref_routes_somewhere_real() {
             Pref::AddBlocked,
             Pref::Grants,
             Pref::AddLinkRule,
+            Pref::ZoomedSites,
+            Pref::AppOpens,
+            Pref::EngineSites,
+            Pref::DeveloperSites,
         ];
         if state.shown(pref) && effect == Effect::Kept(pref) {
             assert!(kept.contains(&pref), "{pref:?} does nothing");
@@ -551,5 +556,122 @@ fn settings_open_on_the_room_last_kept_unless_one_is_asked_for() {
     assert_eq!(
         room_to_open(Some(SettingsRoom::About), Some(SettingsRoom::Threads)),
         SettingsRoom::About
+    );
+}
+
+fn granted() -> Live {
+    let mut live = live();
+    live.profiles[0].lists.app_opens =
+        app_open_sites("https://app.slack.com\tslack\nhttps://zoom.us\tzoommtg");
+    live.profiles[1].lists = SiteLists {
+        app_opens: app_open_sites("https://zoom.us\tzoommtg"),
+        developer_mode: plain_sites("localhost\n127.0.0.1\nstaging.example\n"),
+        system_engine: plain_sites("tv.example"),
+        zoom: zoomed_sites("docs.example\t90\nnews.example\t125"),
+    };
+    live
+}
+
+#[test]
+fn the_core_lists_read_as_sites_with_what_they_were_given() {
+    let opens = app_open_sites("https://zoom.us\tzoommtg\nhttp://localhost:8080\tvscode\nbroken");
+    assert_eq!(
+        (opens.iter())
+            .map(|it| (&*it.site, &*it.cue, &*it.key))
+            .collect::<Vec<_>>(),
+        [
+            (
+                "zoom.us",
+                "Opens zoommtg: links without asking",
+                "https://zoom.us\tzoommtg"
+            ),
+            (
+                "localhost:8080",
+                "Opens vscode: links without asking",
+                "http://localhost:8080\tvscode"
+            ),
+        ]
+    );
+    let zoomed = zoomed_sites("news.example\t125\nodd.example\tlots\n\t90");
+    assert_eq!(
+        (zoomed.iter())
+            .map(|it| (&*it.site, &*it.cue, &*it.key))
+            .collect::<Vec<_>>(),
+        [("news.example", "125%", "news.example")]
+    );
+    assert_eq!(
+        (plain_sites("localhost\n\n tv.example \n").iter())
+            .map(|it| &*it.key)
+            .collect::<Vec<_>>(),
+        ["localhost", "tv.example"]
+    );
+    assert!(plain_sites("").is_empty() && zoomed_sites("").is_empty());
+}
+
+#[test]
+fn each_profile_shows_its_own_lists_in_the_rooms_that_own_them() {
+    let mut state = build_settings_snapshot(&granted());
+    assert_eq!(&*state.scope().name, "Work", "the front Space's profile");
+    for (list, room, sites) in [
+        (SiteList::Zoom, SettingsRoom::General, 2),
+        (SiteList::AppOpens, SettingsRoom::PrivacyPasswords, 1),
+        (SiteList::SystemEngine, SettingsRoom::BrowsingDev, 1),
+        (SiteList::DeveloperMode, SettingsRoom::BrowsingDev, 3),
+    ] {
+        let pref = list.pref();
+        assert_eq!(pref.room(), room, "{list:?}");
+        assert!(state.shown(pref), "{list:?}");
+        assert!(state.prefs_in(room, pref.group()).contains(&pref));
+        assert_eq!(state.listed_sites(list).len(), sites, "{list:?}");
+    }
+    assert_eq!(
+        state.cue(Pref::ZoomedSites).as_deref(),
+        Some("Work: docs.example 90%, news.example 125%")
+    );
+    state.choose(Pref::ProfileScope, 0);
+    assert_eq!(
+        state.cue(Pref::AppOpens).as_deref(),
+        Some("Personal: app.slack.com, zoom.us")
+    );
+    assert!(
+        !state.shown(Pref::ZoomedSites),
+        "a profile that zoomed nothing has no list"
+    );
+}
+
+#[test]
+fn taking_a_grant_back_reaches_the_core_for_its_profile() {
+    let mut state = build_settings_snapshot(&granted());
+    let cases = [
+        (SiteList::AppOpens, 0, "https://zoom.us\tzoommtg"),
+        (SiteList::DeveloperMode, 2, "staging.example"),
+        (SiteList::SystemEngine, 0, "tv.example"),
+        (SiteList::Zoom, 1, "news.example"),
+    ];
+    for (list, at, key) in cases {
+        let before = state.listed_sites(list).len();
+        let change = state.ungrant(list, at).expect("a listed site");
+        assert_eq!(state.listed_sites(list).len(), before - 1, "{list:?}");
+        assert!(state.listed_sites(list).iter().all(|it| &*it.key != key));
+        assert_eq!(
+            changed(&state, change),
+            Effect::Ungrant("Work".into(), list, key.into())
+        );
+    }
+    assert_eq!(state.ungrant(SiteList::SystemEngine, 0), None);
+    assert!(
+        !state.shown(Pref::EngineSites),
+        "the last one taken back takes its row with it"
+    );
+    assert_eq!(
+        state
+            .profile("Personal")
+            .unwrap()
+            .prefs
+            .lists
+            .app_opens
+            .len(),
+        2,
+        "the other profile keeps its own"
     );
 }

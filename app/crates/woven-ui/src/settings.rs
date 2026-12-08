@@ -359,6 +359,7 @@ prefs! {
     Startup => (General, "Browsing", "When Woven opens", "Bring back your windows and tabs, or start with one clean window.", "startup restore windows launch"),
     AskBeforeQuitting => (General, "Browsing", "Ask before quitting", "Confirm ⌘Q so a stray press doesn't close every window.", "quit"),
     PageZoom => (General, "Browsing", "Page zoom", "Default size for every page; sites you zoom keep their own.", "size scale"),
+    ZoomedSites => (General, "Browsing", "Zoomed sites", "", "zoom size scale reset grants"),
     UnloadIdleTabs => (General, "Browsing", "Unload tabs you haven't looked at", "Frees memory and battery; a tab reloads when you come back to it.", "memory battery sleep"),
     Downloads => (General, "Downloads", "Save downloads to", "Where finished downloads land.", "folder"),
     AskWhereToSave => (General, "Downloads", "Ask where to save each file", "Pick a folder every time instead of saving straight away.", "download"),
@@ -379,6 +380,7 @@ prefs! {
     PrivacyPolicy => (PrivacyPasswords, "Privacy", "Privacy policy", "What Woven's services keep, and for how long.", "services"),
     SiteNotifications => (PrivacyPasswords, "Site data", "Let sites ask to send notifications", "Off quiets every prompt; sites you already allowed keep working.", "push"),
     SitePermissions => (PrivacyPasswords, "Site data", "What sites may do", "Camera, microphone, location and more, site by site.", "camera microphone location permissions"),
+    AppOpens => (PrivacyPasswords, "Site data", "Apps sites may open", "", "external protocol launch always allow grants"),
     ClearData => (PrivacyPasswords, "Site data", "Browsing data", "Clear history, cookies and cached files.", "clear history cookies cache"),
     ProfileScope => (PrivacyPasswords, "Passwords & Agents", "Settings below are for", "Passwords and autofill belong to a profile.", "profile scope"),
     ManagePasswords => (PrivacyPasswords, "Passwords & Agents", "Password manager", "Saved logins for this profile.", "logins vault"),
@@ -415,7 +417,9 @@ prefs! {
     DragToSplit => (BrowsingDev, "Chrome & Navigation", "Split View", "Drag a tab past the sidebar to open it side by side.", "side by side"),
     AddressPill => (BrowsingDev, "Chrome & Navigation", "Address pill", "Smart tucks the top URL pill into a notch when a site's navbar sits under it.", "url smart minimal top tuck notch"),
     Sidebar => (BrowsingDev, "Chrome & Navigation", "Sidebar", "Auto-hide slims the floating rail on busy pages; Pinned keeps it open.", "auto hide pinned rail slim"),
+    EngineSites => (BrowsingDev, "Chrome & Navigation", "Safari's engine sites", "", "webkit system engine playback grants"),
     DeveloperMode => (BrowsingDev, "Developer Mode", "Show localhost toolbar actions", "Quick DevTools, clear cache, and copy URL on localhost.", "dev tools local"),
+    DeveloperSites => (BrowsingDev, "Developer Mode", "Developer Mode sites", "", "dev tools localhost grants"),
     AddLinkRule => (LinkRouting, "Rules", "Add routing rule…", "", "route site space profile"),
     LinksFromApps => (LinkRouting, "Links", "Links from other apps open in", "Unless a rule above sends them somewhere else.", "default space"),
     SignInPeek => (LinkRouting, "Links", "Open sign-in pop-ups in Peek", "They close themselves once you're signed in.", "oauth login"),
@@ -556,6 +560,78 @@ impl Default for Preferences {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SiteList {
+    AppOpens,
+    DeveloperMode,
+    SystemEngine,
+    Zoom,
+}
+
+impl SiteList {
+    pub const ALL: [SiteList; 4] = [
+        SiteList::AppOpens,
+        SiteList::DeveloperMode,
+        SiteList::SystemEngine,
+        SiteList::Zoom,
+    ];
+
+    pub fn of(pref: Pref) -> Option<SiteList> {
+        SiteList::ALL.into_iter().find(|list| list.pref() == pref)
+    }
+
+    pub fn pref(self) -> Pref {
+        match self {
+            SiteList::AppOpens => Pref::AppOpens,
+            SiteList::DeveloperMode => Pref::DeveloperSites,
+            SiteList::SystemEngine => Pref::EngineSites,
+            SiteList::Zoom => Pref::ZoomedSites,
+        }
+    }
+
+    pub fn action(self) -> &'static str {
+        match self {
+            SiteList::Zoom => "Reset",
+            _ => "Remove",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ListedSite {
+    pub site: Arc<str>,
+    pub cue: Arc<str>,
+    pub key: Arc<str>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SiteLists {
+    pub app_opens: Vec<ListedSite>,
+    pub developer_mode: Vec<ListedSite>,
+    pub system_engine: Vec<ListedSite>,
+    pub zoom: Vec<ListedSite>,
+}
+
+impl SiteLists {
+    pub fn of(&self, list: SiteList) -> &[ListedSite] {
+        match list {
+            SiteList::AppOpens => &self.app_opens,
+            SiteList::DeveloperMode => &self.developer_mode,
+            SiteList::SystemEngine => &self.system_engine,
+            SiteList::Zoom => &self.zoom,
+        }
+    }
+
+    fn of_mut(&mut self, list: SiteList) -> &mut Vec<ListedSite> {
+        match list {
+            SiteList::AppOpens => &mut self.app_opens,
+            SiteList::DeveloperMode => &mut self.developer_mode,
+            SiteList::SystemEngine => &mut self.system_engine,
+            SiteList::Zoom => &mut self.zoom,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProfilePrefs {
     pub save_passwords: bool,
@@ -564,6 +640,7 @@ pub struct ProfilePrefs {
     pub save_payments: bool,
     pub blocked: Vec<Arc<str>>,
     pub sensitive: Vec<Arc<str>>,
+    pub lists: SiteLists,
 }
 
 impl Default for ProfilePrefs {
@@ -575,6 +652,7 @@ impl Default for ProfilePrefs {
             save_payments: false,
             blocked: Vec::new(),
             sensitive: Vec::new(),
+            lists: SiteLists::default(),
         }
     }
 }
@@ -651,9 +729,23 @@ pub enum Change {
     Pref(Pref),
     Profile(Arc<str>, Pref),
     Revoke(SiteGrant),
-    Block { profile: Arc<str>, site: Arc<str> },
-    Unblock { profile: Arc<str>, site: Arc<str> },
-    Unmark { profile: Arc<str>, site: Arc<str> },
+    Block {
+        profile: Arc<str>,
+        site: Arc<str>,
+    },
+    Unblock {
+        profile: Arc<str>,
+        site: Arc<str>,
+    },
+    Unmark {
+        profile: Arc<str>,
+        site: Arc<str>,
+    },
+    Ungrant {
+        profile: Arc<str>,
+        list: SiteList,
+        key: Arc<str>,
+    },
     LinkRules,
 }
 
@@ -835,7 +927,7 @@ impl SettingsState {
             | Pref::NotifyMe
             | Pref::PrivateThreads => self.prefs.threads,
             Pref::McpAccess => self.prefs.mcp,
-            _ => true,
+            _ => SiteList::of(pref).is_none_or(|list| !self.listed_sites(list).is_empty()),
         }
     }
 
@@ -988,7 +1080,12 @@ impl SettingsState {
             Pref::DeleteAccount => Control::Button("Delete…"),
             Pref::NewSpace | Pref::NewProfile => Control::Button("New…"),
             Pref::Export => Control::Button("Export…"),
-            Pref::Blocked | Pref::Grants => match self.managing == Some(pref) {
+            Pref::Blocked
+            | Pref::Grants
+            | Pref::ZoomedSites
+            | Pref::AppOpens
+            | Pref::EngineSites
+            | Pref::DeveloperSites => match self.managing == Some(pref) {
                 true => Control::Button("Done"),
                 false => Control::Button("Manage ›"),
             },
@@ -1020,6 +1117,19 @@ impl SettingsState {
             }
             words
         };
+        if let Some(list) = SiteList::of(pref) {
+            let shown: Vec<String> = (self.listed_sites(list).iter())
+                .map(|listed| match list {
+                    SiteList::Zoom => format!("{} {}", listed.site, listed.cue),
+                    _ => listed.site.to_string(),
+                })
+                .collect();
+            let sites = few(shown.iter().map(String::as_str).collect());
+            return Some(match self.profiles.len() {
+                1 => sites,
+                _ => format!("{}: {sites}", self.scope().name),
+            });
+        }
         match pref {
             Pref::Downloads => Some(format!("Saving to {}", self.prefs.downloads)),
             Pref::Account if self.account.is_some() => Some("End-to-end encrypted".into()),
@@ -1168,6 +1278,21 @@ impl SettingsState {
 
     pub fn revoke(&mut self, at: usize) -> Option<Change> {
         (at < self.grants.len()).then(|| Change::Revoke(self.grants.remove(at)))
+    }
+
+    pub fn listed_sites(&self, list: SiteList) -> &[ListedSite] {
+        self.scope().prefs.lists.of(list)
+    }
+
+    pub fn ungrant(&mut self, list: SiteList, at: usize) -> Option<Change> {
+        let profile = self.scope().name.clone();
+        let sites = self.profiles[self.scope].prefs.lists.of_mut(list);
+        (at < sites.len()).then_some(())?;
+        let key = sites.remove(at).key;
+        if sites.is_empty() && self.managing == Some(list.pref()) {
+            self.managing = None;
+        }
+        Some(Change::Ungrant { profile, list, key })
     }
 
     pub fn blocked(&self) -> &[Arc<str>] {
@@ -1356,6 +1481,9 @@ impl SettingsView {
                 return self.update_state(cx, |s| s.begin(pref));
             }
             Pref::Blocked | Pref::Grants => return self.update_state(cx, |s| s.manage(pref)),
+            _ if SiteList::of(pref).is_some() => {
+                return self.update_state(cx, |s| s.manage(pref));
+            }
             _ => {}
         }
         let change = match self.state.get(pref) {
@@ -1905,7 +2033,31 @@ impl SettingsView {
                     );
                 }
             }
-            _ => {}
+            _ => {
+                let Some(list) = SiteList::of(pref) else {
+                    return rows;
+                };
+                for (at, listed) in self.state.listed_sites(list).iter().enumerate() {
+                    let take_back =
+                        button(theme, ("woven-listed-remove", at), list.action(), false).on_press(
+                            self.listener(cx, move |view, cx| {
+                                let change = view.state.ungrant(list, at);
+                                view.apply(change, cx);
+                            }),
+                        );
+                    rows.push(
+                        setting_row(
+                            theme,
+                            ("woven-listed", at),
+                            listed.site.to_string(),
+                            Some(listed.cue.to_string()).filter(|cue| !cue.is_empty()),
+                            None,
+                            Some(take_back.into_any_element()),
+                        )
+                        .into_any_element(),
+                    );
+                }
+            }
         }
         rows
     }
@@ -3326,6 +3478,60 @@ mod tests {
             }]
         );
         assert!(drawn("bank.example", &view, cx) && drawn("Remove", &view, cx));
+    }
+
+    fn listed(site: &str, cue: &str) -> ListedSite {
+        ListedSite {
+            site: site.into(),
+            cue: cue.into(),
+            key: site.into(),
+        }
+    }
+
+    #[gpui::test]
+    fn each_grant_list_shows_its_sites_and_remove_or_reset_takes_one_off(cx: &mut TestAppContext) {
+        let (view, host, cx) = open(cx);
+        view.update(cx, |view, cx| {
+            view.update_state(cx, |state| {
+                let scope = state.scope;
+                state.profiles[scope].prefs.lists = SiteLists {
+                    app_opens: vec![listed("zoom.us", "Opens zoommtg: links without asking")],
+                    developer_mode: vec![listed("localhost", "")],
+                    system_engine: vec![listed("tv.example", "")],
+                    zoom: vec![listed("news.example", "125%")],
+                };
+            })
+        });
+        for list in SiteList::ALL {
+            let pref = list.pref();
+            let site = view.read_with(cx, |view, _| {
+                view.state().listed_sites(list)[0].site.to_string()
+            });
+            open_room(pref.room(), &view, cx);
+            assert!(drawn(pref.label(), &view, cx), "{list:?} has its row");
+            assert!(!drawn(list.action(), &view, cx), "{list:?} rests closed");
+            view.update(cx, |view, cx| view.press(pref, cx));
+            assert!(drawn(&site, &view, cx) && drawn(list.action(), &view, cx));
+            view.update(cx, |view, cx| {
+                let change = view.state.ungrant(list, 0);
+                view.apply(change, cx)
+            });
+            assert!(!drawn(&site, &view, cx), "{list:?} took {site} off");
+            assert!(
+                !drawn(pref.label(), &view, cx),
+                "an empty list leaves no row"
+            );
+            assert_eq!(
+                host.changes.borrow().last(),
+                Some(&Change::Ungrant {
+                    profile: "Work".into(),
+                    list,
+                    key: site.as_str().into(),
+                })
+            );
+        }
+        assert_eq!(SiteList::Zoom.action(), "Reset");
+        assert_eq!(SiteList::AppOpens.action(), "Remove");
     }
 
     fn sized(

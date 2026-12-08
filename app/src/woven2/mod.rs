@@ -136,6 +136,10 @@ pub(crate) fn zoomed(window: bc::bc_id, tab: u64, percent: i32, cx: &mut App) ->
     pill::zoomed(window, tab, percent, cx)
 }
 
+pub(crate) fn rezoom(cx: &mut App) {
+    pill::rezoom(cx)
+}
+
 pub(crate) fn site_read(tab: u64, permissions: &[crate::site_controls::Permission], cx: &mut App) {
     pill::site_read(tab, pill::SiteRead::of(tab, permissions), cx);
 }

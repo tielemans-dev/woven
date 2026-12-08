@@ -90,6 +90,7 @@ pub(crate) unsafe extern "C" fn tab_site_controls(
                 choices: (site_controls::Value::ALL.into_iter())
                     .filter(|&each| permission.choices & (1 << bit(each)) != 0)
                     .collect(),
+                embargoed: permission.choices & bc::BC_SITE_EMBARGOED != 0,
             })
             .collect(),
         reset: Some(string(controls.reset)).filter(|reset| !reset.is_empty()),

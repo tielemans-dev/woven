@@ -170,6 +170,8 @@ pub fn popover_width(popover: Popover) -> f32 {
 pub const MARK: f32 = 12.;
 pub const NOTIFICATIONS_ASKING: &str = "Wants to ask · Allow";
 pub const POPUPS_BLOCKED: &str = "Blocked · Allow";
+pub const EMBARGOED: &str = "Blocked · Allow";
+pub const ZOOM_MARK_PAD: f32 = 6.;
 
 pub fn marks(page: &PageState) -> Vec<(&'static str, Icon, &'static str)> {
     let notifications = page.asking_quietly.then_some((
@@ -184,6 +186,12 @@ pub fn marks(page: &PageState) -> Vec<(&'static str, Icon, &'static str)> {
     ));
     notifications.into_iter().chain(popups).collect()
 }
+
+pub fn zoom_mark(page: &PageState) -> Option<String> {
+    (page.zoom != 100 && page.zoom != 0).then(|| format!("{}%", page.zoom))
+}
+
+pub const ZOOM_MARK: &str = "Zoom";
 
 pub fn popups_row(page: &PageState) -> bool {
     page.blocked_popups > 0 || page.popups == SiteValue::Allowed
@@ -329,6 +337,13 @@ impl Capsule {
 
     pub fn zoomed(&mut self, page: &PageState) {
         self.zooming = page.zoom != 100;
+    }
+
+    pub fn open_zoom(&mut self, page: &PageState) {
+        if zoom_mark(page).is_some() {
+            self.zooming = true;
+            self.popover = None;
+        }
     }
 
     pub fn toggle(&mut self, popover: Popover) {
@@ -666,6 +681,13 @@ impl CapsuleView {
         cx.notify();
     }
 
+    pub fn open_zoom(&mut self, cx: &mut Context<Self>) {
+        let was = matches!(self.shape(), Shape::Pill { .. });
+        self.capsule.open_zoom(&self.page);
+        self.sync_morph(was);
+        cx.notify();
+    }
+
     pub fn act(&mut self, action: CapsuleAction, window: &mut Window, cx: &mut Context<Self>) {
         let was = matches!(self.shape(), Shape::Pill { .. });
         match &action {
@@ -776,6 +798,9 @@ impl CapsuleView {
                     WHISPER_TEXT,
                     FontWeight::MEDIUM,
                 )) + marks(&self.page).len() as f32 * (MARK + space::PILL_GAP)
+                    + zoom_mark(&self.page).map_or(0., |words| {
+                        measure(window, &words, WHISPER_TEXT, FontWeight::MEDIUM) + space::PILL_GAP
+                    })
             }
             Shape::Pill { .. } => self.open_width(window).min(MAX_WIDTH),
         }
@@ -801,6 +826,9 @@ impl CapsuleView {
                     widths.push(text(&self.title, PILL_TEXT, FontWeight::NORMAL) + 1.);
                 }
                 widths.extend(marks(&self.page).iter().map(|_| BUTTON));
+                if let Some(words) = zoom_mark(&self.page) {
+                    widths.push(text(&words, CHIP_TEXT, FontWeight::MEDIUM) + 2. * ZOOM_MARK_PAD);
+                }
                 if !self.page.extensions.is_empty() {
                     widths.push(BUTTON);
                 }
@@ -867,7 +895,32 @@ impl CapsuleView {
                         view.toggle(Popover::SiteControls, cx)
                     }))
             }))
+            .children(zoom_mark(&self.page).map(|words| {
+                self.zoom_mark_view(words, cx)
+                    .ml(px(space::PILL_GAP))
+                    .text_color(rgba(theme.ink3))
+            }))
             .on_click(self.on(CapsuleAction::OpenField, cx))
+    }
+
+    fn zoom_mark_view(&self, words: String, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        #[cfg(test)]
+        crate::button::BUILT.with_borrow_mut(|built| built.push(words.clone()));
+        let id: gpui::ElementId = "woven-capsule-zoom-mark".into();
+        let probed = crate::probe::track_id(&id, ZOOM_MARK);
+        div()
+            .id(id)
+            .relative()
+            .children(probed)
+            .flex_none()
+            .flex()
+            .items_center()
+            .font_weight(FontWeight::MEDIUM)
+            .child(words)
+            .on_click(cx.listener(|view, _, _, cx| {
+                cx.stop_propagation();
+                view.open_zoom(cx)
+            }))
     }
 
     fn notch(&self, theme: &'static Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -1049,6 +1102,18 @@ impl CapsuleView {
                     .into_any_element(),
             );
         }
+        if let Some(words) = zoom_mark(&self.page) {
+            row.push(
+                self.zoom_mark_view(words, cx)
+                    .px(px(ZOOM_MARK_PAD))
+                    .h(px(BUTTON))
+                    .rounded(px(BUTTON / 2.))
+                    .text_size(px(CHIP_TEXT))
+                    .text_color(rgba(theme.ink2))
+                    .hover(|mark| mark.bg(rgba(theme.fill)))
+                    .into_any_element(),
+            );
+        }
         if !self.page.extensions.is_empty() {
             row.push(
                 glyph_button(
@@ -1204,6 +1269,8 @@ impl CapsuleView {
                 })
         };
         let value = |words: &str, color: u32| {
+            #[cfg(test)]
+            crate::button::BUILT.with_borrow_mut(|built| built.push(words.to_string()));
             div()
                 .flex_none()
                 .text_size(px(CHIP_TEXT))
@@ -1272,19 +1339,37 @@ impl CapsuleView {
                         )
                         .children(cookies)
                         .into_any_element(),
-                    row("woven-site-camera".into(), "Camera & Microphone")
-                        .child(value(page.camera.label(), theme.ink3))
-                        .on_click(self.on(
-                            CapsuleAction::SitePermission(
-                                SitePermission::Camera,
-                                page.camera.toggled(),
-                            ),
-                            cx,
-                        ))
-                        .into_any_element(),
-                    match page.asking_quietly {
+                    match page.camera_embargoed {
+                        true => row("woven-site-camera".into(), "Camera & Microphone")
+                            .child(value(EMBARGOED, theme.signal))
+                            .on_click(self.on(
+                                CapsuleAction::SitePermission(
+                                    SitePermission::Camera,
+                                    SiteValue::Allowed,
+                                ),
+                                cx,
+                            ))
+                            .into_any_element(),
+                        false => row("woven-site-camera".into(), "Camera & Microphone")
+                            .child(value(page.camera.label(), theme.ink3))
+                            .on_click(self.on(
+                                CapsuleAction::SitePermission(
+                                    SitePermission::Camera,
+                                    page.camera.toggled(),
+                                ),
+                                cx,
+                            ))
+                            .into_any_element(),
+                    },
+                    match page.asking_quietly || page.notifications_embargoed {
                         true => row("woven-site-notifications".into(), "Notifications")
-                            .child(value(NOTIFICATIONS_ASKING, theme.signal))
+                            .child(value(
+                                match page.asking_quietly {
+                                    true => NOTIFICATIONS_ASKING,
+                                    false => EMBARGOED,
+                                },
+                                theme.signal,
+                            ))
                             .on_click(self.on(
                                 CapsuleAction::SitePermission(
                                     SitePermission::Notifications,
@@ -1978,6 +2063,88 @@ mod tests {
         let (x, y) = mark.center();
         cx.simulate_click(gpui::point(px(x), px(y)), gpui::Modifiers::none());
         cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn a_zoomed_page_shows_its_percent_at_the_address_which_opens_zoom_with_reset(
+        cx: &mut TestAppContext,
+    ) {
+        crate::probe::enable();
+        assert_eq!(zoom_mark(&secure()), None, "the default zoom has no mark");
+        let page = PageState {
+            zoom: 125,
+            ..secure()
+        };
+        assert_eq!(zoom_mark(&page).as_deref(), Some("125%"));
+        let (view, host, cx) = open(page.clone(), cx);
+        assert!(drawn("125%", &view, cx), "the whisper has the mark");
+        assert_eq!(view.read_with(cx, |view, _| view.morph()), Morph::Page);
+        hovered(&view, cx);
+        assert!(drawn("125%", &view, cx), "and so does the open pill");
+        click_mark("woven-capsule-zoom-mark", cx);
+        assert_eq!(
+            view.read_with(cx, |view, _| view.morph()),
+            Morph::Zoom,
+            "the mark opens the zoom HUD"
+        );
+        assert!(drawn("Reset", &view, cx));
+        assert!(
+            host.actions.borrow().is_empty(),
+            "the mark's click doesn't open the address field"
+        );
+        view.update_in(cx, |view, window, cx| {
+            view.act(CapsuleAction::Zoom(ZoomStep::Reset), window, cx);
+            view.set_page("Nordic Bank".into(), secure(), SurfaceStyle::default(), cx);
+        });
+        assert_eq!(
+            *host.actions.borrow(),
+            [CapsuleAction::Zoom(ZoomStep::Reset)]
+        );
+        assert_eq!(view.read_with(cx, |view, _| view.morph()), Morph::Page);
+        assert!(!drawn("125%", &view, cx), "Reset clears the mark");
+        view.update(cx, |view, cx| view.open_zoom(cx));
+        assert_eq!(
+            view.read_with(cx, |view, _| view.morph()),
+            Morph::Page,
+            "a page at its default zoom has no HUD to open"
+        );
+    }
+
+    #[gpui::test]
+    fn an_embargoed_permission_shows_blocked_in_site_controls_where_allow_lifts_it(
+        cx: &mut TestAppContext,
+    ) {
+        crate::probe::enable();
+        let blocked = PageState {
+            camera: SiteValue::Blocked,
+            notifications: SiteValue::Blocked,
+            ..secure()
+        };
+        let (view, _, cx) = open(blocked.clone(), cx);
+        view.update(cx, |view, cx| view.toggle(Popover::SiteControls, cx));
+        assert!(drawn("Blocked", &view, cx));
+        assert!(
+            !drawn(EMBARGOED, &view, cx),
+            "a block the user chose reads plainly"
+        );
+        let page = PageState {
+            camera_embargoed: true,
+            notifications_embargoed: true,
+            ..blocked
+        };
+        let (view, host, cx) = open(page, cx);
+        view.update(cx, |view, cx| view.toggle(Popover::SiteControls, cx));
+        assert!(drawn(EMBARGOED, &view, cx));
+        click_mark("woven-site-notifications", cx);
+        click_mark("woven-site-camera", cx);
+        assert_eq!(
+            *host.actions.borrow(),
+            [
+                CapsuleAction::SitePermission(SitePermission::Notifications, SiteValue::Allowed),
+                CapsuleAction::SitePermission(SitePermission::Camera, SiteValue::Allowed),
+            ],
+            "Allow lifts the embargo"
+        );
     }
 
     #[test]

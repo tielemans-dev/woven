@@ -93,6 +93,7 @@ pub struct Permission {
     pub value: Value,
     pub state: SharedString,
     pub choices: Vec<Value>,
+    pub embargoed: bool,
 }
 
 #[derive(Clone, PartialEq, Debug)]

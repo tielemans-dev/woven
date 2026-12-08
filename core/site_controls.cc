@@ -27,6 +27,7 @@
 #include "browser_core/window.h"
 #include "chrome/browser/certificate_viewer.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+#include "chrome/browser/permissions/permission_decision_auto_blocker_factory.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/page_info/chrome_page_info_delegate.h"
 #include "chrome/browser/ui/page_info/chrome_page_info_ui_delegate.h"
@@ -36,6 +37,7 @@
 #include "components/content_settings/core/browser/website_settings_registry.h"
 #include "components/content_settings/core/common/content_settings.h"
 #include "components/permissions/object_permission_context_base.h"
+#include "components/permissions/permission_decision_auto_blocker.h"
 #include "components/strings/grit/components_branded_strings.h"
 #include "components/strings/grit/components_strings.h"
 #include "components/url_formatter/elide_url.h"
@@ -108,6 +110,19 @@ uint32_t ChoicesFor(const content_settings::PermissionSettingsInfo::Delegate& de
     choices |= 1u << BC_SITE_ASK;
   }
   return choices;
+}
+
+bool Embargoed(content::WebContents* contents,
+               const GURL& url,
+               const PageInfo::PermissionInfo& permission) {
+  if (permission.source != SettingSource::kUser ||
+      !permissions::PermissionDecisionAutoBlocker::IsEnabledForContentSetting(permission.type)) {
+    return false;
+  }
+  permissions::PermissionDecisionAutoBlocker* blocker =
+      PermissionDecisionAutoBlockerFactory::GetForProfile(
+          Profile::FromBrowserContext(contents->GetBrowserContext()));
+  return blocker && blocker->IsEmbargoed(url, permission.type);
 }
 
 bool Resettable(ChromePageInfoUiDelegate& ui_delegate, const PageInfo::PermissionInfo& permission) {
@@ -509,7 +524,8 @@ void SiteControls::Report() {
     permissions.push_back({
         .type = static_cast<int>(permission.type),
         .value = ValueOf(*delegate, permission.setting.value_or(permission.default_setting)),
-        .choices = ChoicesFor(*delegate, *ui_delegate_, permission),
+        .choices = ChoicesFor(*delegate, *ui_delegate_, permission) |
+                   (Embargoed(web_contents(), url_, permission) ? BC_SITE_EMBARGOED : 0u),
         .key = KeyOf(permission.type),
     });
     resettable |= Resettable(*ui_delegate_, permission);
