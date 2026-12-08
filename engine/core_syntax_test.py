@@ -138,5 +138,131 @@ class SelectJobs(unittest.TestCase):
         self.assertEqual([j[0] for j in selected], ["browser_core.cc"])
 
 
+class WindowsCheck(unittest.TestCase):
+    """check --platform windows against a pack shaped as the cross build's, with a clang-cl that
+    logs what it's asked and fails on broken.cc as clang-cl reports an error."""
+
+    NINJA = (
+        r'defines = -DWIN32 -DCR_CLANG_REVISION=\"llvmorg-24,win\" -DURL=\"https$://x/\"' "\n"
+        "include_dirs = -I../.. -Igen\n"
+        "cflags = -fprofile-use=../../chrome/build/x.profdata /W4 /clang$:-O2 "
+        "-fcolor-diagnostics -fcrash-diagnostics-dir=../clang-crashreports\n"
+        "cflags_cc = /std$:c++23preview /GR-\n"
+        "build obj/browser_core/browser_core/a.obj: cxx ../../browser_core/browser_core.cc\n"
+        "build obj/browser_core/browser_core/k.obj: cxx ../../browser_core/platform/win/keyboard.cc\n"
+        "build obj/browser_core/browser_core/b.obj: cxx ../../browser_core/platform/win/broken.cc\n"
+    )
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.pack = os.path.join(scratch.name, "pack")
+        self.checkout = os.path.join(scratch.name, "checkout")
+        out = os.path.join(self.pack, "src", "out", "Default")
+        write(os.path.join(out, "obj", "browser_core", "browser_core.ninja"), self.NINJA)
+        write(os.path.join(out, "obj", "browser_core", "browser_core_unittests.ninja"), "")
+        write(
+            os.path.join(out, core_syntax.CORE_FILES),
+            "browser_core.cc\nplatform/win/keyboard.cc\nplatform/win/broken.cc\n",
+        )
+        for name in [
+            "browser_core.cc",
+            "platform/win/keyboard.cc",
+            "platform/win/broken.cc",
+            "platform/win/added.cc",
+            "platform/mac/added.mm",
+            "platform/linux/added.cc",
+            "added_unittest.cc",
+        ]:
+            write(os.path.join(self.checkout, "core", name), "int x;\n")
+        self.log = os.path.join(scratch.name, "clang.log")
+        clang = os.path.join(self.pack, "src", core_syntax.CLANG, "bin", "clang-cl.exe")
+        write(
+            clang,
+            "#!/bin/sh\n"
+            f'printf "%s\\n" "$*" >> "{self.log}"\n'
+            'case "$*" in *broken.cc*)\n'
+            "  printf '%s\\n' '..\\..\\browser_core\\platform\\win\\broken.cc(3,7): error: expected \";\"' >&2\n"
+            "  exit 1 ;;\n"
+            "esac\n",
+        )
+        os.chmod(clang, 0o755)
+        patcher = mock.patch.dict(os.environ, {"INCLUDE": "C:\\sdk\\include"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("GITHUB_STEP_SUMMARY", None)
+
+    def check(self):
+        with mock.patch("sys.stdout", io.StringIO()) as out:
+            status = core_syntax.check(self.pack, self.checkout, windows=True)
+        with open(self.log) as f:
+            return status, out.getvalue(), f.read().splitlines()
+
+    def test_checks_win_and_shared_files_with_clang_cl(self):
+        status, out, calls = self.check()
+        self.assertEqual(status, 1)
+        compiled = sorted(c.split()[-1] for c in calls)
+        self.assertEqual(
+            compiled,
+            [
+                "../../browser_core/browser_core.cc",
+                "../../browser_core/platform/win/added.cc",
+                "../../browser_core/platform/win/broken.cc",
+                "../../browser_core/platform/win/keyboard.cc",
+            ],
+        )
+        self.assertIn("Checked 4 core files for Windows; 1 failed.", out)
+        self.assertIn("Added in platform/, maybe another OS's, not checked: platform/linux/added.cc", out)
+        self.assertNotIn("added.mm", " ".join(calls))
+        self.assertTrue(os.path.isdir(os.path.join(self.pack, "src", "browser_core")))
+        self.assertFalse(os.path.islink(os.path.join(self.pack, "src", "browser_core")))
+
+    def test_rewrites_flags_for_clang_cl(self):
+        _, _, calls = self.check()
+        args = next(c for c in calls if c.endswith("keyboard.cc")).split()
+        self.assertEqual(args[-2:], ["/Zs", "../../browser_core/platform/win/keyboard.cc"])
+        self.assertIn("-fno-color-diagnostics", args)
+        self.assertIn("/clang:-O2", args)
+        self.assertIn("/std:c++23preview", args)
+        self.assertIn('-DCR_CLANG_REVISION="llvmorg-24,win"', args)
+        self.assertIn('-DURL="https://x/"', args)
+        self.assertFalse([a for a in args if a.startswith(("-fprofile-use", "-fcrash-diag"))])
+
+    def test_reports_clang_cl_errors_on_the_core_file(self):
+        _, out, _ = self.check()
+        self.assertIn(
+            '::error file=core/platform/win/broken.cc,line=3,col=7::expected ";"', out
+        )
+        self.assertIn("Failed: core/platform/win/broken.cc.", out)
+
+    def test_needs_the_developer_environment(self):
+        del os.environ["INCLUDE"]
+        with self.assertRaises(SystemExit) as stopped:
+            core_syntax.check(self.pack, self.checkout, windows=True)
+        self.assertIn("INCLUDE", str(stopped.exception))
+
+
+class Errors(unittest.TestCase):
+    def test_reads_clang_and_clang_cl_diagnostics(self):
+        err = (
+            "../../browser_core/a.cc:3:7: error: expected ';'\n"
+            "..\\..\\browser_core\\platform\\win\\b.cc(12,5): fatal error: 'x.h' file not found\n"
+            "../../browser_core/c.cc(1,1): warning: unused\n"
+        )
+        self.assertEqual(
+            core_syntax.errors(err),
+            [
+                ("../../browser_core/a.cc", "3", "7", "expected ';'"),
+                ("../../browser_core/platform/win/b.cc", "12", "5", "'x.h' file not found"),
+            ],
+        )
+
+    def test_missing_headers_only_reads_clang_cl(self):
+        self.assertTrue(
+            core_syntax.missing_headers_only("x.cc(1,10): fatal error: 'gen/y.h' file not found\n")
+        )
+        self.assertFalse(core_syntax.missing_headers_only("x.cc(1,10): error: expected ';'\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

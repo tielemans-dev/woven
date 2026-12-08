@@ -457,6 +457,147 @@ jobs:
           fi
           python3 engine/core_syntax.py check "${extra[@]}" "$RUNNER_TEMP/pack" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/built/engine"
 
+  core_linux-windows:
+    if: >-
+      ${{ needs.changes.outputs.core_linux == 'true' }}
+    needs: changes
+    name: Core's Windows syntax
+    runs-on: depot-windows-2022-16
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: 1
+    steps:
+      - name: Exclude the workspace from Defender
+        shell: pwsh
+        continue-on-error: true
+        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            core
+            engine/core_syntax.py
+            engine/fetch.sh
+            engine/pins.ini
+            engine/prebuilt.ini
+            engine/series
+            engine/patches
+            tools/core-same.sh
+            tools/core-key.sh
+
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          version=$(git config -f engine/pins.ini chromium.version)
+          name=engine-windows-core-$version
+          skip() {
+            echo "::notice::$1 So the core isn't checked for Windows here, and the Windows engine's build compiles it."
+            echo "$1 So the core isn't checked for Windows here, and the Windows engine's build compiles it." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+          targets() {
+            git show "$1:core/BUILD.gn" | awk '
+              /^[[:space:]]*(mojom|proto_library)\(/ { on = 1 }
+              on { print; depth += gsub(/\{/, "{") - gsub(/\}/, "}"); if (depth <= 0 && /\}/) on = 0 }'
+          }
+          status=0
+          want=$(engine/fetch.sh commit 2>"$RUNNER_TEMP/fetch.log") || status=$?
+          case $status in
+          0) ;;
+          2) want= ;;
+          *)
+            cat "$RUNNER_TEMP/fetch.log" >&2
+            exit 1
+            ;;
+          esac
+          # The pack of the Windows engine engine/fetch.sh takes for this branch, or
+          # else the newest, whose headers check brings to the branch's patches.
+          run= sha=
+          for artifact in $(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=30" \
+            --jq '.artifacts[] | select(.expired | not) | "\(.workflow_run.id),\(.workflow_run.head_sha)"'); do
+            ours=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${artifact%,*}" --jq '
+              .path == ".github/workflows/engine.yml" and .head_repository.full_name == $ENV.GITHUB_REPOSITORY
+              and (.event == "push" or .event == "schedule" or .event == "workflow_dispatch")')
+            [ "$ours" = true ] || continue
+            [ -n "$run" ] || run=${artifact%,*} sha=${artifact#*,}
+            if [ "${artifact#*,}" = "$want" ]; then
+              run=${artifact%,*} sha=$want
+              break
+            fi
+            [ -n "$want" ] || break
+          done
+          [ -n "$run" ] || skip "No Engine on Windows run has packed the core's headers for Chromium $version."
+          if [ "$sha" = "$want" ]; then
+            from="the Windows engine engine/fetch.sh takes for this branch"
+          else
+            from="the newest Windows pack"
+            [ -z "$want" ] || echo "::notice::The Windows engine engine/fetch.sh takes for this branch, ${want::12}, has no pack left, so the newest is checked against."
+          fi
+          # An engine found by core key may be another history's, which this clone
+          # lacks; HEAD has its core then, so HEAD stands for it below.
+          git cat-file -e "$sha^{commit}" 2>/dev/null || sha=$(git rev-parse HEAD)
+          names=$(git diff --no-renames --name-only "$sha" HEAD -- core)
+          changes=$(grep -E '\.(mojom|proto|pdl|idl|json5)$' <<<"$names" || true)
+          [ "$(targets "$sha")" = "$(targets HEAD)" ] ||
+            changes=$(printf '%s\n' "$changes" "core/BUILD.gn's generator targets" | grep -v '^$')
+          [ -z "$changes" ] ||
+            skip "Since $from, built at $sha, this changes $(paste -sd ',' - <<<"$changes" | sed 's/,/, /g'), and the pack holds headers generated from them as that engine had them."
+          printf 'run=%s\nname=%s\nsha=%s\n' "$run" "$name" "$sha" >> "$GITHUB_OUTPUT"
+          echo "Checking against $from, run $run's $name, built at $sha." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - if: steps.find.outputs.run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.find.outputs.name }}
+          path: ${{ runner.temp }}/pack
+          run-id: ${{ steps.find.outputs.run }}
+          github-token: ${{ github.token }}
+
+      - if: steps.find.outputs.run != ''
+        name: The engine's patches
+        env:
+          SHA: ${{ steps.find.outputs.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/built"
+          git archive "$SHA" engine/series engine/patches | tar -xf - -C "$RUNNER_TEMP/built"
+
+      - if: steps.find.outputs.run != ''
+        name: MSVC's and the Windows SDK's headers
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $vars = cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set"
+          $include = ($vars | Where-Object { $_ -like 'INCLUDE=*' }) -replace '^INCLUDE=', ''
+          $sdk = ($vars | Where-Object { $_ -like 'WindowsSDKVersion=*' }) -replace '^WindowsSDKVersion=', ''
+          if (-not $include) { Write-Output "::error::vcvars64.bat set no INCLUDE."; exit 1 }
+          "INCLUDE=$include" >> $env:GITHUB_ENV
+          "Windows SDK $sdk from $vs" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+
+      - if: steps.find.outputs.run != ''
+        name: Check
+        run: |
+          zstd -dc "$RUNNER_TEMP/pack/core-syntax.tar.zst" | tar -xf - -C "$RUNNER_TEMP/pack"
+          extra=()
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git rev-parse -q --verify HEAD^1 >/dev/null; then
+            git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+            extra=(--changed "$RUNNER_TEMP/changed.txt")
+          fi
+          status=0
+          python engine/core_syntax.py check --platform windows "${extra[@]}" "$RUNNER_TEMP/pack" "$GITHUB_WORKSPACE" "$RUNNER_TEMP/built/engine" || status=$?
+          [ "$status" = 3 ] || exit "$status"
+
   app_linux-fmt:
     needs: changes
     if: >-
@@ -1447,7 +1588,7 @@ jobs:
   check:
     name: Check
     if: always() && github.event.action != 'destroyed'
-    needs: [changes, changes-tests, core_linux, core_linux-mac, app_linux-fmt, app_linux, app_linux-check, app_mac, app_windows, mac_syntax, mac_syntax-update-order, check_scripts, check_scripts-lints, site]
+    needs: [changes, changes-tests, core_linux, core_linux-mac, core_linux-windows, app_linux-fmt, app_linux, app_linux-check, app_mac, app_windows, mac_syntax, mac_syntax-update-order, check_scripts, check_scripts-lints, site]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

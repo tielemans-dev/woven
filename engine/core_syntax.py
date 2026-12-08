@@ -33,6 +33,12 @@ check --platform linux <pack dir> <checkout> <engine dir>: the same against a Li
   each file its build compiled, tests included. Where the pack can't stand for the engine, as the
   branch needs an engine patch the packed headers don't take or changes what the engine generates
   headers from, it exits 3, and Core on Linux compiles the core in a tree of its own instead.
+check --platform windows <pack dir> <checkout> <engine dir>: the same against the Windows cross
+  build's pack, with clang-cl /Zs on each file that build compiled, platform/win/ included. Run it
+  in a Visual Studio developer environment: the pack holds nothing of Microsoft's, so MSVC's and the
+  Windows SDK's headers come from the runner's INCLUDE, and clang-cl from Chromium's package at the
+  pack's revision (its tools/clang/scripts/update.py), fetched into the pack once. Where the pack
+  can't stand for the engine, it exits 3, and the Windows engine's own build is left to compile it.
 """
 import concurrent.futures
 import getpass
@@ -40,6 +46,7 @@ import io
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -245,7 +252,7 @@ def compiles(out_dir, tests=False):
     return found
 
 
-def command(clang, rule, variables, source):
+def command(clang, rule, variables, source, windows=False):
     keys = ["defines", "include_dirs", "framework_dirs", "cflags"]
     keys.append("cflags_cc" if rule == "cxx" else "cflags_objcc")
     args = [
@@ -253,7 +260,18 @@ def command(clang, rule, variables, source):
         for a in shlex.split(" ".join(variables.get(k, "") for k in keys))
         if not a.startswith(("-fprofile-use", "-fcrash-diagnostics-dir"))
     ]
-    return [clang, *args, "-fno-color-diagnostics", "-fsyntax-only", "../../browser_core/" + source]
+    only = "/Zs" if windows else "-fsyntax-only"
+    return [clang, *args, "-fno-color-diagnostics", only, "../../browser_core/" + source]
+
+
+def clang_cl(src):
+    clang = os.path.join(src, CLANG, "bin", "clang-cl.exe")
+    if not os.path.exists(clang):
+        print("Fetching Chromium's clang for Windows at the pack's revision.")
+        subprocess.run(
+            [sys.executable, os.path.join(src, "tools/clang/scripts/update.py")], check=True
+        )
+    return os.path.abspath(clang)
 
 
 def xcrun(*args):
@@ -444,13 +462,24 @@ def select_jobs(jobs, core_dir, changed_paths, added=()):
     return selected, "changed-file subset"
 
 
-def check(pack_dir, checkout, built=None, linux=False, changed_file=None):
+def check(pack_dir, checkout, built=None, linux=False, changed_file=None, windows=False):
     src = os.path.join(pack_dir, "src")
+    if windows and not os.environ.get("INCLUDE"):
+        sys.exit(
+            "No INCLUDE: run this in a Visual Studio developer environment (vcvars64), whose "
+            "INCLUDE names MSVC's and the Windows SDK's headers, which the pack doesn't hold."
+        )
     engine_lines, error, unpacked = (
-        engine_patches(src, checkout, built, mac=not linux) if built else ([], None, [])
+        engine_patches(src, checkout, built, mac=not (linux or windows))
+        if built
+        else ([], None, [])
     )
-    if linux and (error or unpacked):
-        instead = "So the core is compiled in a tree of this branch's own instead."
+    if (linux or windows) and (error or unpacked):
+        instead = (
+            "So the core isn't checked for Windows here, and the Windows engine's build compiles it."
+            if windows
+            else "So the core is compiled in a tree of this branch's own instead."
+        )
         print(f"::notice::{error or engine_lines[-1]} {instead}")
         summary("\n\n".join([*engine_lines, *([error] if error else []), instead]))
         return FALL_BACK
@@ -465,11 +494,15 @@ def check(pack_dir, checkout, built=None, linux=False, changed_file=None):
         print(f"::error::{gap}")
         summary("\n\n".join([*engine_lines[:-1], gap]))
         return FALL_BACK
-    out_dir = os.path.join(src, LINUX_OUT if linux else OUT)
+    out_dir = os.path.join(src, LINUX_OUT if linux or windows else OUT)
     core = os.path.join(os.path.abspath(checkout), "core")
     if not os.path.lexists(os.path.join(src, "browser_core")):
-        os.symlink(core, os.path.join(src, "browser_core"))
-    if not linux:
+        if windows:
+            # A symlink needs a privilege a Windows account may not have.
+            shutil.copytree(core, os.path.join(src, "browser_core"))
+        else:
+            os.symlink(core, os.path.join(src, "browser_core"))
+    if not (linux or windows):
         ninja = open(os.path.join(out_dir, "obj/browser_core/browser_core.ninja")).read()
         sysroot = re.search(r"-isysroot (\S+)", ninja).group(1)
         built_with = re.search(r"MacOSX([\d.]+)\.sdk", sysroot).group(1)
@@ -486,13 +519,13 @@ def check(pack_dir, checkout, built=None, linux=False, changed_file=None):
     jobs = [job for job in built if os.path.exists(os.path.join(core, job[0]))]
     gone = [job[0] for job in built if not os.path.exists(os.path.join(core, job[0]))]
     before = set(open(os.path.join(out_dir, CORE_FILES)).read().splitlines())
-    sources = (".cc",) if linux else (".mm", ".cc")
+    sources = (".cc",) if linux or windows else (".mm", ".cc")
     added = [
         f
         for f in sorted(files_under(core, ".", lambda f: f.endswith(sources)))
         if f not in before and not f.endswith("_unittest.cc")
     ]
-    own = "platform/linux/" if linux else None
+    own = "platform/linux/" if linux else "platform/win/" if windows else None
     checked = [
         f
         for f in added
@@ -506,12 +539,15 @@ def check(pack_dir, checkout, built=None, linux=False, changed_file=None):
         with open(changed_file) as f:
             jobs, scope = select_jobs(jobs, core, f.read().splitlines(), added=checked)
 
-    clang = os.path.abspath(os.path.join(src, CLANG, "bin/clang++"))
+    clang = clang_cl(src) if windows else os.path.abspath(os.path.join(src, CLANG, "bin/clang++"))
 
     def run(job):
         source, rule, variables, _ = job
         r = subprocess.run(
-            command(clang, rule, variables, source), cwd=out_dir, capture_output=True, text=True
+            command(clang, rule, variables, source, windows),
+            cwd=out_dir,
+            capture_output=True,
+            text=True,
         )
         return source, r.returncode, r.stderr
 
@@ -544,11 +580,11 @@ def check(pack_dir, checkout, built=None, linux=False, changed_file=None):
             print("::endgroup::")
         if code:
             failed.append("core/" + source)
-            for m in re.finditer(ERROR, err, re.M):
-                path = re.sub(r"^\.\./\.\./browser_core/", "core/", m.group(1))
-                print(f"::error file={path},line={m.group(2)},col={m.group(3)}::{m.group(4)}")
+            for path, line, col, message in errors(err):
+                path = re.sub(r"^\.\./\.\./browser_core/", "core/", path)
+                print(f"::error file={path},line={line},col={col}::{message}")
 
-    os_name = "Linux" if linux else "the Mac"
+    os_name = "Linux" if linux else "Windows" if windows else "the Mac"
     scope_note = f" of {total_jobs} ({scope})" if scope else ""
     lines = [*engine_lines, f"Checked {len(jobs)}{scope_note} core files for {os_name}; {len(failed)} failed."]
     if failed:
@@ -569,12 +605,20 @@ def check(pack_dir, checkout, built=None, linux=False, changed_file=None):
     return 1 if failed else 0
 
 
-ERROR = r"^(\S+?):(\d+):(\d+): (?:fatal )?error: (.*)$"
+# clang's path:line:col, or clang-cl's path(line,col).
+ERROR = r"^(\S+?)(?::(\d+):(\d+)|\((\d+),(\d+)\)): (?:fatal )?error: (.*)$"
+
+
+def errors(err):
+    return [
+        (path.replace("\\", "/"), line or win_line, col or win_col, message)
+        for path, line, col, win_line, win_col, message in re.findall(ERROR, err, re.M)
+    ]
 
 
 def missing_headers_only(err):
-    errors = [m.group(4) for m in re.finditer(ERROR, err, re.M)]
-    return bool(errors) and all(re.fullmatch(r"'[^']+' file not found", e) for e in errors)
+    found = [message for _, _, _, message in errors(err)]
+    return bool(found) and all(re.fullmatch(r"'[^']+' file not found", e) for e in found)
 
 
 def summary(text):
@@ -586,13 +630,16 @@ def summary(text):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    linux = False
+    linux = windows = False
     changed_file = None
     filtered = []
     i = 0
     while i < len(args):
         if args[i : i + 2] == ["--platform", "linux"]:
             linux = True
+            i += 2
+        elif args[i : i + 2] == ["--platform", "windows"]:
+            windows = True
             i += 2
         elif args[i] == "--changed" and i + 1 < len(args):
             changed_file = args[i + 1]
@@ -601,9 +648,9 @@ if __name__ == "__main__":
             filtered.append(args[i])
             i += 1
     args = filtered
-    if args[:1] == ["pack"] and len(args) in ((3,) if linux else (3, 4, 5)):
+    if args[:1] == ["pack"] and not windows and len(args) in ((3,) if linux else (3, 4, 5)):
         pack(*args[1:], linux=linux)
     elif args[:1] == ["check"] and len(args) in (3, 4):
-        sys.exit(check(*args[1:], linux=linux, changed_file=changed_file))
+        sys.exit(check(*args[1:], linux=linux, changed_file=changed_file, windows=windows))
     else:
         sys.exit(__doc__)
