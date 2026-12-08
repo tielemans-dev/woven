@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use browser::account;
+use browser::bc_safe;
 use browser::default_browser;
 use browser::dialog;
 use browser::import::ImportView;
@@ -34,7 +35,7 @@ const ARCHIVE_AFTER: [(&str, f64); 5] = [
 const ARCHIVE_NEVER: f64 = -1.;
 
 pub(crate) fn archive_after_words() -> String {
-    let after = unsafe { bc::bc_archive_after() };
+    let after = bc_safe::archive_after();
     match ARCHIVE_AFTER.iter().find(|&&(_, seconds)| seconds == after) {
         Some((label, _)) => label.trim_end_matches(" (default)").to_owned(),
         None => format!("{:.0} hours", after / 3600.),
@@ -49,64 +50,55 @@ pub fn browser_account() -> Rc<dyn account::Host> {
 
 impl account::Host for CoreAccount {
     fn set_server(&self, server: &str) -> bool {
-        let server = CString::new(server).unwrap_or_default();
-        unsafe { bc::bc_sync_set_server(server.as_ptr()) }
+        bc_safe::sync_set_server(server)
     }
 
     fn sign_in(&self) {
-        unsafe { bc::bc_sync_sign_in() };
+        bc_safe::sync_sign_in();
     }
 
     fn sign_in_google(&self) {
-        unsafe { bc::bc_sync_sign_in_google() };
+        bc_safe::sync_sign_in_google();
     }
 
     fn read_google(&self) {
-        unsafe { bc::bc_sync_read_google() };
+        bc_safe::sync_read_google();
     }
 
     fn remove_google(&self) {
-        unsafe { bc::bc_sync_remove_google() };
+        bc_safe::sync_remove_google();
     }
 
     fn cancel(&self) {
-        unsafe { bc::bc_sync_cancel() };
+        bc_safe::sync_cancel();
     }
 
     fn sign_out(&self) {
-        unsafe { bc::bc_sync_sign_out() };
+        bc_safe::sync_sign_out();
     }
 
     fn recovery_words(&self) -> String {
-        let mut words = [0u8; 256];
-        unsafe { bc::bc_sync_recovery_words(words.as_mut_ptr().cast(), words.len()) };
-        let end = words
-            .iter()
-            .position(|&byte| byte == 0)
-            .unwrap_or(words.len());
-        String::from_utf8_lossy(&words[..end]).into_owned()
+        bc_safe::sync_recovery_words()
     }
 
     fn enter_recovery_words(&self, words: &str) -> bool {
-        let words = CString::new(words).unwrap_or_default();
-        unsafe { bc::bc_sync_enter_recovery_words(words.as_ptr()) }
+        bc_safe::sync_enter_recovery_words(words)
     }
 
     fn start_over(&self) {
-        unsafe { bc::bc_sync_start_over() }
+        bc_safe::sync_start_over()
     }
 
     fn request_pairing(&self) {
-        unsafe { bc::bc_sync_request_pairing() };
+        bc_safe::sync_request_pairing();
     }
 
     fn read_devices(&self) {
-        unsafe { bc::bc_sync_read_devices() };
+        bc_safe::sync_read_devices();
     }
 
     fn remove_device(&self, id: &str) {
-        let id = CString::new(id).unwrap_or_default();
-        unsafe { bc::bc_sync_remove_device(id.as_ptr()) };
+        bc_safe::sync_remove_device(id);
     }
 
     fn choose(&self, what: account::Choice, on: bool) {
@@ -114,12 +106,11 @@ impl account::Host for CoreAccount {
             account::Choice::Settings => bc::BC_SYNC_SETTINGS,
             account::Choice::Extensions => bc::BC_SYNC_EXTENSIONS,
         };
-        unsafe { bc::bc_sync_choose(what as i32, on) };
+        bc_safe::sync_choose(what, on);
     }
 
     fn activity(&self) -> account::Activity {
-        let mut activity = bc::bc_sync_activity::default();
-        unsafe { bc::bc_sync_read_activity(&mut activity) };
+        let activity = bc_safe::sync_activity();
         let mut day_starts = [0.; 4];
         unsafe { platform::host_day_starts(day_starts.as_mut_ptr()) };
         let kind = match activity.refused_kind as u32 {
@@ -160,13 +151,13 @@ impl account::Host for CoreAccount {
     }
 
     fn open_sync_details(&self, cx: &mut App) {
-        let profile = crate::ids(bc::bc_profiles).first().copied().unwrap_or(0);
+        let profile = bc_safe::profiles().first().copied().unwrap_or(0);
         crate::open_in_users_window(profile, "chrome://sync-internals");
         let _ = cx;
     }
 
     fn delete_account(&self) {
-        unsafe { bc::bc_sync_delete_account() };
+        bc_safe::sync_delete_account();
     }
 
     fn copy_secret(&self, text: &str, kept: Duration, cx: &mut App) {
@@ -244,18 +235,17 @@ pub fn check_default_browser(cx: &mut App) {
 pub(crate) fn search_engines(
     profile: u64,
 ) -> Option<(Vec<(SharedString, SharedString)>, SharedString)> {
-    let engines = crate::name(bc::bc_profile_search_engines, profile);
+    let engines = bc_safe::profile_search_engines(profile);
     let engines: Vec<(SharedString, SharedString)> = (engines.lines())
         .filter_map(|line| line.split_once('\t'))
         .map(|(keyword, name)| (keyword.to_string().into(), name.to_string().into()))
         .collect();
-    (!engines.is_empty()).then(|| (engines, crate::name(bc::bc_profile_search_engine, profile)))
+    (!engines.is_empty()).then(|| (engines, bc_safe::profile_search_engine(profile).into()))
 }
 
 pub(crate) fn set_search_engine(profile: u64, keyword: &str, name: &str) {
     log!("browser: profile {profile} searches with {name}");
-    let keyword = CString::new(keyword).unwrap_or_default();
-    unsafe { bc::bc_profile_set_search_engine(profile, keyword.as_ptr()) };
+    bc_safe::profile_set_search_engine(profile, keyword);
 }
 
 pub fn show(cx: &mut App) {
@@ -267,7 +257,7 @@ pub fn show_room(room: SettingsRoom, cx: &mut App) {
 }
 
 pub fn show_passwords(profile: Option<u64>, cx: &App) {
-    let front = || unsafe { bc::bc_space_profile(crate::bar_host::front_space(cx)) };
+    let front = || bc_safe::space_profile(crate::bar_host::front_space(cx));
     let profile = profile.unwrap_or_else(front);
     manage_passwords(profile);
 }
@@ -395,19 +385,11 @@ fn set_clean_links(on: bool, cx: &mut App) {
 }
 
 pub(crate) fn set_send_crash_reports(send: bool, _: &mut App) {
-    unsafe { bc::bc_set_send_crash_reports(send) };
+    bc_safe::set_send_crash_reports(send);
 }
 
 pub(crate) fn crash_reports_collector() -> String {
-    core_string(bc::bc_crash_reports_collector)
-}
-
-fn core_string(copy: unsafe extern "C" fn(*mut std::ffi::c_char, usize) -> usize) -> String {
-    let length = unsafe { copy(std::ptr::null_mut(), 0) };
-    let mut text = vec![0u8; length + 1];
-    unsafe { copy(text.as_mut_ptr().cast(), text.len()) };
-    text.truncate(length);
-    String::from_utf8_lossy(&text).into_owned()
+    bc_safe::crash_reports_collector()
 }
 
 const NO_EDGE_REVEAL: &str = "no-edge-reveal";
@@ -478,10 +460,10 @@ fn choose_download_folder(profile: u64, cx: &mut App) {
         let Some(folder) = folder else {
             return;
         };
-        let Ok(path) = CString::new(folder.to_string_lossy().as_bytes()) else {
+        let path = folder.to_string_lossy();
+        let Some(set) = bc_safe::profile_set_download_folder(profile, &path) else {
             return;
         };
-        let set = unsafe { bc::bc_profile_set_download_folder(profile, path.as_ptr()) };
         let done = if set { "set" } else { "refused" };
         log!(
             "browser: download folder of profile {profile} {} {done}",
@@ -543,7 +525,7 @@ fn take_old(path: String) -> Option<String> {
 }
 
 fn core_appearance() -> Appearance {
-    match unsafe { bc::bc_appearance() } {
+    match bc_safe::appearance() {
         1 => Appearance::Light,
         2 => Appearance::Dark,
         _ => Appearance::Automatic,
@@ -568,17 +550,17 @@ pub fn save_portrait_background(background: crate::capture::portrait::Background
 }
 
 fn lone_header_kept() -> bool {
-    let kept = unsafe { bc::bc_space_header() };
+    let kept = bc_safe::space_header();
     kept || std::env::var("BROWSER_SPACE_HEADER").is_ok_and(|env| env.trim() == "shown")
 }
 
 pub fn read_look(cx: &mut App) {
     let old = take_old(appearance_path()).and_then(|text| Appearance::named(text.trim()));
     if let Some(appearance) = old {
-        unsafe { bc::bc_set_appearance(crate::menu_bar::appearance_code(appearance)) };
+        bc_safe::set_appearance(crate::menu_bar::appearance_code(appearance));
     }
     if let Some(text) = take_old(lone_header_path()) {
-        unsafe { bc::bc_set_space_header(text.trim() == "shown") };
+        bc_safe::set_space_header(text.trim() == "shown");
     }
     cx.set_global(shell::AppAppearance(core_appearance()));
     cx.set_global(shell::LoneSpaceHeader(lone_header_kept()));

@@ -83,6 +83,7 @@ pub mod address_wrap;
 pub mod agent_history;
 pub mod agents;
 pub mod awake;
+pub mod bc_safe;
 pub mod boards;
 pub mod boost_editor;
 pub mod boost_style;

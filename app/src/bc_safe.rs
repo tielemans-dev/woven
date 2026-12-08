@@ -1,0 +1,326 @@
+use std::ffi::{CString, c_char};
+
+use crate::bc;
+
+pub use bc::bc_id as Id;
+pub use bc::bc_sync_activity as SyncActivity;
+
+type CopyText = unsafe extern "C" fn(*mut c_char, usize) -> usize;
+type CopyTextOf = unsafe extern "C" fn(Id, *mut c_char, usize) -> usize;
+type CopyIds = unsafe extern "C" fn(*mut Id, usize) -> usize;
+
+fn sized_text(copy: impl Fn(*mut c_char, usize) -> usize) -> String {
+    let length = copy(std::ptr::null_mut(), 0);
+    let mut text = vec![0u8; length + 1];
+    copy(text.as_mut_ptr().cast(), text.len());
+    text.truncate(length);
+    String::from_utf8_lossy(&text).into_owned()
+}
+
+fn text(copy: CopyText) -> String {
+    sized_text(|out, capacity| unsafe { copy(out, capacity) })
+}
+
+fn text_of(copy: CopyTextOf, id: Id) -> String {
+    sized_text(|out, capacity| unsafe { copy(id, out, capacity) })
+}
+
+fn ids(copy: CopyIds) -> Vec<Id> {
+    let count = unsafe { copy(std::ptr::null_mut(), 0) };
+    let mut ids = vec![0; count];
+    let count = unsafe { copy(ids.as_mut_ptr(), ids.len()) };
+    ids.truncate(count);
+    ids
+}
+
+fn nul_ended(bytes: &[u8]) -> String {
+    let end = (bytes.iter().position(|&byte| byte == 0)).unwrap_or(bytes.len());
+    String::from_utf8_lossy(&bytes[..end]).into_owned()
+}
+
+fn c_text(text: &str) -> Option<CString> {
+    CString::new(text).ok()
+}
+
+fn c_text_or_blank(text: &str) -> CString {
+    c_text(text).unwrap_or_default()
+}
+
+pub fn sync_set_server(server: &str) -> bool {
+    let server = c_text_or_blank(server);
+    unsafe { bc::bc_sync_set_server(server.as_ptr()) }
+}
+
+pub fn sync_sign_in() {
+    unsafe { bc::bc_sync_sign_in() }
+}
+
+pub fn sync_sign_in_google() {
+    unsafe { bc::bc_sync_sign_in_google() }
+}
+
+pub fn sync_read_google() {
+    unsafe { bc::bc_sync_read_google() }
+}
+
+pub fn sync_remove_google() {
+    unsafe { bc::bc_sync_remove_google() }
+}
+
+pub fn sync_cancel() {
+    unsafe { bc::bc_sync_cancel() }
+}
+
+pub fn sync_sign_out() {
+    unsafe { bc::bc_sync_sign_out() }
+}
+
+pub fn sync_recovery_words() -> String {
+    let mut words = [0u8; 256];
+    unsafe { bc::bc_sync_recovery_words(words.as_mut_ptr().cast(), words.len()) };
+    nul_ended(&words)
+}
+
+pub fn sync_enter_recovery_words(words: &str) -> bool {
+    let words = c_text_or_blank(words);
+    unsafe { bc::bc_sync_enter_recovery_words(words.as_ptr()) }
+}
+
+pub fn sync_start_over() {
+    unsafe { bc::bc_sync_start_over() }
+}
+
+pub fn sync_request_pairing() {
+    unsafe { bc::bc_sync_request_pairing() }
+}
+
+pub fn sync_read_devices() {
+    unsafe { bc::bc_sync_read_devices() }
+}
+
+pub fn sync_remove_device(id: &str) {
+    let id = c_text_or_blank(id);
+    unsafe { bc::bc_sync_remove_device(id.as_ptr()) }
+}
+
+pub fn sync_choose(what: u32, on: bool) {
+    unsafe { bc::bc_sync_choose(what as i32, on) }
+}
+
+pub fn sync_activity() -> SyncActivity {
+    let mut activity = SyncActivity::default();
+    unsafe { bc::bc_sync_read_activity(&mut activity) };
+    activity
+}
+
+pub fn sync_delete_account() {
+    unsafe { bc::bc_sync_delete_account() }
+}
+
+pub fn profiles() -> Vec<Id> {
+    ids(bc::bc_profiles)
+}
+
+pub fn profile_name(profile: Id) -> String {
+    text_of(bc::bc_profile_name, profile)
+}
+
+pub fn profile_search_engines(profile: Id) -> String {
+    text_of(bc::bc_profile_search_engines, profile)
+}
+
+pub fn profile_search_engine(profile: Id) -> String {
+    text_of(bc::bc_profile_search_engine, profile)
+}
+
+pub fn profile_set_search_engine(profile: Id, keyword: &str) -> Option<bool> {
+    let keyword = c_text(keyword)?;
+    Some(unsafe { bc::bc_profile_set_search_engine(profile, keyword.as_ptr()) })
+}
+
+pub fn profile_set_download_folder(profile: Id, path: &str) -> Option<bool> {
+    let path = c_text(path)?;
+    Some(unsafe { bc::bc_profile_set_download_folder(profile, path.as_ptr()) })
+}
+
+pub fn profile_offers_to_save(profile: Id, what: u32) -> Option<bool> {
+    let mut offers = false;
+    let known = unsafe { bc::bc_profile_offers_to_save(profile, what as i32, &mut offers) };
+    known.then_some(offers)
+}
+
+pub fn profile_set_offers_to_save(profile: Id, what: u32, offer: bool) -> bool {
+    unsafe { bc::bc_profile_set_offers_to_save(profile, what as i32, offer) }
+}
+
+pub fn spaces() -> Vec<Id> {
+    ids(bc::bc_spaces)
+}
+
+pub fn space_name(space: Id) -> String {
+    text_of(bc::bc_space_name, space)
+}
+
+pub fn space_agent(space: Id) -> String {
+    text_of(bc::bc_space_agent, space)
+}
+
+pub fn space_profile(space: Id) -> Id {
+    unsafe { bc::bc_space_profile(space) }
+}
+
+pub fn system_engine_available() -> bool {
+    unsafe { bc::bc_system_engine_available() }
+}
+
+pub fn system_engine_sites(profile: Id) -> String {
+    text_of(bc::bc_system_engine_sites, profile)
+}
+
+pub fn system_engine_use_site(profile: Id, site: &str, on: bool) -> Option<()> {
+    let site = c_text(site)?;
+    unsafe { bc::bc_system_engine_use_site(profile, site.as_ptr(), on) };
+    Some(())
+}
+
+pub fn developer_mode_sites(profile: Id) -> String {
+    text_of(bc::bc_developer_mode_sites, profile)
+}
+
+pub fn developer_mode_turn_off_site(profile: Id, site: &str) -> Option<()> {
+    let site = c_text(site)?;
+    unsafe { bc::bc_developer_mode_turn_off_site(profile, site.as_ptr()) };
+    Some(())
+}
+
+pub fn crash_reports_collector() -> String {
+    text(bc::bc_crash_reports_collector)
+}
+
+macro_rules! prefs {
+    ($($get:ident = $c_get:ident, $set:ident = $c_set:ident: $kind:ty;)*) => {$(
+        pub fn $get() -> $kind {
+            unsafe { bc::$c_get() }
+        }
+
+        pub fn $set(value: $kind) {
+            unsafe { bc::$c_set(value) }
+        }
+    )*};
+}
+
+prefs! {
+    archive_after = bc_archive_after, set_archive_after = bc_set_archive_after: f64;
+    page_zoom = bc_page_zoom, set_page_zoom = bc_set_page_zoom: f64;
+    appearance = bc_appearance, set_appearance = bc_set_appearance: i32;
+    space_header = bc_space_header, set_space_header = bc_set_space_header: bool;
+    restore_windows = bc_restore_windows, set_restore_windows = bc_set_restore_windows: bool;
+    warn_before_quitting = bc_warn_before_quitting,
+        set_warn_before_quitting = bc_set_warn_before_quitting: bool;
+    ask_where_to_save = bc_ask_where_to_save, set_ask_where_to_save = bc_set_ask_where_to_save: bool;
+    unload_idle_tabs = bc_unload_idle_tabs, set_unload_idle_tabs = bc_set_unload_idle_tabs: bool;
+    warn_moving_profiles = bc_warn_moving_profiles,
+        set_warn_moving_profiles = bc_set_warn_moving_profiles: bool;
+    ad_blocking = bc_ad_blocking, set_ad_blocking = bc_set_ad_blocking: bool;
+    notification_prompts = bc_notification_prompts,
+        set_notification_prompts = bc_set_notification_prompts: bool;
+    link_previews = bc_link_previews, set_link_previews = bc_set_link_previews: bool;
+    send_crash_reports = bc_send_crash_reports,
+        set_send_crash_reports = bc_set_send_crash_reports: bool;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::ffi::c_char;
+
+    use super::*;
+
+    thread_local! {
+        static CORE_TEXT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+        static CORE_IDS: RefCell<Vec<Id>> = const { RefCell::new(Vec::new()) };
+    }
+
+    unsafe extern "C" fn copy_core_text(out: *mut c_char, capacity: usize) -> usize {
+        CORE_TEXT.with(|text| {
+            let text = text.borrow();
+            if !out.is_null() && capacity > 0 {
+                let written = text.len().min(capacity - 1);
+                unsafe {
+                    std::ptr::copy_nonoverlapping(text.as_ptr(), out.cast(), written);
+                    *out.add(written) = 0;
+                }
+            }
+            text.len()
+        })
+    }
+
+    unsafe extern "C" fn copy_core_text_of(id: Id, out: *mut c_char, capacity: usize) -> usize {
+        assert_eq!(id, 7);
+        unsafe { copy_core_text(out, capacity) }
+    }
+
+    unsafe extern "C" fn copy_core_ids(out: *mut Id, capacity: usize) -> usize {
+        CORE_IDS.with(|ids| {
+            let ids = ids.borrow();
+            if !out.is_null() {
+                let written = ids.len().min(capacity);
+                unsafe { std::ptr::copy_nonoverlapping(ids.as_ptr(), out, written) };
+            }
+            ids.len()
+        })
+    }
+
+    fn core_says(text: &[u8]) {
+        CORE_TEXT.with(|core| *core.borrow_mut() = text.to_vec());
+    }
+
+    #[test]
+    fn text_comes_back_whole_without_its_ending_nul() {
+        core_says(b"example.com\nwoven.dev");
+        assert_eq!(text(copy_core_text), "example.com\nwoven.dev");
+        assert_eq!(text_of(copy_core_text_of, 7), "example.com\nwoven.dev");
+    }
+
+    #[test]
+    fn empty_text_is_an_empty_string() {
+        core_says(b"");
+        assert_eq!(text(copy_core_text), "");
+    }
+
+    #[test]
+    fn text_that_isnt_utf8_comes_back_lossy() {
+        core_says(b"caf\xff");
+        assert_eq!(text(copy_core_text), "caf\u{fffd}");
+    }
+
+    #[test]
+    fn ids_come_back_as_the_core_counts_them() {
+        CORE_IDS.with(|ids| *ids.borrow_mut() = vec![3, 1, 4]);
+        assert_eq!(ids(copy_core_ids), [3, 1, 4]);
+        CORE_IDS.with(|ids| ids.borrow_mut().clear());
+        assert!(ids(copy_core_ids).is_empty());
+    }
+
+    #[test]
+    fn fixed_buffers_end_at_their_first_nul() {
+        assert_eq!(nul_ended(b"apple pear\0\0junk"), "apple pear");
+        assert_eq!(nul_ended(b"no ending"), "no ending");
+        assert_eq!(nul_ended(b"\0"), "");
+    }
+
+    #[test]
+    fn text_with_a_nul_is_never_sent() {
+        assert_eq!(c_text("site.com").unwrap().as_bytes(), b"site.com");
+        assert!(c_text("site\0.com").is_none());
+    }
+
+    #[test]
+    fn text_with_a_nul_goes_blank_where_blank_was_sent_before() {
+        assert_eq!(
+            c_text_or_blank("https://sync.example").as_bytes(),
+            b"https://sync.example"
+        );
+        assert_eq!(c_text_or_blank("https://\0sync").as_bytes(), b"");
+    }
+}

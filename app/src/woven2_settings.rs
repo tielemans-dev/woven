@@ -1,4 +1,3 @@
-use std::ffi::{CString, c_char};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -28,7 +27,7 @@ use crate::shell::Command;
 use crate::theme::Appearance as Look;
 use crate::tokens::settings::{MIN_HEIGHT, MIN_WIDTH};
 use crate::updates::{self, Action, Track};
-use crate::{bc, build_info, daily_count, log, profile_dir, shell};
+use crate::{bc, bc_safe, build_info, daily_count, log, profile_dir, shell};
 
 pub const ACTIVITY_SHOWN: usize = 50;
 
@@ -842,39 +841,21 @@ pub fn shown_rules(rules: &link_rules::Rules) -> Vec<LinkRule> {
         .collect()
 }
 
-fn ids(copy: unsafe extern "C" fn(*mut bc::bc_id, usize) -> usize) -> Vec<bc::bc_id> {
-    let count = unsafe { copy(std::ptr::null_mut(), 0) };
-    let mut ids = vec![0; count];
-    let count = unsafe { copy(ids.as_mut_ptr(), ids.len()) };
-    ids.truncate(count);
-    ids
-}
-
-fn named(copy: unsafe extern "C" fn(bc::bc_id, *mut c_char, usize) -> usize, id: u64) -> String {
-    let length = unsafe { copy(id, std::ptr::null_mut(), 0) };
-    let mut text = vec![0u8; length + 1];
-    unsafe { copy(id, text.as_mut_ptr().cast(), text.len()) };
-    text.truncate(length);
-    String::from_utf8_lossy(&text).into_owned()
-}
-
-fn saving_code(saving: Saving) -> i32 {
-    (match saving {
+fn saving_code(saving: Saving) -> u32 {
+    match saving {
         Saving::Passwords => bc::BC_SAVE_PASSWORDS,
         Saving::Addresses => bc::BC_SAVE_ADDRESSES,
         Saving::Payments => bc::BC_SAVE_CARDS,
-    }) as i32
+    }
 }
 
 fn offers_to_save(profile: u64, saving: Saving) -> bool {
-    let mut offers = false;
-    let known = unsafe { bc::bc_profile_offers_to_save(profile, saving_code(saving), &mut offers) };
-    known && offers
+    bc_safe::profile_offers_to_save(profile, saving_code(saving)).unwrap_or(false)
 }
 
 fn profile_ids() -> Vec<(u64, String)> {
-    (ids(bc::bc_profiles).into_iter())
-        .map(|id| (id, named(bc::bc_profile_name, id)))
+    (bc_safe::profiles().into_iter())
+        .map(|id| (id, bc_safe::profile_name(id)))
         .collect()
 }
 
@@ -885,14 +866,14 @@ fn profile_id(name: &str) -> Option<u64> {
 }
 
 fn search_engines(profile: u64) -> Vec<(String, String)> {
-    (named(bc::bc_profile_search_engines, profile).lines())
+    (bc_safe::profile_search_engines(profile).lines())
         .filter_map(|line| line.split_once('\t'))
         .map(|(keyword, name)| (keyword.to_owned(), name.to_owned()))
         .collect()
 }
 
 fn live_search_engine(profile: u64) -> Option<SearchEngine> {
-    let keyword = named(bc::bc_profile_search_engine, profile);
+    let keyword = bc_safe::profile_search_engine(profile);
     let engines = search_engines(profile);
     let (_, name) = engines.iter().find(|(each, _)| *each == keyword)?;
     search_choice(name)
@@ -937,12 +918,12 @@ pub fn zoomed_sites(lines: &str) -> Vec<ListedSite> {
 }
 
 fn site_lists(services: &Services, profile: u64) -> SiteLists {
-    let engine = unsafe { bc::bc_system_engine_available() };
+    let engine = bc_safe::system_engine_available();
     SiteLists {
         app_opens: app_open_sites(&services.app.app_opens(profile)),
-        developer_mode: plain_sites(&named(bc::bc_developer_mode_sites, profile)),
+        developer_mode: plain_sites(&bc_safe::developer_mode_sites(profile)),
         system_engine: match engine {
-            true => plain_sites(&named(bc::bc_system_engine_sites, profile)),
+            true => plain_sites(&bc_safe::system_engine_sites(profile)),
             false => Vec::new(),
         },
         zoom: zoomed_sites(&services.app.zoomed_sites(profile)),
@@ -960,19 +941,8 @@ fn ungrant(services: &Services, profile: &str, list: SiteList, key: &str, cx: &m
             }
         }
         SiteList::Zoom => services.app.reset_zoom(id, key, cx),
-        SiteList::DeveloperMode | SiteList::SystemEngine => {
-            let Ok(site) = CString::new(key) else {
-                return;
-            };
-            unsafe {
-                match list {
-                    SiteList::DeveloperMode => {
-                        bc::bc_developer_mode_turn_off_site(id, site.as_ptr())
-                    }
-                    _ => bc::bc_system_engine_use_site(id, site.as_ptr(), false),
-                }
-            }
-        }
+        SiteList::DeveloperMode => _ = bc_safe::developer_mode_turn_off_site(id, key),
+        SiteList::SystemEngine => _ = bc_safe::system_engine_use_site(id, key, false),
     }
 }
 
@@ -1072,15 +1042,15 @@ pub fn gather(services: &Services, cx: &App) -> Live {
     let synced = account::synced(cx);
     let profiles: Vec<(u64, String)> = profile_ids();
     let front_space = services.app.front_space(cx);
-    let front_profile = unsafe { bc::bc_space_profile(front_space) };
-    let spaces = (ids(bc::bc_spaces).into_iter())
-        .filter(|space| named(bc::bc_space_agent, *space).is_empty())
+    let front_profile = bc_safe::space_profile(front_space);
+    let spaces = (bc_safe::spaces().into_iter())
+        .filter(|space| bc_safe::space_agent(*space).is_empty())
         .map(|space| {
-            let profile = unsafe { bc::bc_space_profile(space) };
+            let profile = bc_safe::space_profile(space);
             LiveSpace {
                 id: space,
-                name: named(bc::bc_space_name, space).into(),
-                profile: named(bc::bc_profile_name, profile).into(),
+                name: bc_safe::space_name(space).into(),
+                profile: bc_safe::profile_name(profile).into(),
             }
         })
         .collect();
@@ -1097,18 +1067,18 @@ pub fn gather(services: &Services, cx: &App) -> Live {
         appearance: shell::app_appearance(cx),
         ui2: ui2_prefs(cx),
         search_engine: live_search_engine(front_profile),
-        restore_windows: unsafe { bc::bc_restore_windows() },
-        warn_before_quitting: unsafe { bc::bc_warn_before_quitting() },
-        ask_where_to_save: unsafe { bc::bc_ask_where_to_save() },
-        archive_after: unsafe { bc::bc_archive_after() },
-        unload_idle_tabs: unsafe { bc::bc_unload_idle_tabs() },
-        page_zoom: unsafe { bc::bc_page_zoom() },
-        warn_moving_profiles: unsafe { bc::bc_warn_moving_profiles() },
-        ad_blocking: unsafe { bc::bc_ad_blocking() },
+        restore_windows: bc_safe::restore_windows(),
+        warn_before_quitting: bc_safe::warn_before_quitting(),
+        ask_where_to_save: bc_safe::ask_where_to_save(),
+        archive_after: bc_safe::archive_after(),
+        unload_idle_tabs: bc_safe::unload_idle_tabs(),
+        page_zoom: bc_safe::page_zoom(),
+        warn_moving_profiles: bc_safe::warn_moving_profiles(),
+        ad_blocking: bc_safe::ad_blocking(),
         clean_links: app.switch(AppSwitch::CleanLinks, cx),
-        notification_prompts: unsafe { bc::bc_notification_prompts() },
-        link_previews: unsafe { bc::bc_link_previews() },
-        crash_reports: unsafe { bc::bc_send_crash_reports() },
+        notification_prompts: bc_safe::notification_prompts(),
+        link_previews: bc_safe::link_previews(),
+        crash_reports: bc_safe::send_crash_reports(),
         daily_counts: daily_count::on(std::path::Path::new(&profile_dir())),
         pinned_in_number_keys: app.switch(AppSwitch::PinnedInNumberKeys, cx),
         last_tab_on_nine: app.switch(AppSwitch::LastTabOnNine, cx),
@@ -1140,17 +1110,15 @@ pub fn gather(services: &Services, cx: &App) -> Live {
 }
 
 fn set_core(switch: CoreSwitch, on: bool) {
-    unsafe {
-        match switch {
-            CoreSwitch::RestoreWindows => bc::bc_set_restore_windows(on),
-            CoreSwitch::WarnBeforeQuitting => bc::bc_set_warn_before_quitting(on),
-            CoreSwitch::AskWhereToSave => bc::bc_set_ask_where_to_save(on),
-            CoreSwitch::UnloadIdleTabs => bc::bc_set_unload_idle_tabs(on),
-            CoreSwitch::WarnMovingProfiles => bc::bc_set_warn_moving_profiles(on),
-            CoreSwitch::AdBlocking => bc::bc_set_ad_blocking(on),
-            CoreSwitch::NotificationPrompts => bc::bc_set_notification_prompts(on),
-            CoreSwitch::LinkPreviews => bc::bc_set_link_previews(on),
-        }
+    match switch {
+        CoreSwitch::RestoreWindows => bc_safe::set_restore_windows(on),
+        CoreSwitch::WarnBeforeQuitting => bc_safe::set_warn_before_quitting(on),
+        CoreSwitch::AskWhereToSave => bc_safe::set_ask_where_to_save(on),
+        CoreSwitch::UnloadIdleTabs => bc_safe::set_unload_idle_tabs(on),
+        CoreSwitch::WarnMovingProfiles => bc_safe::set_warn_moving_profiles(on),
+        CoreSwitch::AdBlocking => bc_safe::set_ad_blocking(on),
+        CoreSwitch::NotificationPrompts => bc_safe::set_notification_prompts(on),
+        CoreSwitch::LinkPreviews => bc_safe::set_link_previews(on),
     }
 }
 
@@ -1202,34 +1170,28 @@ pub fn apply_settings_action(action: SettingsAction, services: &Services, cx: &m
 fn run(effect: Effect, services: &Services, cx: &mut App) {
     match effect {
         Effect::Core(switch, on) => set_core(switch, on),
-        Effect::ArchiveAfter(seconds) => unsafe { bc::bc_set_archive_after(seconds) },
-        Effect::PageZoom(factor) => unsafe { bc::bc_set_page_zoom(factor) },
+        Effect::ArchiveAfter(seconds) => bc_safe::set_archive_after(seconds),
+        Effect::PageZoom(factor) => bc_safe::set_page_zoom(factor),
         Effect::Appearance(code) => {
-            unsafe { bc::bc_set_appearance(code) };
+            bc_safe::set_appearance(code);
             services.app.appearance_changed(cx);
         }
         Effect::SearchEngine(profile, engine) => {
-            let id = profile_id(&profile);
-            let keyword =
-                id.and_then(|id| Some((id, engine_keyword(&search_engines(id), engine)?)));
-            match keyword.and_then(|(id, keyword)| Some((id, CString::new(keyword).ok()?))) {
-                Some((id, keyword)) => unsafe {
-                    bc::bc_profile_set_search_engine(id, keyword.as_ptr());
-                },
-                None => {
-                    log!("browser: ui2 settings {profile} has no {}", engine.label());
-                    refresh_window(services, cx);
-                }
+            let sent = profile_id(&profile).and_then(|id| {
+                let keyword = engine_keyword(&search_engines(id), engine)?;
+                bc_safe::profile_set_search_engine(id, &keyword)
+            });
+            if sent.is_none() {
+                log!("browser: ui2 settings {profile} has no {}", engine.label());
+                refresh_window(services, cx);
             }
         }
         Effect::Saving(profile, saving, on) => {
             if let Some(id) = profile_id(&profile) {
-                unsafe { bc::bc_profile_set_offers_to_save(id, saving_code(saving), on) };
+                bc_safe::profile_set_offers_to_save(id, saving_code(saving), on);
             }
         }
-        Effect::Telemetry(Telemetry::CrashReports, on) => unsafe {
-            bc::bc_set_send_crash_reports(on)
-        },
+        Effect::Telemetry(Telemetry::CrashReports, on) => bc_safe::set_send_crash_reports(on),
         Effect::Telemetry(Telemetry::DailyCount, on) => {
             let dir = profile_dir();
             if let Err(error) = daily_count::answer(std::path::Path::new(&dir), on) {
