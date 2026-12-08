@@ -11,6 +11,7 @@ use super::{
 };
 
 pub(super) const OPENED: &str = "New Tab Created";
+pub(super) const DOWNLOADING: &str = "Download Started";
 const OPENED_TIME: Duration = Duration::from_millis(4800);
 
 #[derive(Clone, Copy)]
@@ -206,6 +207,18 @@ impl Shell {
         });
         self.browser
             .toast_button(&text, ("Show", "show"), show, OPENED_TIME, cx);
+    }
+
+    pub(super) fn toast_download(&mut self, cx: &mut Context<Self>) {
+        if !self.unseen_sidebar(cx) {
+            return;
+        }
+        let shell = cx.entity().downgrade();
+        let show = Rc::new(move |cx: &mut App| {
+            shell.update(cx, |shell, cx| shell.show_downloads(cx)).ok();
+        });
+        self.browser
+            .toast_button(DOWNLOADING, ("Show", "show"), show, OPENED_TIME, cx);
     }
 
     fn unseen_sidebar(&self, cx: &App) -> bool {
@@ -669,6 +682,61 @@ mod tests {
             !shell.read_with(cx, |shell, _| shell.sidebar_hidden),
             "Show left it hidden"
         );
+    }
+
+    #[gpui::test]
+    fn a_download_started_with_the_sidebar_hidden_is_toasted(cx: &mut TestAppContext) {
+        use crate::shell::{Download, DownloadState, library::Section};
+        let download = |id: u64, state: DownloadState| Download {
+            id,
+            name: "file.zip".into(),
+            url: "https://example.com/file.zip".into(),
+            path: "/tmp/file.zip".into(),
+            received: 0,
+            total: 0,
+            state,
+            open_when_done: false,
+            held: false,
+            started: 0.,
+            profile: 0,
+            private: false,
+            removed: false,
+        };
+        let report = |downloads: Vec<Download>| {
+            move |shell: &mut Shell, cx: &mut Context<Shell>| shell.set_downloads(downloads, cx)
+        };
+        let (shell, host) = shell_with(cx, &[], &[1], Folders::default());
+        shell.update(cx, report(vec![download(1, DownloadState::Done)]));
+        shell.update(cx, report(vec![download(2, DownloadState::Running)]));
+        assert!(
+            host.toasts.borrow().is_empty(),
+            "a toast with the sidebar shown"
+        );
+        shell.update(cx, |shell, cx| shell.toggle_sidebar(cx));
+        shell.update(cx, report(vec![download(2, DownloadState::Done)]));
+        assert!(
+            host.toasts.borrow().is_empty(),
+            "a toast for a download already seen"
+        );
+        host.behind.set(true);
+        shell.update(cx, report(vec![download(3, DownloadState::Running)]));
+        assert!(
+            host.toasts.borrow().is_empty(),
+            "a toast from a window behind"
+        );
+        host.behind.set(false);
+        shell.update(cx, report(vec![download(4, DownloadState::Running)]));
+        assert_eq!(*host.toasts.borrow(), [super::DOWNLOADING]);
+        let (label, show) = host.toast_run.borrow_mut().take().expect("no Show");
+        assert_eq!(label, "Show");
+        cx.update(|cx| show(cx));
+        shell.read_with(cx, |shell, _| {
+            assert!(shell.library_open, "Show didn't open the downloads");
+            assert!(
+                shell.section == Section::Downloads,
+                "Show opened another section"
+            );
+        });
     }
 
     #[gpui::test]

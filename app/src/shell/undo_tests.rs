@@ -1131,6 +1131,23 @@ fn a_tab_opened_from_a_link_and_closed_straight_away_goes_back_to_its_opener(
 }
 
 #[gpui::test]
+fn a_peek_kept_as_a_tab_and_closed_goes_back_to_the_page_it_was_over(cx: &mut TestAppContext) {
+    let (shell, host) = plain(cx, vec![10, 11, 12]);
+    shell.update(cx, |shell, cx| shell.set_favorites(vec![(90, 1)], cx));
+    for over in [11, 90] {
+        show(&shell, cx, &[12, over]);
+        shell.update(cx, |shell, cx| shell.kept_from_preview(cx));
+        report(&shell, cx, Vec::new(), vec![13, 10, 11, 12]);
+        show(&shell, cx, &[13]);
+        host.take();
+        shell.update(cx, |shell, cx| shell.close_tab(13, false, cx));
+        assert_eq!(picks(&host), [format!("select {over}")], "over {over}");
+        report(&shell, cx, Vec::new(), vec![10, 11, 12]);
+        show(&shell, cx, &[over]);
+    }
+}
+
+#[gpui::test]
 fn a_space_with_no_tab_used_before_rests_on_its_empty_page(cx: &mut TestAppContext) {
     let (shell, host) = plain(cx, vec![10, 11]);
     show(&shell, cx, &[10]);

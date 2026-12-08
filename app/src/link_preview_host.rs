@@ -92,6 +92,14 @@ impl link_preview::Host for LinkPreviewHost {
         }
     }
 
+    fn step(&self, tab: u64, step: link_preview::Step) {
+        match step {
+            link_preview::Step::Back => unsafe { bc::bc_tab_go_back(tab) },
+            link_preview::Step::Forward => unsafe { bc::bc_tab_go_forward(tab) },
+            link_preview::Step::Reload => unsafe { bc::bc_tab_reload(tab, false) },
+        }
+    }
+
     fn kept(&self, window: u64, archived: Option<u64>, cx: &mut App) {
         crate::woven2::peeked_later(window, None, cx);
         if let Some(archived) = archived {

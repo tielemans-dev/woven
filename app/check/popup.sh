@@ -5,6 +5,7 @@ page='data:text/html,<title>loading</title>
 <a href="'"http://localhost:$port/two.html"'" style="font:24px system-ui">a link</a>
 <div id="opens" style="position:absolute;left:0;top:100px;width:200px;height:60px">a window</div>
 <textarea id="field" style="position:absolute;left:0;top:200px;width:300px;height:60px">teh note</textarea>
+<a href="'"http://localhost:$port/popup-file.bin"'" style="position:absolute;left:0;top:300px;width:200px;height:60px">a file</a>
 <script>
 requestAnimationFrame(() => setTimeout(() => document.title = "ready"));
 // A window the page can reach, behind with ⌘ held.
@@ -17,6 +18,7 @@ addEventListener("keydown", e =>
 addEventListener("keydown", e =>
   e.key == "f" && !e.'"$cmd_key"' && document.documentElement.requestFullscreen());
 </script>'
+printf 'popup\n' > "$out/site/popup-file.bin"
 log="$out/popup.log"
 step=0
 rm -f "$saved" "$launch_frame"
@@ -111,6 +113,17 @@ expect "^browser: tab [0-9]* opened by $opener in the background\$" \
 made=$(behind)
 expect "^browser: loaded $made http://localhost:$port/one.html\$" \
   "the window the page made behind didn't load at once"
+if engine_has ../core/downloads.cc ../core/window.cc; then
+  send click 300 340 cmd
+  expect "^browser: tab [0-9]* opened by $opener in the background\$" \
+    "⌘-click on a link to a file didn't open it behind"
+  file=$(behind)
+  expect '^browser: download [0-9]* done popup-file.bin$' "the ⌘-clicked link to a file didn't download"
+  expect "^browser: tab $file closed\$" "the blank tab of a ⌘-clicked download stayed in the sidebar"
+  clicked_download=" A ⌘-clicked link to a file downloads it and leaves no blank tab."
+else
+  echo "skip: ⌘-click on a link to a file: the engine is older than core/downloads.cc's close of the tab it left blank."
+fi
 print_preview() {
   child=""
   for _ in $(seq 50); do
@@ -332,4 +345,4 @@ expect "^browser: today $page\$" "the popup's tab stayed in Today: $(today)"
 ../tools/window-screenshot.sh "$pid" "$out/signed-in.png" || fail "no window to capture"
 exec 3>&-
 quit
-echo "ok: a page's popup opens as a tab in the window, under the page. The page's context menu leaves out what the window can't do and shows in ilo's menu at the click, a dismiss leaves the page free to show the next, and a text field's has its spelling and writing direction items and a Select All that works. Open Link in New Tab opens tabs under the page, after the ones it opened and above the others, which load at once behind and come back after a quit unloaded, a ⌘↩ tab of a page visited before waits to load with the page's title from history, after a quit too, while a window the page makes behind loads at once, and closing one shows the nearest other tab the page opened. Print and ⌘P show print preview centred over the page, at its top, which takes the keys typed and escape closes. Switching or closing a full-screen page's tab ends its full screen and the window's, and closing it shows the tab it opened first. A sign-in popup keeps its opener through the identity site and back, sends the page what it got and closes itself, which the page sees, and the page shows again. Windows: $out/popup.png, $out/link-menu.png, $out/links-behind.png, $out/page-menu.png, $out/print.png, $out/print-key.png, $out/print-key-typed.png, $out/field-page-menu.png, $out/sign-in.png, $out/signed-in.png. The text field's menu: $(grep '^browser: menu shown .*Select All' "$log" | tail -1 | cut -d' ' -f4-)"
+echo "ok: a page's popup opens as a tab in the window, under the page. The page's context menu leaves out what the window can't do and shows in ilo's menu at the click, a dismiss leaves the page free to show the next, and a text field's has its spelling and writing direction items and a Select All that works. Open Link in New Tab opens tabs under the page, after the ones it opened and above the others, which load at once behind and come back after a quit unloaded, a ⌘↩ tab of a page visited before waits to load with the page's title from history, after a quit too, while a window the page makes behind loads at once, and closing one shows the nearest other tab the page opened. Print and ⌘P show print preview centred over the page, at its top, which takes the keys typed and escape closes. Switching or closing a full-screen page's tab ends its full screen and the window's, and closing it shows the tab it opened first. A sign-in popup keeps its opener through the identity site and back, sends the page what it got and closes itself, which the page sees, and the page shows again.${clicked_download:-} Windows: $out/popup.png, $out/link-menu.png, $out/links-behind.png, $out/page-menu.png, $out/print.png, $out/print-key.png, $out/print-key-typed.png, $out/field-page-menu.png, $out/sign-in.png, $out/signed-in.png. The text field's menu: $(grep '^browser: menu shown .*Select All' "$log" | tail -1 | cut -d' ' -f4-)"

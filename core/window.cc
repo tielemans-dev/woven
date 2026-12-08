@@ -1566,14 +1566,17 @@ void Window::CloseTab(bc_id tab, bool discard) {
     return;
   }
   TabStripModel* tabs = in->GetBrowserWindowInterface()->GetTabStripModel();
+  const int index = tabs->GetIndexOfWebContents(contents);
+  if (index == TabStripModel::kNoTab) {
+    return;
+  }
   if (discard) {
     ScriptDialogs::Cancel(contents);
-    tabs->DetachAndDeleteWebContentsAt(tabs->GetIndexOfWebContents(contents));
+    tabs->DetachAndDeleteWebContentsAt(index);
     return;
   }
   UserClosing().Closing(tab);
-  tabs->CloseWebContentsAt(tabs->GetIndexOfWebContents(contents),
-                           TabCloseTypes::CLOSE_USER_GESTURE);
+  tabs->CloseWebContentsAt(index, TabCloseTypes::CLOSE_USER_GESTURE);
 }
 
 void Window::ClosingKept(bc_id tab) {

@@ -14,7 +14,7 @@ use crate::dismissal::{self, By, Why};
 use crate::elevation::Level;
 use crate::motion::{LARGE, large, large_opacity};
 use crate::palette::{self, Float, Palette, STATE_HOVERED, STATE_PRESSED};
-use crate::shell::{keystroke_keys, scaled::scaled};
+use crate::shell::{Command, UserKeys, keystroke_keys, scaled::scaled};
 use crate::tokens::dialog::DIM;
 use crate::tokens::link_preview::{
     BUTTON_GAP, CONTROLS, CONTROLS_GAP, DIM_OPACITY, GLYPH, INSET_MAX, INSET_MIN, INSET_SHARE,
@@ -24,7 +24,7 @@ use crate::tokens::shell::{FAVICON_DRAWN, NAV, SECONDARY};
 use crate::tokens::text::BODY;
 use crate::tooltip::{Anchor, Tip};
 
-actions!(link_preview, [Close, Keep]);
+actions!(link_preview, [Close, Keep, Back, Forward, Reload]);
 
 const OVER_CARD: f32 = CONTROLS + CONTROLS_GAP;
 
@@ -47,6 +47,7 @@ pub trait Host {
     fn hide(&self);
     fn close(&self, tab: u64);
     fn keep(&self, window: u64, tab: u64, archived: Option<u64>);
+    fn step(&self, tab: u64, step: Step);
     fn kept(&self, _window: u64, _archived: Option<u64>, _cx: &mut App) {}
     fn page_color(&self, _window: u64, _cx: &App) -> Option<Rgba> {
         None
@@ -70,7 +71,31 @@ pub enum KeyAction {
     Close,
     Keep,
     CopyUrl,
+    Step(Step),
 }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Step {
+    Back,
+    Forward,
+    Reload,
+}
+
+impl Step {
+    fn action(self) -> Box<dyn gpui::Action> {
+        match self {
+            Step::Back => Box::new(Back),
+            Step::Forward => Box::new(Forward),
+            Step::Reload => Box::new(Reload),
+        }
+    }
+}
+
+const STEPS: [(Command, Step); 3] = [
+    (Command::Back, Step::Back),
+    (Command::Forward, Step::Forward),
+    (Command::Reload, Step::Reload),
+];
 
 pub fn key_action(keystroke: &str, reserved: bool) -> Option<KeyAction> {
     match (keystroke, reserved) {
@@ -79,6 +104,14 @@ pub fn key_action(keystroke: &str, reserved: bool) -> Option<KeyAction> {
         ("shift-cmd-c", false) => Some(KeyAction::CopyUrl),
         _ => None,
     }
+}
+
+pub fn page_key_action(keys: &UserKeys, keystroke: &str, reserved: bool) -> Option<KeyAction> {
+    key_action(keystroke, reserved).or_else(|| {
+        let command = keys.command_for(keystroke, reserved)?;
+        let (_, step) = STEPS.iter().find(|(each, _)| *each == command)?;
+        Some(KeyAction::Step(*step))
+    })
 }
 
 pub fn is_meeting(url: &str) -> bool {
@@ -544,12 +577,18 @@ pub fn open_at(
     show: bool,
     cx: &mut App,
 ) -> Option<WindowHandle<LinkPreview>> {
+    let user = cx.try_global::<UserKeys>().cloned().unwrap_or_default();
     let key = |key, action| crate::shell::view_binding(key, action, "LinkPreview", cx);
-    let mac_keys = [
+    let mut keys = vec![
         key("cmd-w", Box::new(Close)),
         key("cmd-enter", Box::new(Keep)),
     ];
-    cx.bind_keys(mac_keys);
+    for (command, step) in STEPS {
+        for keystroke in user.keys(command) {
+            keys.push(key(keystroke, step.action()));
+        }
+    }
+    cx.bind_keys(keys);
     cx.bind_keys([KeyBinding::new("escape", Close, Some("LinkPreview"))]);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -732,7 +771,11 @@ pub fn key(window: u64, tab: u64, keystroke: &str, reserved: bool, cx: &mut App)
     if !holds {
         return None;
     }
-    update(cx, |preview, _, cx| match key_action(keystroke, reserved) {
+    let action = match cx.try_global::<UserKeys>() {
+        Some(keys) => page_key_action(keys, keystroke, reserved),
+        None => page_key_action(&UserKeys::default(), keystroke, reserved),
+    };
+    update(cx, |preview, _, cx| match action {
         Some(KeyAction::Close) => {
             let why = match keystroke {
                 "escape" => Why::Escape,
@@ -741,6 +784,7 @@ pub fn key(window: u64, tab: u64, keystroke: &str, reserved: bool, cx: &mut App)
             preview.close(dismissal::Close::new(why, By::Keyboard), cx)
         }
         Some(KeyAction::Keep) => preview.keep(keystroke, cx),
+        Some(KeyAction::Step(step)) => preview.step(step),
         Some(KeyAction::CopyUrl) => {
             let (url, tabs) = (preview.preview.as_ref())
                 .map(|shown| (shown.url.clone(), vec![shown.tab, shown.over]))
@@ -760,6 +804,17 @@ pub fn close_over(window: u64, over: u64, cx: &mut App) -> bool {
         };
         shown.undone = true;
         preview.close(dismissal::Close::new(Why::CloseCommand, By::Code), cx)
+    })
+    .unwrap_or(false)
+}
+
+pub fn keep_over(window: u64, over: u64, cx: &mut App) -> bool {
+    update(cx, |preview, _, cx| {
+        let shown = preview.preview.as_ref();
+        if !shown.is_some_and(|shown| shown.window == window && shown.over == over) {
+            return false;
+        }
+        preview.keep("button", cx)
     })
     .unwrap_or(false)
 }
@@ -809,6 +864,15 @@ impl LinkPreview {
 
     fn keep(&mut self, why: &str, cx: &mut Context<Self>) -> bool {
         self.leave(Leave::Keep, why, false, LARGE, cx)
+    }
+
+    fn step(&mut self, step: Step) -> bool {
+        let Some(shown) = (self.preview.as_ref()).filter(|shown| shown.leaving.is_none()) else {
+            return false;
+        };
+        log!("browser: link preview {step:?} {}", shown.tab);
+        self.host.step(shown.tab, step);
+        true
     }
 
     fn leave(
@@ -949,6 +1013,15 @@ impl Render for LinkPreview {
             }))
             .on_action(cx.listener(|preview, _: &Keep, _, cx| {
                 preview.keep("cmd-enter", cx);
+            }))
+            .on_action(cx.listener(|preview, _: &Back, _, _| {
+                preview.step(Step::Back);
+            }))
+            .on_action(cx.listener(|preview, _: &Forward, _, _| {
+                preview.step(Step::Forward);
+            }))
+            .on_action(cx.listener(|preview, _: &Reload, _, _| {
+                preview.step(Step::Reload);
             }))
             .on_mouse_move(|_, _, cx| crate::tooltip::moved(cx))
             .size_full()

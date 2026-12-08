@@ -1558,6 +1558,8 @@ source_set("browser_core") {
 
   if (is_mac) {
     sources += [
+      "platform/history_swipes.h",
+      "platform/mac/history_swipes.mm",
       "platform/mac/keyboard.mm",
       "platform/mac/keychain.mm",
       "platform/mac/native_widget.mm",
@@ -1571,6 +1573,8 @@ source_set("browser_core") {
     deps += [
       ":keychain_item",
       "//chrome/browser:chrome_browser_application_mac",
+      "//chrome/browser/renderer_host:delegate",
+      "//chrome/browser/renderer_host:history_swiper",
       "//ui/events:dom_keyboard_layout",
       "//chrome/browser/webauthn",
       "//components/os_crypt/common:keychain_password_mac",

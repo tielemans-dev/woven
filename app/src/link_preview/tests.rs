@@ -71,6 +71,9 @@ impl Host for Recorder {
             archived.map_or(String::new(), |archived| format!(" of archived {archived}"));
         self.push(format!("keep {window} {tab}{archived}"));
     }
+    fn step(&self, tab: u64, step: Step) {
+        self.push(format!("{step:?} {tab}"));
+    }
     fn kept(&self, window: u64, archived: Option<u64>, _: &mut App) {
         if let Some(archived) = archived {
             self.push(format!("kept archived {archived} in {window}"));
@@ -283,6 +286,49 @@ fn its_keys() {
     assert_eq!(key_action("escape", false), None);
     assert_eq!(key_action("cmd-l", false), None);
     assert_eq!(key_action("cmd-t", true), None);
+}
+
+#[test]
+fn its_page_keys_follow_the_users_keys() {
+    let mut keys = UserKeys::default();
+    let step = |keys: &UserKeys, keystroke| page_key_action(keys, keystroke, false);
+    assert_eq!(step(&keys, "cmd-["), Some(KeyAction::Step(Step::Back)));
+    assert_eq!(step(&keys, "cmd-left"), Some(KeyAction::Step(Step::Back)));
+    assert_eq!(step(&keys, "cmd-]"), Some(KeyAction::Step(Step::Forward)));
+    assert_eq!(step(&keys, "cmd-r"), Some(KeyAction::Step(Step::Reload)));
+    assert_eq!(step(&keys, "cmd-enter"), Some(KeyAction::Keep));
+    assert_eq!(page_key_action(&keys, "cmd-[", true), None);
+    assert_eq!(step(&keys, "cmd-t"), None);
+    keys.set(Command::Back, vec!["ctrl-cmd-j".into()]).unwrap();
+    assert_eq!(step(&keys, "cmd-["), None);
+    assert_eq!(step(&keys, "ctrl-cmd-j"), Some(KeyAction::Step(Step::Back)));
+}
+
+#[gpui::test]
+fn its_page_steps_back_forward_and_reloads(cx: &mut TestAppContext) {
+    let mut shown = Shown::new(cx);
+    let route = |shown: &mut Shown, tab, keystroke: &str| {
+        shown
+            .cx
+            .cx
+            .update(|cx| key(WINDOW, tab, keystroke, false, cx))
+    };
+    assert_eq!(route(&mut shown, TAB, "cmd-["), Some(true));
+    assert_eq!(route(&mut shown, TAB, "cmd-]"), Some(true));
+    assert_eq!(route(&mut shown, OVER, "cmd-r"), Some(true));
+    assert_eq!(shown.calls(), ["Back 7", "Forward 7", "Reload 7"]);
+    let cmd = if crate::shell::OFF_THE_MAC {
+        "ctrl"
+    } else {
+        "cmd"
+    };
+    shown.keys(&format!("{cmd}-["));
+    shown.keys(&format!("{cmd}-]"));
+    shown.keys(&format!("{cmd}-r"));
+    assert_eq!(shown.calls(), ["Back 7", "Forward 7", "Reload 7"]);
+    shown.keys("escape");
+    assert_eq!(route(&mut shown, TAB, "cmd-r"), Some(false));
+    assert!(!shown.calls().iter().any(|call| call.starts_with("Reload")));
 }
 
 #[test]
@@ -819,6 +865,15 @@ fn its_pages_keys_stay_in_it(cx: &mut TestAppContext) {
         Some(true)
     );
     assert_eq!(shown.calls(), ["release", "hide", "close 7", CLOSED]);
+}
+
+#[gpui::test]
+fn it_is_kept_over_its_tab(cx: &mut TestAppContext) {
+    let mut shown = Shown::new(cx);
+    assert!(!shown.cx.cx.update(|cx| keep_over(WINDOW, OVER + 1, cx)));
+    assert!(!shown.cx.cx.update(|cx| keep_over(WINDOW + 1, OVER, cx)));
+    assert!(shown.cx.cx.update(|cx| keep_over(WINDOW, OVER, cx)));
+    assert_eq!(shown.calls(), ["release", "keep 1 7", "hide"]);
 }
 
 #[gpui::test]

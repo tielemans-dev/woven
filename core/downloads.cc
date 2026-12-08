@@ -1,9 +1,11 @@
 #include "browser_core/downloads.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -25,6 +27,7 @@
 #include "browser_core/profiles.h"
 #include "browser_core/space.h"
 #include "browser_core/tab.h"
+#include "browser_core/window.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/download/chrome_download_manager_delegate.h"
 #include "chrome/browser/download/download_crx_util.h"
@@ -40,6 +43,7 @@
 #include "components/pref_registry/pref_registry_syncable.h"
 #include "content/public/browser/download_item_utils.h"
 #include "content/public/browser/download_manager.h"
+#include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/web_contents.h"
 #include "net/base/filename_util.h"
 #include "ui/gfx/codec/png_codec.h"
@@ -194,7 +198,32 @@ class Downloads : public download::AllDownloadItemNotifier::Observer {
     if (state != BC_DOWNLOAD_RUNNING && state != BC_DOWNLOAD_PAUSED) {
       ScheduleAutoArchive();
     }
+    CloseTabLeftBlank(item);
     Changed();
+  }
+
+  void CloseTabLeftBlank(download::DownloadItem* item) {
+    const bool placed = !item->GetTargetFilePath().empty() ||
+                        item->GetState() == download::DownloadItem::CANCELLED;
+    if (!placed || item->IsSavePackageDownload() || !looked_for_blank_.insert(IdOf(item)).second) {
+      return;
+    }
+    content::WebContents* contents = content::DownloadItemUtils::GetWebContents(item);
+    const Tab* tab = contents ? Tab::FromWebContents(contents) : nullptr;
+    if (!tab || AgentSpaceOf(tab->id()) || !contents->GetController().IsInitialNavigation()) {
+      return;
+    }
+    fprintf(stderr, "browser: tab %llu closed, as its link was a download\n",
+            static_cast<unsigned long long>(tab->id()));
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(
+                       [](bc_id id) {
+                         content::WebContents* blank = Tab::FromId(id);
+                         if (blank && blank->GetController().IsInitialNavigation()) {
+                           Window::CloseTab(id, true);
+                         }
+                       },
+                       tab->id()));
   }
 
   struct AgentReport {
@@ -304,6 +333,7 @@ class Downloads : public download::AllDownloadItemNotifier::Observer {
   }
 
   std::vector<std::unique_ptr<download::AllDownloadItemNotifier>> notifiers_;
+  std::set<bc_id> looked_for_blank_;
   bool report_posted_ = false;
   base::WeakPtrFactory<Downloads> weak_factory_{this};
 };

@@ -35,9 +35,13 @@ impl Shell {
         let new = new_download(&self.downloads_seen, first, downloads);
         self.downloads_seen
             .extend(downloads.iter().map(|each| each.id));
-        let Some(id) = new.filter(|_| self.flight_shown()) else {
+        let Some(id) = new else {
             return;
         };
+        if !self.flight_shown() {
+            self.toast_download(cx);
+            return;
+        }
         let from = self.flight_launch(cx);
         self.flight = Some(Flight {
             id,

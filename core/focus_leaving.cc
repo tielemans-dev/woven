@@ -9,8 +9,13 @@
 #include "browser_core/host.h"
 #include "browser_core/tab.h"
 #include "browser_core/window.h"
+#include "build/build_config.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_view_delegate.h"
+
+#if BUILDFLAG(IS_MAC)
+#include "browser_core/platform/history_swipes.h"
+#endif
 
 namespace browser_core {
 namespace {
@@ -49,6 +54,11 @@ class FocusLeavingDelegate : public content::WebContentsViewDelegate {
   void ResetStoredFocus() override { chrome_->ResetStoredFocus(); }
   bool Focus() override { return chrome_->Focus(); }
   void* GetDelegateForHost(content::RenderWidgetHost* render_widget_host, bool is_popup) override {
+#if BUILDFLAG(IS_MAC)
+    if (!is_popup) {
+      return platform::SwipingDelegateFor(render_widget_host);
+    }
+#endif
     return chrome_->GetDelegateForHost(render_widget_host, is_popup);
   }
   void OnPerformingDrop(const content::DropData& drop_data,

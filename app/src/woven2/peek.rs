@@ -36,6 +36,7 @@ impl PeekHost for PeekGlue {
             PeekAction::Split if over != 0 => {
                 engine.open_split_at(&peek.url, over, false, false, cx)
             }
+            PeekAction::OpenTab if link_preview::keep_over(self.window, over, cx) => return,
             PeekAction::OpenTab => Navigator::open_url(engine.as_ref(), &peek.url, cx),
             PeekAction::Split | PeekAction::Close => {}
         }
