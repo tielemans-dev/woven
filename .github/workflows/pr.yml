@@ -570,7 +570,8 @@ jobs:
           SHA: ${{ steps.find.outputs.sha }}
         run: |
           mkdir -p "$RUNNER_TEMP/built"
-          git archive "$SHA" engine/series engine/patches | tar -xf - -C "$RUNNER_TEMP/built"
+          # Git Bash's tar takes C:\ for a remote host's name, so it extracts where it stands.
+          git archive "$SHA" engine/series engine/patches | (cd "$RUNNER_TEMP/built" && tar -xf -)
 
       - if: steps.find.outputs.run != ''
         name: MSVC's and the Windows SDK's headers
@@ -588,7 +589,7 @@ jobs:
       - if: steps.find.outputs.run != ''
         name: Check
         run: |
-          zstd -dc "$RUNNER_TEMP/pack/core-syntax.tar.zst" | tar -xf - -C "$RUNNER_TEMP/pack"
+          zstd -dc "$RUNNER_TEMP/pack/core-syntax.tar.zst" | (cd "$RUNNER_TEMP/pack" && tar -xf -)
           extra=()
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git rev-parse -q --verify HEAD^1 >/dev/null; then
             git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
