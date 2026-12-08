@@ -56,6 +56,40 @@ launch_logged() {
   exec 3> "$out/drive"
 }
 
+if [ -n "${BROWSER_MUTTER:-}" ]; then
+  rm -f "$saved" "$launch_frame"
+  launch_logged "$out/relaunch-a.log" "$page"
+  await '^browser: first frame at ' || fail "the first launch didn't draw under mutter"
+  await '^browser: window opened [0-9]' || fail "the first window didn't open under mutter"
+  quit_app
+  exited
+  [ -s "$saved" ] || fail "the first launch saved no session"
+  for state in maximized fullscreen; do
+    python3 -I -c '
+import json, sys
+with open(sys.argv[2], encoding="utf-8") as f:
+    session = json.load(f)
+for window in session["windows"]:
+    window.pop("maximized", None)
+    window.pop("fullscreen", None)
+    window[sys.argv[1]] = True
+with open(sys.argv[2], "w", encoding="utf-8") as f:
+    json.dump(session, f)
+' "$state" "$saved" || fail "the saved window couldn't be made $state"
+    launch_logged "$out/relaunch-$state.log"
+    await '^browser: restored in ' || fail "the relaunch with a window saved $state didn't restore the Spaces under mutter"
+    await '^browser: first frame at ' || fail "the window saved $state didn't draw under mutter (#3456)"
+    await '^browser: window opened [0-9]' || fail "the window saved $state didn't open under mutter (#3456)"
+    [ "$state" != maximized ] || await '^browser: window maximized true$' ||
+      fail "the window saved maximized came back unmaximized under mutter, which maximizes it (#3464)"
+    kill -0 "$pid" 2>/dev/null || fail "the browser ended after the window saved $state drew under mutter (#3456)"
+    quit_app
+    exited
+  done
+  echo "ok: under mutter, a window saved maximized comes back maximized, and one saved full screen comes back, each reaching its first frame with the browser still running (#3464)."
+  exit 0
+fi
+
 rm -f "$saved" "$launch_frame"
 launch_logged "$out/relaunch-a.log" "$page"
 await_load

@@ -27,9 +27,9 @@ on:
       session:
         description: >-
           Linux: where check.sh runs the app: on X11 under Xvfb or sway's Xwayland, or under Xvfb and KWin,
-          which blurs, then on Wayland with no runs named, or on Wayland alone
+          which blurs, then on Wayland and under GNOME's mutter with no runs named, or on one of those alone
         type: choice
-        options: [xvfb, sway, kwin, wayland]
+        options: [xvfb, sway, kwin, wayland, mutter]
         default: xvfb
       runner:
         description: >-
@@ -790,13 +790,14 @@ jobs:
         run: |
           all=$(sh app/check.sh --runs)
           case $SESSION in
-          wayland) sessions=wayland ;;
-          *) sessions=$SESSION; [ -n "$RUNS" ] || sessions="$SESSION wayland" ;;
+          wayland | mutter) sessions=$SESSION ;;
+          *) sessions=$SESSION; [ -n "$RUNS" ] || sessions="$SESSION wayland mutter" ;;
           esac
           legs=
           for session in $sessions; do
             passing=$LINUX_RUNS
             [ "$session" != wayland ] || passing=$WAYLAND_RUNS
+            [ "$session" != mutter ] || passing=relaunch
             if [ "$EVENT" = schedule ]; then
               [ "$session" = wayland ] || passing="$passing adblock-native"
               [ "$session" != wayland ] || passing="$passing shots"
@@ -813,7 +814,7 @@ jobs:
               todo="$todo $run"
             done
             of=1
-            case $RUNS in ''|all) of=3; [ "$session" != wayland ] || of=2 ;; esac
+            case $RUNS in ''|all) of=3; [ "$session" != wayland ] || of=2; [ "$session" != mutter ] || of=1 ;; esac
             for shard in $(seq "$of"); do
               mine= i=0
               for run in $todo; do
@@ -1001,6 +1002,11 @@ jobs:
         with:
           packages: kwin-x11 x11-utils dbus-bin
 
+      - if: ${{ steps.engine.outputs.found == 'true' && matrix.session == 'mutter' }}
+        uses: ./.github/actions/apt-install
+        with:
+          packages: mutter dbus-daemon
+
       - if: ${{ steps.engine.outputs.found == 'true' && contains(format(' {0} ', matrix.runs), ' updates ') }}
         uses: ./.github/actions/apt-install
         with:
@@ -1139,6 +1145,7 @@ jobs:
           xvfb) export BROWSER_XVFB=1 ;;
           kwin) export BROWSER_XVFB=kwin ;;
           wayland) export BROWSER_WAYLAND=1; where=wayland/ ;;
+          mutter) export BROWSER_WAYLAND=mutter; where=mutter/ ;;
           esac
           dir=$out/$where
           mkdir -p "$dir"
@@ -1180,6 +1187,7 @@ jobs:
           run=$(cat "$RUNNING")
           where=
           [ "$SESSION" != wayland ] || where=wayland/
+          [ "$SESSION" != mutter ] || where=mutter/
           dir=$RUNNER_TEMP/check/$where
           pkill -9 -f "$PWD/build/Browser/" || true
           [ ! -d build/check ] || mv build/check "$dir$run" || true
@@ -1241,6 +1249,7 @@ jobs:
           out=$RUNNER_TEMP/check
           where=
           [ "$SESSION" != wayland ] || where=wayland/
+          [ "$SESSION" != mutter ] || where=mutter/
           crashed=
           if [ -f "$RESULTS" ]; then
             while IFS="$(printf '\t')" read -r run result; do
@@ -1289,7 +1298,7 @@ jobs:
   linux-check:
     needs: [linux-gate, linux-build, linux-shards]
     if: ${{ always() && needs.linux-gate.outputs.check == 'true' && needs.linux-build.result == 'success' }}
-    name: ${{ (inputs.runs != '' || inputs.session == 'sway' || inputs.session == 'kwin' || inputs.session == 'wayland') && 'check (runs asked for)' || 'check' }} on linux
+    name: ${{ (inputs.runs != '' || inputs.session == 'sway' || inputs.session == 'kwin' || inputs.session == 'wayland' || inputs.session == 'mutter') && 'check (runs asked for)' || 'check' }} on linux
     env:
       CHECK_ON: ' on linux'
       CHECK_TITLE: Check on Linux
@@ -1391,6 +1400,10 @@ jobs:
             xvfb) title="Under Xvfb and openbox, on X11." ;;
             sway) title="In a headless sway session, on its Xwayland." ;;
             kwin) title="Under Xvfb and KWin, which blurs, on X11." ;;
+            mutter)
+              where=mutter/
+              title="In a headless mutter session, GNOME's compositor, on Wayland: the relaunches of a window saved maximized and full screen (#3464)."
+              ;;
             wayland)
               where=wayland/
               title="In a headless sway session, on Wayland. The runs not listed aren't driven there yet."
@@ -1464,7 +1477,7 @@ jobs:
 
   flatpak:
     if: >-
-      ${{ !cancelled() && needs.linux-gate.result != 'failure' && (inputs.bundle || inputs.only == 'flatpak' || needs.linux-gate.outputs.check == 'true' && (inputs.runs == '' || inputs.runs == 'all') && inputs.session != 'sway' && inputs.session != 'kwin' && inputs.session != 'wayland') }}
+      ${{ !cancelled() && needs.linux-gate.result != 'failure' && (inputs.bundle || inputs.only == 'flatpak' || needs.linux-gate.outputs.check == 'true' && (inputs.runs == '' || inputs.runs == 'all') && inputs.session != 'sway' && inputs.session != 'kwin' && inputs.session != 'wayland' && inputs.session != 'mutter') }}
     name: flatpak on linux
     needs: linux-gate
     runs-on: ubuntu-24.04
@@ -1825,7 +1838,7 @@ jobs:
 
   linux-report:
     needs: [linux-gate, linux-build, linux-check, flatpak]
-    if: ${{ always() && needs.linux-gate.outputs.check == 'true' && github.ref == 'refs/heads/main' && (github.repository == 'tielemans-dev/woven') && inputs.runs == '' && inputs.session != 'sway' && inputs.session != 'kwin' && inputs.session != 'wayland' }}
+    if: ${{ always() && needs.linux-gate.outputs.check == 'true' && github.ref == 'refs/heads/main' && (github.repository == 'tielemans-dev/woven') && inputs.runs == '' && inputs.session != 'sway' && inputs.session != 'kwin' && inputs.session != 'wayland' && inputs.session != 'mutter' }}
     name: report on linux
     env:
       CHECK_ON: ' on linux'

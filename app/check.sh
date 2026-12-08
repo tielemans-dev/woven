@@ -57,6 +57,7 @@ if [ "$(uname)" = Linux ] && [ -z "${BROWSER_HEADLESS:-}" ]; then
       xdotool mousemove 1279 799
       exec env BROWSER_HEADLESS=xvfb ./check.sh "$@"' sh "$@"
   fi
+  [ "${BROWSER_WAYLAND:-}" != mutter ] || exec ../tools/headless-mutter.sh ./check.sh "$@"
   [ -z "${BROWSER_WAYLAND:-}" ] || exec ../tools/headless.sh --run ./check.sh "$@"
   exec ../tools/headless.sh --x11 --run ./check.sh "$@"
 fi
