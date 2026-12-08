@@ -42,6 +42,15 @@ printf '%s\n' "$manifest" >"$stage/AppxManifest.xml"
 
 makeappx=$(ls -d "/c/Program Files (x86)/Windows Kits/10/bin/"10.*/x64/makeappx.exe 2>/dev/null | sort -V | tail -1)
 [ -n "$makeappx" ] || fail "no makeappx.exe: install the Windows SDK."
+makepri=$(ls -d "/c/Program Files (x86)/Windows Kits/10/bin/"10.*/x64/makepri.exe 2>/dev/null | sort -V | tail -1)
+[ -n "$makepri" ] || fail "no makepri.exe: install the Windows SDK."
+# Windows reads Square44x44Logo.targetsize-N (and its unplated twin) only through resources.pri.
+(cd "$stage" && MSYS2_ARG_CONV_EXCL='*' "$makepri" createconfig /cf priconfig.xml /dq en-US /o &&
+  MSYS2_ARG_CONV_EXCL='*' "$makepri" new /pr "$(cygpath -w "$stage")" /cf priconfig.xml \
+    /mn "$(cygpath -w "$stage/AppxManifest.xml")" /of resources.pri /o) >&2 ||
+  fail "makepri failed."
+[ -f "$stage/resources.pri" ] || fail "makepri wrote no resources.pri."
+rm -f "$stage/priconfig.xml"
 alone=
 [ -f "$stage/chrome.exe" ] || alone=1
 MSYS2_ARG_CONV_EXCL='*' "$makeappx" pack /o ${alone:+/nv} /d "$(cygpath -w "$stage")" \

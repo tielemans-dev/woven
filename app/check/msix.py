@@ -1,4 +1,5 @@
 import ctypes
+import os
 import ctypes.wintypes as w
 import sys
 import winreg
@@ -37,6 +38,17 @@ def tree(key, path, depth):
     return lines
 
 
+def check_icons():
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, f"{REPOSITORY}\\{package}") as root:
+        folder = winreg.QueryValueEx(root, "PackageRootFolder")[0]
+    wanted = ["resources.pri"] + [
+        f"Assets\\Square44x44Logo.targetsize-{size}{suffix}.png"
+        for size in (16, 24, 32, 48) for suffix in ("", "_altform-unplated")]
+    missing = [name for name in wanted if not os.path.isfile(os.path.join(folder, name))]
+    if missing:
+        sys.exit(f"msix: {package} in {folder} lacks {', '.join(missing)}")
+
+
 def prog_id():
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, f"{REPOSITORY}\\{package}") as root:
         for application in subkeys(root):
@@ -61,6 +73,7 @@ SEE_MASK_NOASYNC = 0x100
 SEE_MASK_FLAG_NO_UI = 0x400
 SW_SHOWNORMAL = 1
 
+check_icons()
 progid = prog_id()
 ctypes.windll.ole32.CoInitializeEx(None, 0x2 | 0x4)
 info = SHELLEXECUTEINFOW()

@@ -6,6 +6,8 @@ from PIL import Image, ImageChops, ImageDraw
 PLATE = (243, 240, 232, 255)
 INK = (22, 22, 24, 255)
 SIZE = 1024
+# Windows picks these for the taskbar, Start and title bar; the unplated twin is the same art.
+TARGET_SIZES = [16, 24, 32, 48]
 RADIUS = 0.2 * SIZE
 OUTLINES = Path(__file__).resolve().parents[3] / "branding" / "outline"
 
@@ -33,6 +35,9 @@ def main() -> None:
     assets.mkdir(exist_ok=True)
     for name, size in [("Square44x44Logo", 44), ("Square150x150Logo", 150), ("StoreLogo", 50)]:
         icon(size).save(assets / f"{name}.png", optimize=True)
+    for size in TARGET_SIZES:
+        for suffix in ("", "_altform-unplated"):
+            icon(size).save(assets / f"Square44x44Logo.targetsize-{size}{suffix}.png", optimize=True)
     sizes = [16, 20, 24, 32, 40, 48, 64, 256]
     icon(256).save(
         assets / "woven.ico",
