@@ -1363,6 +1363,7 @@ BC_EXPORT void bc_window_page_moving(bc_id window, bool moving);
 
 BC_EXPORT void bc_window_set_page_scale(bc_id window, double scale);
 
+// A tab of 0 shows the empty page.
 BC_EXPORT void bc_window_select(bc_id window, bc_id tab);
 
 BC_EXPORT void bc_window_focus_page(bc_id window);

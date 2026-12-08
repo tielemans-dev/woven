@@ -966,3 +966,130 @@ fn reading() -> Folders {
         ..Default::default()
     }
 }
+
+fn picks(host: &Recorder) -> Vec<String> {
+    host.take()
+        .into_iter()
+        .filter(|call| call.starts_with("select "))
+        .collect()
+}
+
+fn show(shell: &Entity<Shell>, cx: &mut TestAppContext, tabs: &[u64]) {
+    for &tab in tabs {
+        shell.update(cx, |shell, cx| shell.set_selected(tab, cx));
+    }
+}
+
+#[gpui::test]
+fn closing_a_today_tab_shows_the_tab_used_before_not_its_neighbour(cx: &mut TestAppContext) {
+    let (shell, host) = plain(cx, vec![10, 11, 12, 13]);
+    show(&shell, cx, &[10, 13, 11]);
+    host.take();
+    shell.update(cx, |shell, cx| shell.close_tab(11, false, cx));
+    assert_eq!(picks(&host), ["select 13"]);
+    assert_eq!(host.take_edits(), ["close 11"]);
+}
+
+#[gpui::test]
+fn closing_a_pinned_tab_shows_the_tab_used_before(cx: &mut TestAppContext) {
+    let (shell, host) = window(cx, vec![5, 6], vec![10, 11], Folders::default(), Vec::new());
+    show(&shell, cx, &[11, 10, 5]);
+    host.take();
+    shell.update(cx, |shell, cx| shell.close_tab(5, false, cx));
+    assert_eq!(picks(&host), ["select 10"]);
+}
+
+#[gpui::test]
+fn closing_a_favorite_shows_the_tab_used_before(cx: &mut TestAppContext) {
+    let (shell, host) = plain(cx, vec![10, 11]);
+    shell.update(cx, |shell, cx| shell.set_favorites(vec![(90, 1)], cx));
+    show(&shell, cx, &[10, 11, 90]);
+    host.take();
+    shell.update(cx, |shell, cx| shell.close_tab(90, false, cx));
+    assert_eq!(picks(&host), ["select 11"]);
+}
+
+#[gpui::test]
+fn closing_a_tab_in_a_closed_folder_shows_the_tab_used_before(cx: &mut TestAppContext) {
+    let folders = Folders {
+        folders: HashMap::from([(5, ("Reading".into(), false))]),
+        parents: HashMap::from([(11, 5), (12, 5)]),
+        ..Default::default()
+    };
+    let (shell, host) = window(cx, Vec::new(), vec![5, 10, 11, 12], folders, Vec::new());
+    show(&shell, cx, &[12, 10, 11]);
+    host.take();
+    shell.update(cx, |shell, cx| shell.close_tab(11, false, cx));
+    assert_eq!(picks(&host), ["select 10"]);
+}
+
+#[gpui::test]
+fn closing_a_split_shows_the_tab_used_before_either_pane(cx: &mut TestAppContext) {
+    let split = Split {
+        tabs: vec![10, 11],
+        ..Default::default()
+    };
+    let (shell, host) = window(
+        cx,
+        Vec::new(),
+        vec![10, 11, 12, 13],
+        Folders::default(),
+        vec![split],
+    );
+    show(&shell, cx, &[13, 12, 11, 10]);
+    host.take();
+    shell.update(cx, |shell, cx| shell.close_tab(10, true, cx));
+    assert_eq!(picks(&host), ["select 12"]);
+}
+
+#[gpui::test]
+fn a_tab_opened_from_a_link_and_closed_straight_away_goes_back_to_its_opener(
+    cx: &mut TestAppContext,
+) {
+    let (shell, host) = plain(cx, vec![10, 11, 12]);
+    show(&shell, cx, &[11, 12]);
+    report(&shell, cx, Vec::new(), vec![10, 11, 12, 13]);
+    show(&shell, cx, &[13]);
+    host.take();
+    shell.update(cx, |shell, cx| shell.close_tab(13, false, cx));
+    assert_eq!(picks(&host), ["select 12"]);
+}
+
+#[gpui::test]
+fn a_space_with_no_tab_used_before_rests_on_its_empty_page(cx: &mut TestAppContext) {
+    let (shell, host) = plain(cx, vec![10, 11]);
+    show(&shell, cx, &[10]);
+    host.take();
+    shell.update(cx, |shell, cx| shell.close_tab(10, false, cx));
+    assert_eq!(picks(&host), ["select 0"]);
+}
+
+#[gpui::test]
+fn a_tab_used_in_another_space_is_not_the_tab_used_before(cx: &mut TestAppContext) {
+    let (shell, host) = plain(cx, vec![10, 11]);
+    show(&shell, cx, &[10, 11]);
+    shell.update(cx, |shell, cx| {
+        shell.set_tabs(2, Vec::new(), vec![20], Vec::new(), Folders::default(), cx)
+    });
+    show(&shell, cx, &[20, 11]);
+    host.take();
+    shell.update(cx, |shell, cx| shell.close_tab(11, false, cx));
+    assert_eq!(picks(&host), ["select 10"]);
+}
+
+#[gpui::test]
+fn fast_repeated_close_waits_for_each_pick_and_skips_no_tab(cx: &mut TestAppContext) {
+    let (shell, host) = plain(cx, vec![10, 11, 12]);
+    show(&shell, cx, &[10, 11, 12]);
+    host.take();
+    shell.update(cx, |shell, cx| {
+        shell.close_shown(cx);
+        shell.close_shown(cx);
+    });
+    assert_eq!(host.take_edits(), ["close 12"]);
+    assert_eq!(picks(&host), ["select 11"]);
+    report(&shell, cx, Vec::new(), vec![10, 11]);
+    show(&shell, cx, &[11]);
+    assert_eq!(host.take_edits(), ["close 11"]);
+    assert_eq!(picks(&host), ["select 10"]);
+}

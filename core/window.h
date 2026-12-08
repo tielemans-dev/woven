@@ -160,6 +160,7 @@ class Window : public web_modal::WebContentsModalDialogHost,
   void SetPageMoving(bool moving);
   void SetPageScale(double scale);
   void Select(bc_id tab);
+  void ShowEmptyPage() { ShowNothing(); }
   void GiveKeyboardToPage();
   void GiveKeyboardToPageEnd(bool last);
   void OverlayTakesKeyboard(bool takes);

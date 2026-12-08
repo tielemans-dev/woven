@@ -70,6 +70,10 @@ Measured Arc 1.170 and Dia geometry and timing constants (woven's visual look—
 | Overlays, toast, find, zoom | Child windows over the page (`AGENTS.md` › Over the page); anchored panel grid (Ardia placeholder): 16 inset, radius 12, 32-tall rows, 8 from card edges; Toast 46.5 tall, 8 in at focused pane top-right (5 s default, pauses on hover/focus/inactive); Find bar `300 × 32`, 10 in, 1 frame; Zoom HUD 41.5 tall, 8 in, 5 s; Link target expands full URL after 1.5 s hover | Arc 1.170.0 cap, rec; Arc help; Ardia |
 | Mini Player & Downloads | Mini Player rest: 6 pt corners, 1 pt white 0.17 rim, ~125 ms appear; hover: black 0.35 scrim (200 ms), buttons `28 × 28` / `29 × 28` (12 in); throw: `> 350 pt/s` or `> 6 pt`, corner ±45°, 10 in, spring 0.9 s / ζ 0.9, 40 pt side catch; Downloads recent hover: 0.2 s delay, up to 4 items, 25 ms stagger; fly-in: 1.10 s parabola topping +90 pt | Dia 1.50.1 rec, 1.53.0 bin; Arc 1.17x RE; owner #2099 |
 
+### Closing the shown tab
+
+One rule for every ⌘W on the shown tab (Today, pinned, favorite, a tab in a folder or split): show the tab used before it in this Space, the head of the most-recent list ⌃Tab reads. The list glides to it as it does for any pick. With no such tab left, the Space rests on its empty page. A repeated ⌘W waits for each pick and skips no tab. Arc shows "the tab used before" the same way; Chrome's opener rule no longer applies.
+
 ### Undo, everywhere
 
 Cross-cutting rule (ours; Arc undoes only Clear and Delete Space, owner's call): ⌘Z / ⇧⌘Z undo and redo across the window's one 100-edit history covering tab close, Clear, move, pin/unpin, favorite, folder, split, rename, Space delete/reorder and archive actions. Edit menu names the step ("Undo Move to Space") and falls back to the page's undo when empty. Private windows keep undo in memory only; quitting ends history. Only irreversible actions ask before acting (Clear History, deleting a profile, removing an extension, clearing kept agent threads).

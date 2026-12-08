@@ -1144,7 +1144,7 @@ impl Shell {
         }
         if !self.chosen.is_empty() {
             self.close_chosen(cx);
-        } else if self.selected != 0 && !self.tab_open(self.selected) {
+        } else if self.selected != 0 && (!self.tab_open(self.selected) || self.pick_pending()) {
             let presses = match self.close_waits {
                 Some((space, presses)) if space == self.space => presses,
                 _ => 0,

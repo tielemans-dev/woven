@@ -203,6 +203,10 @@ void bc_window_set_page_scale(bc_id window_id, double scale) {
 void bc_window_select(bc_id window_id, bc_id tab) {
   browser_core::HandoverClicked();
   if (browser_core::Window* window = browser_core::Window::FromId(window_id)) {
+    if (!tab) {
+      window->ShowEmptyPage();
+      return;
+    }
     const bc_id was = window->selected();
     browser_core::Space* from = browser_core::Space::Holding(was);
     browser_core::Space* to = browser_core::Space::Holding(tab);
