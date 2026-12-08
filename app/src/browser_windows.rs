@@ -205,7 +205,7 @@ pub(crate) fn update_window_in<R>(
 }
 
 pub(crate) fn tab_window(tab: u64, cx: &App) -> Option<BrowserWindow> {
-    let core = unsafe { bc::bc_tab_window(tab) };
+    let core = bc_safe::tab_window(tab);
     WINDOWS.with_borrow(|windows| {
         let shows = |window: &&BrowserWindow| {
             window
@@ -269,7 +269,7 @@ pub(crate) fn ns_view(window: &Window) -> *mut c_void {
 }
 
 pub(crate) fn set_page_frame(window: bc::bc_id, (frame, radius): (Bounds<Pixels>, f32)) {
-    unsafe { bc::bc_window_set_page_frame(window, rect(frame), f64::from(radius)) };
+    bc_safe::window_set_page_frame(window, rect(frame), f64::from(radius));
 }
 
 pub(crate) fn set_frames(
@@ -280,7 +280,7 @@ pub(crate) fn set_frames(
 ) {
     set_page_frame(window, page);
     let panel = shell.side_panel_page(viewport).unwrap_or_default();
-    unsafe { bc::bc_window_set_side_panel_frame(window, rect(panel)) };
+    bc_safe::window_set_side_panel_frame(window, rect(panel));
 }
 
 pub(crate) fn rect(bounds: Bounds<Pixels>) -> bc::bc_rect {

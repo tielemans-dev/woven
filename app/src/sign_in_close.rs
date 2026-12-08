@@ -66,7 +66,7 @@ pub(crate) fn tab_loaded(tab: u64, url: &str, cx: &mut App) {
     let signed_in = sign_in_done(&before, url);
     if signed_in {
         log!("browser: tab {tab} page forgotten");
-        unsafe { bc::bc_tab_forget_page(tab) };
+        bc_safe::tab_forget_page(tab);
     }
     let done = sign_in_close() && signed_in;
     update_window_in(window, cx, |shell, cx| shell.set_little_closing(done, cx));
@@ -81,7 +81,7 @@ pub(crate) fn tab_loaded(tab: u64, url: &str, cx: &mut App) {
         let open = WINDOWS.with_borrow(|windows| windows.iter().any(|w| w.id == window));
         if still && open && sign_in_close() {
             log!("browser: little window {window} closed after its sign-in");
-            unsafe { bc::bc_window_close(window) };
+            bc_safe::window_close(window);
         }
     })
     .detach();

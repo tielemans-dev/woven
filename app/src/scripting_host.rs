@@ -86,7 +86,7 @@ extern "C" fn windows(out: *mut u64, capacity: usize) -> usize {
             .map(|window| window.id)
             .collect()
     });
-    let front_to_back: Vec<u64> = (crate::ids(bc::bc_windows).into_iter())
+    let front_to_back: Vec<u64> = (bc_safe::windows().into_iter())
         .filter(|window| open.contains(window))
         .collect();
     ids_out(&front_to_back, out, capacity)
@@ -97,7 +97,7 @@ extern "C" fn window_space(window: u64) -> u64 {
 }
 
 extern "C" fn window_tab(window: u64) -> u64 {
-    let tab = unsafe { bc::bc_window_selected(window) };
+    let tab = bc_safe::window_selected(window);
     update_window(window, |shell, _| users_tab(shell, tab).then_some(tab))
         .flatten()
         .unwrap_or(0)
@@ -226,7 +226,7 @@ extern "C" fn new_tab(
     }
     if window == 0 {
         let shown = open_links_in(front().0, &[url]).unwrap_or(front().0);
-        return unsafe { bc::bc_window_selected(shown) };
+        return bc_safe::window_selected(shown);
     }
     if space != 0
         && !update_window(window, |shell, cx| shell.script_show_space(space, cx)).unwrap_or(false)
@@ -235,7 +235,7 @@ extern "C" fn new_tab(
     }
     let tab = open_tab_behind(window, &url, false);
     if tab != 0 {
-        unsafe { bc::bc_window_select(window, tab) };
+        bc_safe::window_select(window, tab);
     }
     tab
 }

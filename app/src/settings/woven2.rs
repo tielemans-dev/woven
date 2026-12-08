@@ -6,12 +6,12 @@ use browser::woven2_settings::{self, AppHost, AppSwitch, Services};
 use gpui::App;
 use woven_ui::settings::SettingsRoom;
 
-use crate::bc;
+use browser::bc_safe;
 
 struct Glue;
 
 fn front_profile(cx: &App) -> u64 {
-    unsafe { bc::bc_space_profile(crate::bar_host::front_space(cx)) }
+    bc_safe::space_profile(crate::bar_host::front_space(cx))
 }
 
 impl AppHost for Glue {

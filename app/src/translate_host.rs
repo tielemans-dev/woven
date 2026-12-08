@@ -146,13 +146,13 @@ pub(crate) fn translate(tab: u64, from: &str, to: &str) {
     };
     READS.with_borrow_mut(|reads| reads.insert(tab, read));
     log!("browser: translating {tab} from {from} to {to}");
-    unsafe { bc::bc_tab_translate_read(tab, request) };
+    bc_safe::tab_translate_read(tab, request);
 }
 
 pub(crate) fn use_original(tab: u64) {
     READS.with_borrow_mut(|reads| reads.remove(&tab));
     log!("browser: original {tab}");
-    unsafe { bc::bc_tab_translate_revert(tab) };
+    bc_safe::tab_translate_revert(tab);
 }
 
 pub(crate) fn open_settings() {
@@ -223,8 +223,7 @@ pub(crate) unsafe extern "C" fn tab_translate_texts(
             }
             match translated {
                 Ok(json) => {
-                    let json = CString::new(json).unwrap_or_default();
-                    unsafe { bc::bc_tab_translate_show(tab, request, json.as_ptr()) };
+                    bc_safe::tab_translate_show(tab, request, &json);
                     finish(tab, Translation::Translated);
                 }
                 Err(translation) => finish(tab, translation),

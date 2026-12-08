@@ -10,12 +10,12 @@ pub(crate) fn launch_layout_path() -> String {
 
 pub(crate) fn quit_because(why: &str) {
     log!("browser: quit for {why}");
-    unsafe { bc::bc_quit() };
+    bc_safe::quit();
 }
 
 pub(crate) fn restart_because(why: &str) {
     log!("browser: restart for {why}");
-    unsafe { bc::bc_restart() };
+    bc_safe::restart();
 }
 
 pub(crate) unsafe extern "C" fn quit_going_ahead(_: *mut c_void, restarting: bool) -> bool {
@@ -52,7 +52,7 @@ pub(crate) unsafe extern "C" fn stopping(_: *mut c_void) {
 
 pub(crate) fn restart_browser(cx: &mut App) {
     cx.defer(save_launch_picture);
-    unsafe { bc::bc_restart() };
+    bc_safe::restart();
 }
 
 pub(crate) extern "C" fn launch_picture_on_resigning() {
@@ -97,7 +97,7 @@ pub(crate) fn save_launch_picture(cx: &mut App) {
         return;
     };
     save_launch_frame(window.ui_view);
-    if !unsafe { bc::bc_restore_windows() } {
+    if !bc_safe::restore_windows() {
         forget_launch_pictures();
         log!("browser: launch picture not taken");
         return;

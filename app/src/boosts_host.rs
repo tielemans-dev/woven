@@ -24,30 +24,15 @@ pub(crate) fn show(changes: Vec<boosts::Change>) {
                 continue;
             }
         };
-        let (Ok(site), Ok(css)) = (CString::new(change.site.as_str()), CString::new(css)) else {
-            continue;
-        };
-        log!(
-            "browser: boost shown {} ({} bytes)",
-            change.site,
-            css.as_bytes().len()
-        );
-        unsafe { bc::bc_profile_set_boost(change.profile, site.as_ptr(), css.as_ptr()) };
+        if bc_safe::profile_set_boost(change.profile, &change.site, &css).is_some() {
+            log!("browser: boost shown {} ({} bytes)", change.site, css.len());
+        }
     }
 }
 
 pub(crate) fn set_arrangement(profile: u64, site: &str, bytes: &str) -> boosts::Arranged {
-    let Ok(site_c) = CString::new(site) else {
+    let Some(state) = bc_safe::profile_set_arrangement(profile, site, bytes) else {
         return boosts::Arranged::Refused;
-    };
-    let state = match bytes.is_empty() {
-        true => unsafe {
-            bc::bc_profile_set_arrangement(profile, site_c.as_ptr(), std::ptr::null(), 0)
-        },
-        false => unsafe {
-            let bytes_ptr = bytes.as_ptr().cast::<c_char>();
-            bc::bc_profile_set_arrangement(profile, site_c.as_ptr(), bytes_ptr, bytes.len())
-        },
     };
     let state = match state as u32 {
         bc::BC_ARRANGEMENT_ON => boosts::Arranged::On,
@@ -63,12 +48,8 @@ pub(crate) fn set_arrangement(profile: u64, site: &str, bytes: &str) -> boosts::
 }
 
 pub(crate) fn keep_arrangement(profile: u64, site: &str, bytes: &str) -> bool {
-    let Ok(site_c) = CString::new(site) else {
+    let Some(kept) = bc_safe::profile_turn_on_arrangement(profile, site, bytes) else {
         return false;
-    };
-    let bytes_ptr = bytes.as_ptr().cast::<c_char>();
-    let kept = unsafe {
-        bc::bc_profile_turn_on_arrangement(profile, site_c.as_ptr(), bytes_ptr, bytes.len())
     };
     log!(
         "browser: arrangement for {site} ({} bytes) kept {kept}",
@@ -87,7 +68,7 @@ pub(crate) fn set_arrange_lift() {
         shadow_y: lift.shadow_y.into(),
         shadow_blur: lift.shadow_blur.into(),
     };
-    unsafe { bc::bc_arrange_set_lift(&lift) };
+    bc_safe::arrange_set_lift(&lift);
 }
 
 pub(crate) unsafe extern "C" fn tab_arrange_ended(_: *mut c_void, tab: bc::bc_id) {

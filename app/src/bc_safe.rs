@@ -3,7 +3,10 @@ use std::ffi::{CStr, CString, c_char, c_void};
 use crate::bc;
 use crate::import::found::{Address, Page};
 
+pub use bc::bc_arrange_lift as ArrangeLift;
+pub use bc::bc_host as Host;
 pub use bc::bc_id as Id;
+pub use bc::bc_key as Key;
 pub use bc::bc_rect as Rect;
 pub use bc::bc_sync_activity as SyncActivity;
 
@@ -781,6 +784,497 @@ pub fn link_card_cancel(card: u64) {
     unsafe { bc::bc_link_card_cancel(card) }
 }
 
+fn grown_bytes(mut get: impl FnMut(*mut u8, usize) -> usize) -> Vec<u8> {
+    let mut capacity = 0;
+    loop {
+        let mut bytes = vec![0u8; capacity];
+        let length = get(bytes.as_mut_ptr(), bytes.len());
+        if length < capacity {
+            bytes.truncate(length);
+            return bytes;
+        }
+        capacity = length + 1;
+    }
+}
+
+fn path_texts(paths: &[std::path::PathBuf]) -> Option<Vec<CString>> {
+    (paths.iter())
+        .map(|path| CString::new(path.to_str()?).ok())
+        .collect()
+}
+
+pub fn windows() -> Vec<Id> {
+    ids(bc::bc_windows)
+}
+
+pub fn window_selected(window: Id) -> Id {
+    unsafe { bc::bc_window_selected(window) }
+}
+
+pub fn quit() {
+    unsafe { bc::bc_quit() }
+}
+
+pub fn restart() {
+    unsafe { bc::bc_restart() }
+}
+
+pub fn hold_keys(in_core: bool) {
+    unsafe { bc::bc_hold_keys(in_core) }
+}
+
+unsafe extern "C" fn held_keys_trampoline<F: FnMut(&[Key])>(
+    context: *mut c_void,
+    keys: *const Key,
+    count: usize,
+) {
+    let take = unsafe { &mut *context.cast::<F>() };
+    match count {
+        0 => take(&[]),
+        _ => take(unsafe { std::slice::from_raw_parts(keys, count) }),
+    }
+}
+
+pub fn give_held_keys<F: FnMut(&[Key])>(mut take: F) {
+    unsafe { bc::bc_give_held_keys(Some(held_keys_trampoline::<F>), (&raw mut take).cast()) }
+}
+
+pub fn drop_held_keys() {
+    unsafe { bc::bc_give_held_keys(None, std::ptr::null_mut()) }
+}
+
+pub fn window_ui_takes_keyboard(window: Id) {
+    unsafe { bc::bc_window_ui_takes_keyboard(window) }
+}
+
+pub fn window_ui_holds_keyboard(window: Id) {
+    unsafe { bc::bc_window_ui_holds_keyboard(window) }
+}
+
+pub fn window_keyboard_is_ui(window: Id) -> bool {
+    unsafe { bc::bc_window_keyboard_is_ui(window) }
+}
+
+pub fn window_ui_text_input(window: Id, focused: bool, x: f64, y: f64, height: f64) {
+    unsafe { bc::bc_window_ui_text_input(window, focused, x, y, height) }
+}
+
+pub fn wayland_display(dispatched: extern "C" fn()) -> *mut c_void {
+    let dispatched: unsafe extern "C" fn() = dispatched;
+    unsafe { bc::bc_wayland_display(Some(dispatched)) }
+}
+
+pub fn display_scale() -> f64 {
+    unsafe { bc::bc_display_scale() }
+}
+
+pub fn answer_clipboard_requests() {
+    unsafe { bc::bc_answer_clipboard_requests() }
+}
+
+pub fn main(args: &[CString], host: &Host) -> i32 {
+    let mut argv: Vec<*const c_char> = args.iter().map(|arg| arg.as_ptr()).collect();
+    unsafe { bc::bc_main(argv.len() as i32, argv.as_mut_ptr(), host) }
+}
+
+pub fn window_set_page_frame(window: Id, frame: Rect, corner_radius: f64) {
+    unsafe { bc::bc_window_set_page_frame(window, frame, corner_radius) }
+}
+
+pub fn window_set_side_panel_frame(window: Id, frame: Rect) {
+    unsafe { bc::bc_window_set_side_panel_frame(window, frame) }
+}
+
+pub fn window_answer_downloads(window: Id, cancel: bool) {
+    unsafe { bc::bc_window_answer_downloads(window, cancel) }
+}
+
+pub fn extension_answer(question: Id, accept: bool) {
+    unsafe { bc::bc_extension_answer(question, accept) }
+}
+
+pub fn tab_recent_fetch(tab: Id) {
+    unsafe { bc::bc_tab_recent_fetch(tab) }
+}
+
+pub fn tab_element_at(tab: Id, x: f64, y: f64) {
+    unsafe { bc::bc_tab_element_at(tab, x, y) }
+}
+
+pub fn tab_capture(tab: Id, request: u64, full_page: bool, rect: Rect) {
+    unsafe { bc::bc_tab_capture(tab, request, full_page, rect) }
+}
+
+pub fn tab_capture_end(tab: Id) {
+    unsafe { bc::bc_tab_capture_end(tab) }
+}
+
+pub fn board_add_capture(profile: Id, id: &str, png: &[u8]) -> bool {
+    let Some(id) = c_text(id) else {
+        return false;
+    };
+    unsafe { bc::bc_board_add_capture(profile, id.as_ptr(), png.as_ptr(), png.len()) }
+}
+
+pub fn tab_translate_read(tab: Id, request: u64) {
+    unsafe { bc::bc_tab_translate_read(tab, request) }
+}
+
+pub fn tab_translate_revert(tab: Id) {
+    unsafe { bc::bc_tab_translate_revert(tab) }
+}
+
+pub fn tab_translate_show(tab: Id, request: u64, texts: &str) {
+    let texts = c_text_or_blank(texts);
+    unsafe { bc::bc_tab_translate_show(tab, request, texts.as_ptr()) }
+}
+
+pub fn profile_set_boost(profile: Id, site: &str, css: &str) -> Option<()> {
+    let (site, css) = (c_text(site)?, c_text(css)?);
+    unsafe { bc::bc_profile_set_boost(profile, site.as_ptr(), css.as_ptr()) };
+    Some(())
+}
+
+pub fn profile_set_arrangement(profile: Id, site: &str, bytes: &str) -> Option<i32> {
+    let site = c_text(site)?;
+    Some(match bytes.is_empty() {
+        true => unsafe {
+            bc::bc_profile_set_arrangement(profile, site.as_ptr(), std::ptr::null(), 0)
+        },
+        false => unsafe {
+            let bytes_ptr = bytes.as_ptr().cast::<c_char>();
+            bc::bc_profile_set_arrangement(profile, site.as_ptr(), bytes_ptr, bytes.len())
+        },
+    })
+}
+
+pub fn profile_turn_on_arrangement(profile: Id, site: &str, bytes: &str) -> Option<bool> {
+    let site = c_text(site)?;
+    let bytes_ptr = bytes.as_ptr().cast::<c_char>();
+    Some(unsafe {
+        bc::bc_profile_turn_on_arrangement(profile, site.as_ptr(), bytes_ptr, bytes.len())
+    })
+}
+
+pub fn arrange_set_lift(lift: &ArrangeLift) {
+    unsafe { bc::bc_arrange_set_lift(lift) }
+}
+
+pub fn window_suggest(window: Id, site: Option<&str>, text: &str, complete: bool) -> Option<()> {
+    let site = site.map(CString::new).transpose().ok()?;
+    let site = site.as_ref().map_or(std::ptr::null(), |site| site.as_ptr());
+    let text = c_text(text)?;
+    unsafe { bc::bc_window_suggest(window, site, text.as_ptr(), complete) };
+    Some(())
+}
+
+pub fn typed_url(window: Id, text: &str) -> Option<String> {
+    url_for(text, |text, url, capacity| unsafe {
+        bc::bc_typed_url(window, text, url, capacity)
+    })
+}
+
+pub fn search_url_for_site(window: Id, site: Option<&str>, text: &str) -> Option<String> {
+    let site = site.map(CString::new).transpose().ok()?;
+    let site = site.as_ref().map_or(std::ptr::null(), |site| site.as_ptr());
+    url_for(text, |text, url, capacity| unsafe {
+        bc::bc_search_url(window, site, text, url, capacity)
+    })
+}
+
+pub fn tab_navigate_typed(tab: Id, url: &str, typed: &str) -> Option<()> {
+    let (url, typed) = (c_text(url)?, c_text(typed)?);
+    unsafe { bc::bc_tab_navigate_typed(tab, url.as_ptr(), typed.as_ptr()) };
+    Some(())
+}
+
+pub fn send_daily_count(
+    version: &str,
+    channel: &str,
+    first: bool,
+    weekly: bool,
+    monthly: bool,
+    sent: unsafe extern "C" fn(*mut c_void, bool),
+) {
+    let version = c_text_or_blank(version);
+    let channel = c_text_or_blank(channel);
+    unsafe {
+        bc::bc_send_daily_count(
+            version.as_ptr(),
+            channel.as_ptr(),
+            first,
+            weekly,
+            monthly,
+            Some(sent),
+            std::ptr::null_mut(),
+        )
+    }
+}
+
+pub fn tab_has_pinned_url(tab: Id) -> bool {
+    unsafe { bc::bc_tab_pinned_url(tab, std::ptr::null_mut(), 0) > 0 }
+}
+
+pub fn tab_set_pinned(tab: Id, pinned: bool) {
+    unsafe { bc::bc_tab_set_pinned(tab, pinned) }
+}
+
+pub fn tab_set_muted(tab: Id, muted: bool) {
+    unsafe { bc::bc_tab_set_muted(tab, muted) }
+}
+
+pub fn tab_separate(tab: Id) {
+    unsafe { bc::bc_tab_separate(tab) }
+}
+
+pub fn tab_keep_nothing(tab: Id) {
+    unsafe { bc::bc_tab_keep_nothing(tab) }
+}
+
+pub fn tab_read_text(tab: Id, request: u64) {
+    unsafe { bc::bc_tab_read_text(tab, request) }
+}
+
+pub fn tab_hand_back(tab: Id) -> bool {
+    unsafe { bc::bc_tab_hand_back(tab) }
+}
+
+pub fn tab_give_to_agent(tab: Id, space: Id) -> bool {
+    unsafe { bc::bc_tab_give_to_agent(tab, space) }
+}
+
+pub fn tab_may_be_given(tab: Id) -> bool {
+    unsafe { bc::bc_tab_may_be_given(tab) }
+}
+
+pub fn tab_return_from_agent(tab: Id) -> bool {
+    unsafe { bc::bc_tab_return_from_agent(tab) }
+}
+
+pub fn space_delete(space: Id) {
+    unsafe { bc::bc_space_delete(space) };
+}
+
+pub fn space_create_for_agent(
+    name: &str,
+    agent: &str,
+    agent_name: &str,
+    profile: Id,
+) -> Option<Id> {
+    let (name, agent, agent_name) = (c_text(name)?, c_text(agent)?, c_text(agent_name)?);
+    Some(unsafe {
+        bc::bc_space_create_for_agent(name.as_ptr(), agent.as_ptr(), agent_name.as_ptr(), profile)
+    })
+}
+
+pub fn space_create_for_agent_private(
+    name: &str,
+    agent: &str,
+    agent_name: &str,
+    like: Id,
+) -> Option<Id> {
+    let (name, agent, agent_name) = (c_text(name)?, c_text(agent)?, c_text(agent_name)?);
+    Some(unsafe {
+        bc::bc_space_create_for_agent_private(
+            name.as_ptr(),
+            agent.as_ptr(),
+            agent_name.as_ptr(),
+            like,
+        )
+    })
+}
+
+pub fn folder_create_today(space: Id, name: &str, tabs: &[Id]) -> Option<Id> {
+    let name = c_text(name)?;
+    Some(unsafe { bc::bc_folder_create_today(space, name.as_ptr(), tabs.as_ptr(), tabs.len()) })
+}
+
+pub fn profile_pick_for_site(profiles: &[Id], url: &str, request: u64) -> Option<()> {
+    let url = c_text(url)?;
+    unsafe {
+        bc::bc_profile_pick_for_site(profiles.as_ptr(), profiles.len(), url.as_ptr(), request)
+    };
+    Some(())
+}
+
+pub fn profile_read(
+    profile: Id,
+    read: u64,
+    url: &str,
+    max_bytes: usize,
+    timeout_ms: i64,
+) -> Option<()> {
+    let url = c_text(url)?;
+    unsafe { bc::bc_profile_read(profile, read, url.as_ptr(), max_bytes, timeout_ms) };
+    Some(())
+}
+
+pub fn agent_pause_media(agent: &str) -> Option<()> {
+    let agent = c_text(agent)?;
+    unsafe { bc::bc_agent_pause_media(agent.as_ptr()) };
+    Some(())
+}
+
+pub fn agent_list_tabs(agent: &str) -> Vec<Id> {
+    let Some(agent) = c_text(agent) else {
+        return Vec::new();
+    };
+    let list =
+        |tabs: *mut Id, capacity| unsafe { bc::bc_agent_list_tabs(agent.as_ptr(), tabs, capacity) };
+    let mut tabs = vec![0; list(std::ptr::null_mut(), 0)];
+    let count = list(tabs.as_mut_ptr(), tabs.len());
+    tabs.truncate(count);
+    tabs
+}
+
+pub fn agent_may_act(agent: &str, tab: Id, action: &str) -> Option<Result<(), (i32, String)>> {
+    let (agent, action) = (c_text(agent)?, c_text(action)?);
+    let (mut reason, mut failure) = ([0u8; 512], 0);
+    let may = unsafe {
+        bc::bc_agent_may_act(
+            agent.as_ptr(),
+            tab,
+            action.as_ptr(),
+            reason.as_mut_ptr().cast(),
+            reason.len(),
+            &mut failure,
+        )
+    };
+    Some(match may {
+        true => Ok(()),
+        false => Err((failure, nul_ended(&reason))),
+    })
+}
+
+pub fn agent_page_log(agent: &str, tab: Id) -> (String, bool) {
+    let Some(agent) = c_text(agent) else {
+        return (String::new(), false);
+    };
+    let mut developer_mode = false;
+    let log = grown_bytes(|log, capacity| unsafe {
+        bc::bc_agent_page_log(
+            agent.as_ptr(),
+            tab,
+            &mut developer_mode,
+            log.cast(),
+            capacity,
+        )
+    });
+    (String::from_utf8_lossy(&log).into_owned(), developer_mode)
+}
+
+pub fn agent_disconnected(agent: &str) -> Option<()> {
+    let agent = c_text(agent)?;
+    unsafe { bc::bc_agent_disconnected(agent.as_ptr()) };
+    Some(())
+}
+
+pub fn agent_open_tab(agent: &str, profile: Id, url: &str) -> Option<Id> {
+    let (agent, url) = (c_text(agent)?, c_text(url)?);
+    Some(unsafe { bc::bc_agent_open_tab(agent.as_ptr(), profile, url.as_ptr()) })
+}
+
+pub fn agent_navigate(agent: &str, tab: Id, url: &str) -> Option<bool> {
+    let (agent, url) = (c_text(agent)?, c_text(url)?);
+    Some(unsafe { bc::bc_agent_navigate(agent.as_ptr(), tab, url.as_ptr()) })
+}
+
+pub fn agent_page(
+    agent: &str,
+    tab: Id,
+    request: u64,
+    action: i32,
+    element: i64,
+    text: &str,
+) -> Option<()> {
+    let text = text.split('\0').next().unwrap_or_default();
+    let (agent, text) = (c_text(agent)?, c_text(text)?);
+    unsafe { bc::bc_agent_page(agent.as_ptr(), tab, request, action, element, text.as_ptr()) };
+    Some(())
+}
+
+pub fn agent_hand_off(agent: &str, tab: Id) -> Option<bool> {
+    let agent = c_text(agent)?;
+    Some(unsafe { bc::bc_agent_hand_off(agent.as_ptr(), tab) })
+}
+
+pub fn agent_close_tab(agent: &str, tab: Id, discard: bool) -> Option<u32> {
+    let agent = c_text(agent)?;
+    Some(unsafe { bc::bc_agent_close_tab(agent.as_ptr(), tab, discard) } as u32)
+}
+
+pub fn agent_archive_tab(agent: &str, tab: Id, discard: bool) -> Option<u32> {
+    let agent = c_text(agent)?;
+    Some(unsafe { bc::bc_agent_archive_tab(agent.as_ptr(), tab, discard) } as u32)
+}
+
+pub fn agent_download_answer(download: Id, keep: bool) {
+    unsafe { bc::bc_agent_download_answer(download, keep) }
+}
+
+pub fn agent_request(
+    agent: &str,
+    tab: Id,
+    request: u64,
+    method: &str,
+    url: &str,
+    headers: &str,
+    body: &[u8],
+) -> Option<()> {
+    let (agent, method) = (c_text(agent)?, c_text(method)?);
+    let (url, headers) = (c_text(url)?, c_text(headers)?);
+    unsafe {
+        bc::bc_agent_request(
+            agent.as_ptr(),
+            tab,
+            request,
+            method.as_ptr(),
+            url.as_ptr(),
+            headers.as_ptr(),
+            body.as_ptr().cast(),
+            body.len(),
+        )
+    };
+    Some(())
+}
+
+pub fn file_field_drop(field: Id) {
+    unsafe { bc::bc_file_field_drop(field) }
+}
+
+pub fn file_field_put(field: Id, paths: &[std::path::PathBuf]) -> bool {
+    let Some(paths) = path_texts(paths) else {
+        return false;
+    };
+    let pointers: Vec<*const c_char> = paths.iter().map(|path| path.as_ptr()).collect();
+    unsafe { bc::bc_file_field_put(field, pointers.as_ptr(), pointers.len()) }
+}
+
+pub fn pdf_read(bytes: &[u8], first: usize, count: usize) -> Id {
+    let (Ok(first), Ok(count)) = (i32::try_from(first), i32::try_from(count)) else {
+        return 0;
+    };
+    unsafe { bc::bc_pdf_read(bytes.as_ptr(), bytes.len(), first, count) }
+}
+
+pub fn pdf_page_text(read: Id, index: i32) -> String {
+    sized_text(|out, capacity| unsafe { bc::bc_pdf_page_text(read, index, out, capacity) })
+}
+
+pub fn pdf_page_picture(read: Id, index: i32) -> Option<Vec<u8>> {
+    let size = unsafe { bc::bc_pdf_page_picture(read, index, std::ptr::null_mut(), 0) };
+    (size > 0).then(|| {
+        let mut jpeg = vec![0u8; size];
+        let size = unsafe { bc::bc_pdf_page_picture(read, index, jpeg.as_mut_ptr(), jpeg.len()) };
+        jpeg.truncate(size);
+        jpeg
+    })
+}
+
+pub fn pdf_drop(read: Id) {
+    unsafe { bc::bc_pdf_drop(read) }
+}
+
 macro_rules! prefs {
     ($($get:ident = $c_get:ident, $set:ident = $c_set:ident: $kind:ty;)*) => {$(
         pub fn $get() -> $kind {
@@ -963,6 +1457,49 @@ mod tests {
                 (&b"https://c.example"[..], &b""[..])
             ]
         );
+    }
+
+    #[test]
+    fn a_log_longer_than_the_first_guess_is_asked_for_again() {
+        let long = b"line\n".repeat(300);
+        let mut asked = Vec::new();
+        let got = grown_bytes(|out, capacity| {
+            asked.push(capacity);
+            if capacity > long.len() {
+                unsafe { std::ptr::copy_nonoverlapping(long.as_ptr(), out, long.len()) };
+            }
+            long.len()
+        });
+        assert_eq!(got, long);
+        assert_eq!(asked, [0, long.len() + 1]);
+        assert!(grown_bytes(|_, _| 0).is_empty());
+    }
+
+    #[test]
+    fn held_keys_reach_the_closure_and_none_is_an_empty_slice() {
+        fn deliver<F: FnMut(&[Key])>(take: &mut F, keys: *const Key, count: usize) {
+            unsafe { held_keys_trampoline::<F>((take as *mut F).cast(), keys, count) }
+        }
+        let mut seen = Vec::new();
+        let mut take = |keys: &[Key]| seen.push(keys.len());
+        let keys = [Key {
+            key: std::ptr::null(),
+            modifiers: 1,
+            editing: false,
+            latin_key: std::ptr::null(),
+        }; 2];
+        deliver(&mut take, std::ptr::null(), 0);
+        deliver(&mut take, keys.as_ptr(), keys.len());
+        assert_eq!(seen, [0, 2]);
+    }
+
+    #[test]
+    fn file_paths_that_cant_be_sent_refuse_them_all() {
+        let path = |text: &str| std::path::PathBuf::from(text);
+        let sent = path_texts(&[path("/tmp/a"), path("/tmp/b")]).unwrap();
+        assert_eq!(sent[1].as_bytes(), b"/tmp/b");
+        assert!(path_texts(&[path("/tmp/a"), path("/tmp/b\0")]).is_none());
+        assert!(path_texts(&[]).unwrap().is_empty());
     }
 
     #[test]

@@ -158,12 +158,12 @@ pub(crate) unsafe extern "C" fn window_extension_question(
         update_app(|cx| {
             asked = true;
             let answered =
-                Box::new(move |accept, _: &mut App| unsafe { bc::bc_extension_answer(id, accept) });
+                Box::new(move |accept, _: &mut App| bc_safe::extension_answer(id, accept));
             dialog::ask_chrome(question, answered, cx);
         });
     }
     if !asked {
-        unsafe { bc::bc_extension_answer(id, false) };
+        bc_safe::extension_answer(id, false);
     }
 }
 

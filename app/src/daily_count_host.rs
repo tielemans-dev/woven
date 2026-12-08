@@ -77,25 +77,22 @@ fn send_if_due(cx: &mut App) {
         count.sending = Some(today);
     });
     let nightly = browser::updates::built(cx) == browser::updates::Track::Nightly;
-    let channel = CString::new(browser::build_info::channel(nightly)).unwrap_or_default();
-    let version = CString::new(browser::build_info::VERSION).unwrap_or_default();
+    let channel = browser::build_info::channel(nightly);
+    let version = browser::build_info::VERSION;
     log!(
         "browser: daily count sending first {} weekly {} monthly {}",
         flags.first,
         flags.weekly,
         flags.monthly
     );
-    unsafe {
-        bc::bc_send_daily_count(
-            version.as_ptr(),
-            channel.as_ptr(),
-            flags.first,
-            flags.weekly,
-            flags.monthly,
-            Some(sent),
-            std::ptr::null_mut(),
-        )
-    };
+    bc_safe::send_daily_count(
+        version,
+        channel,
+        flags.first,
+        flags.weekly,
+        flags.monthly,
+        sent,
+    );
 }
 
 unsafe extern "C" fn sent(_: *mut c_void, ok: bool) {

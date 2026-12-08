@@ -2,11 +2,11 @@ use super::*;
 
 pub(crate) fn focus_ui(window: bc::bc_id, view: *mut c_void, until_page: bool) {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    let tell_core = || unsafe {
+    let tell_core = || {
         if until_page {
-            bc::bc_window_ui_holds_keyboard(window)
+            bc_safe::window_ui_holds_keyboard(window)
         } else {
-            bc::bc_window_ui_takes_keyboard(window)
+            bc_safe::window_ui_takes_keyboard(window)
         }
     };
     #[cfg(target_os = "windows")]
@@ -108,18 +108,14 @@ pub(crate) fn held_keystroke(key: &bc::bc_key) -> gpui::Keystroke {
 
 #[cfg(target_os = "linux")]
 pub(crate) fn give_held_keys(view: *mut c_void) {
-    unsafe extern "C" fn take(held: *mut c_void, keys: *const bc::bc_key, count: usize) {
-        let held = unsafe { &mut *held.cast::<Vec<gpui::Keystroke>>() };
-        for key in unsafe { std::slice::from_raw_parts(keys, count) } {
-            held.push(held_keystroke(key));
-        }
-    }
     if gpui_linux::give_held_keys(view) {
-        unsafe { bc::bc_give_held_keys(None, std::ptr::null_mut()) };
+        bc_safe::drop_held_keys();
         return;
     }
     let mut held: Vec<gpui::Keystroke> = Vec::new();
-    unsafe { bc::bc_give_held_keys(Some(take), (&raw mut held).cast()) };
+    bc_safe::give_held_keys(|keys| {
+        held.extend(keys.iter().map(held_keystroke));
+    });
     let Some(cx) = CX.with_borrow(Clone::clone).filter(|_| !held.is_empty()) else {
         return;
     };

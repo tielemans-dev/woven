@@ -8,7 +8,7 @@ thread_local! {
 
 pub(crate) fn fetch(window: bc::bc_id, tab: bc::bc_id) {
     ASKED.with_borrow_mut(|asked| asked.insert(tab, window));
-    unsafe { bc::bc_tab_recent_fetch(tab) };
+    bc_safe::tab_recent_fetch(tab);
 }
 
 pub(crate) unsafe extern "C" fn tab_recent_answered(

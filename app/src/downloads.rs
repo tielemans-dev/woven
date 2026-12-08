@@ -83,11 +83,10 @@ pub(crate) unsafe extern "C" fn window_downloads_question(
         check: None,
         on_return: dialog::Return::Cancel,
     };
-    let answered = Box::new(move |cancel, _: &mut App| unsafe {
-        bc::bc_window_answer_downloads(window, cancel)
-    });
+    let answered =
+        Box::new(move |cancel, _: &mut App| bc_safe::window_answer_downloads(window, cancel));
     if CX.with_borrow(Option::is_none) {
-        unsafe { bc::bc_window_answer_downloads(window, false) };
+        bc_safe::window_answer_downloads(window, false);
         return;
     }
     update_app_later(move |cx| dialog::ask_chrome(question, answered, cx));
@@ -96,10 +95,9 @@ pub(crate) unsafe extern "C" fn window_downloads_question(
 pub(crate) unsafe extern "C" fn window_show_downloads(_: *mut c_void, window: bc::bc_id) {
     update_window(window, |shell, cx| {
         let space = shell.space();
-        let profile = unsafe { bc::bc_space_profile(space) };
-        let folder = crate::name(bc::bc_profile_download_folder, profile);
+        let folder = bc_safe::profile_download_folder(bc_safe::space_profile(space));
         if !folder.is_empty() {
-            cx.open_with_system(std::path::Path::new(folder.as_ref()));
+            cx.open_with_system(std::path::Path::new(&folder));
         }
     });
 }

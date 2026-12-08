@@ -1,15 +1,15 @@
 use std::cell::Cell;
-use std::ffi::CString;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use browser::agents::{
     self, Agents, Browser, Failure, GlobalAgents, PageAction, TabInfo, TaskSpace,
 };
+use browser::bc_safe;
 use browser::log;
 use gpui::{App, AppContext};
 
-use crate::{WINDOWS, bar_picks_host, bc, ids, name};
+use crate::{WINDOWS, bar_picks_host, bc};
 
 thread_local! {
     static CALLING: Cell<bool> = const { Cell::new(false) };
@@ -29,22 +29,20 @@ fn call<T>(core: impl FnOnce() -> T) -> T {
 struct Core;
 
 fn private_space_for(agent: &str, agent_name: &str, like: u64) -> u64 {
-    let (Ok(id), Ok(named)) = (CString::new(agent), CString::new(agent_name)) else {
+    let Some(space) = bc_safe::space_create_for_agent_private(agent_name, agent, agent_name, like)
+    else {
         return 0;
-    };
-    let space = unsafe {
-        bc::bc_space_create_for_agent_private(named.as_ptr(), id.as_ptr(), named.as_ptr(), like)
     };
     log!("browser: made private space {space} for agent {agent} from {like}");
     space
 }
 
 fn pause_media_of(agent: &str) {
-    let Ok(id) = CString::new(agent) else {
+    if agent.contains('\0') {
         return;
-    };
+    }
     log!("browser: task {agent} pauses its media");
-    unsafe { bc::bc_agent_pause_media(id.as_ptr()) };
+    bc_safe::agent_pause_media(agent);
 }
 
 fn profile_search_url() -> Option<crate::bc_api::ProfileSearchUrl> {
@@ -64,22 +62,15 @@ impl Browser for Core {
     }
 
     fn agent_spaces(&self, agent: &str) -> Vec<u64> {
-        (ids(bc::bc_spaces).into_iter())
-            .filter(|&space| name(bc::bc_space_agent, space) == agent)
+        (bc_safe::spaces().into_iter())
+            .filter(|&space| bc_safe::space_agent(space) == agent)
             .collect()
     }
 
     fn make_agent_space(&self, agent: &str, space_name: &str, profile: u64, _: &mut App) -> u64 {
         let app = agents::Client::from_id(agent).map_or(space_name, |client| client.name());
-        let (Ok(id), Ok(named), Ok(app)) = (
-            CString::new(agent),
-            CString::new(space_name),
-            CString::new(app),
-        ) else {
+        let Some(space) = bc_safe::space_create_for_agent(space_name, agent, app, profile) else {
             return 0;
-        };
-        let space = unsafe {
-            bc::bc_space_create_for_agent(named.as_ptr(), id.as_ptr(), app.as_ptr(), profile)
         };
         browser::log!("browser: made space {space} for agent {agent}");
         space
@@ -92,26 +83,19 @@ impl Browser for Core {
     }
 
     fn space_tab_ids(&self, space: u64, _: &App) -> Vec<u64> {
-        let pinned = tabs(bc::bc_space_pinned, space).into_iter();
-        let pinned = pinned.filter(|&row| !unsafe { bc::bc_folder(row, &mut false) });
-        pinned.chain(tabs(bc::bc_space_today, space)).collect()
+        let pinned = bc_safe::space_pinned(space).into_iter();
+        let pinned = pinned.filter(|&row| bc_safe::folder(row).is_none());
+        pinned.chain(bc_safe::space_today(space)).collect()
     }
 
     fn agent_tabs(&self, agent: &str, cx: &App) -> Vec<TabInfo> {
-        let Ok(agent) = CString::new(agent) else {
-            return Vec::new();
-        };
-        let list = |tabs: *mut bc::bc_id, capacity| unsafe {
-            bc::bc_agent_list_tabs(agent.as_ptr(), tabs, capacity)
-        };
-        let mut tabs = vec![0; list(std::ptr::null_mut(), 0)];
-        let count = list(tabs.as_mut_ptr(), tabs.len());
-        tabs.truncate(count);
-        (tabs.into_iter()).map(|tab| self.tab(tab, cx)).collect()
+        (bc_safe::agent_list_tabs(agent).into_iter())
+            .map(|tab| self.tab(tab, cx))
+            .collect()
     }
 
     fn tab(&self, tab: u64, cx: &App) -> TabInfo {
-        let pinned = unsafe { bc::bc_tab_pinned_url(tab, std::ptr::null_mut(), 0) } > 0;
+        let pinned = bc_safe::tab_has_pinned_url(tab);
         let shell = WINDOWS.with_borrow(|windows| windows.first().map(|w| w.shell.clone()));
         let Some(shell) = shell.and_then(|shell| shell.upgrade()) else {
             return TabInfo {
@@ -130,11 +114,11 @@ impl Browser for Core {
     }
 
     fn off_limits(&self, tab: u64, cx: &App) -> Option<&'static str> {
-        agents::off_limits(&self.tab(tab, cx).url, &name(bc::bc_tab_pinned_url, tab))
+        agents::off_limits(&self.tab(tab, cx).url, &bc_safe::tab_pinned_url(tab))
     }
 
     fn space_of(&self, tab: u64, cx: &App) -> u64 {
-        let mut spaces = ids(bc::bc_spaces).into_iter();
+        let mut spaces = bc_safe::spaces().into_iter();
         (spaces.find(|&space| self.space_tab_ids(space, cx).contains(&tab))).unwrap_or(0)
     }
 
@@ -145,104 +129,59 @@ impl Browser for Core {
         action: &str,
         _: &mut App,
     ) -> Result<(), (Failure, String)> {
-        let (Ok(agent), Ok(action)) = (CString::new(agent), CString::new(action)) else {
-            return Err((Failure::Other, "The agent's name can't be used.".into()));
-        };
-        let (mut reason, mut failure) = ([0u8; 512], 0);
-        let may = call(|| unsafe {
-            let reason = reason.as_mut_ptr().cast();
-            bc::bc_agent_may_act(
-                agent.as_ptr(),
-                tab,
-                action.as_ptr(),
-                reason,
-                512,
-                &mut failure,
-            )
-        });
-        match may {
-            true => Ok(()),
-            false => {
-                let end = reason
-                    .iter()
-                    .position(|&byte| byte == 0)
-                    .unwrap_or(reason.len());
-                let why = String::from_utf8_lossy(&reason[..end]).into_owned();
-                Err((failure_of(failure), why))
-            }
+        match call(|| bc_safe::agent_may_act(agent, tab, action)) {
+            None => Err((Failure::Other, "The agent's name can't be used.".into())),
+            Some(Ok(())) => Ok(()),
+            Some(Err((failure, why))) => Err((failure_of(failure), why)),
         }
     }
 
     fn read_text(&self, tab: u64, request: u64) {
-        unsafe { bc::bc_tab_read_text(tab, request) };
+        bc_safe::tab_read_text(tab, request);
     }
 
     fn page_log(&self, agent: &str, tab: u64) -> (String, bool) {
-        let Ok(agent) = CString::new(agent) else {
-            return (String::new(), false);
-        };
-        let mut developer_mode = false;
-        let mut capacity = 0;
-        loop {
-            let mut log = vec![0u8; capacity];
-            let length = unsafe {
-                bc::bc_agent_page_log(
-                    agent.as_ptr(),
-                    tab,
-                    &mut developer_mode,
-                    log.as_mut_ptr().cast(),
-                    log.len(),
-                )
-            };
-            if length < capacity {
-                log.truncate(length);
-                return (String::from_utf8_lossy(&log).into_owned(), developer_mode);
-            }
-            capacity = length + 1;
-        }
+        bc_safe::agent_page_log(agent, tab)
     }
 
     fn disconnected(&self, agent: &str, _: &mut App) {
-        if let Ok(agent) = CString::new(agent) {
-            call(|| unsafe { bc::bc_agent_disconnected(agent.as_ptr()) });
+        if !agent.contains('\0') {
+            call(|| bc_safe::agent_disconnected(agent));
         }
     }
 
     fn open_tab(&self, agent: &str, profile: u64, url: &str, _: &mut App) -> u64 {
-        let (Ok(agent), Ok(url)) = (CString::new(agent), CString::new(url)) else {
+        if agent.contains('\0') || url.contains('\0') {
             return 0;
-        };
-        call(|| unsafe { bc::bc_agent_open_tab(agent.as_ptr(), profile, url.as_ptr()) })
+        }
+        call(|| bc_safe::agent_open_tab(agent, profile, url)).unwrap_or(0)
     }
 
     fn profiles(&self) -> Vec<agents::profiles::Profile> {
-        (ids(bc::bc_profiles).into_iter())
+        (bc_safe::profiles().into_iter())
             .map(|id| agents::profiles::Profile {
                 id,
                 folder: profile_folder(id),
-                name: name(bc::bc_profile_name, id).to_string(),
+                name: bc_safe::profile_name(id),
             })
             .collect()
     }
 
     fn pick_profile(&self, profiles: &[u64], url: &str, request: u64) {
-        let Ok(url) = CString::new(url) else {
+        if bc_safe::profile_pick_for_site(profiles, url, request).is_none() {
             return update(move |agents, cx| agents.profile_picked(request, 0, cx));
-        };
-        unsafe {
-            bc::bc_profile_pick_for_site(profiles.as_ptr(), profiles.len(), url.as_ptr(), request)
-        };
+        }
     }
 
     fn front_space(&self) -> u64 {
-        unsafe { bc::bc_window_space(crate::front().0) }
+        bc_safe::window_space(crate::front().0)
     }
 
     fn navigate(&self, agent: &str, tab: u64, url: &str, _: &mut App) -> bool {
-        let (Ok(agent), Ok(url)) = (CString::new(agent), CString::new(url)) else {
+        if agent.contains('\0') || url.contains('\0') {
             return false;
-        };
-        call(|| unsafe { bc::bc_agent_navigate(agent.as_ptr(), tab, url.as_ptr()) })
+        }
+        call(|| bc_safe::agent_navigate(agent, tab, url)).unwrap_or(false)
     }
 
     fn page(
@@ -275,30 +214,15 @@ impl Browser for Core {
             PageAction::TypeAtSubmit => bc::BC_AGENT_PAGE_TYPE_AT_SUBMIT,
             PageAction::Drag => bc::BC_AGENT_PAGE_DRAG,
         };
-        let text = text.split('\0').next().unwrap_or_default();
-        let (Ok(agent), Ok(text)) = (CString::new(agent), CString::new(text)) else {
-            return;
-        };
-        unsafe {
-            bc::bc_agent_page(
-                agent.as_ptr(),
-                tab,
-                request,
-                action as i32,
-                element,
-                text.as_ptr(),
-            )
-        };
+        bc_safe::agent_page(agent, tab, request, action as i32, element, text);
     }
 
     fn url_for(&self, text: &str) -> Option<String> {
-        crate::url_for(text, |text, url, capacity| unsafe {
-            bc::bc_typed_url(0, text, url, capacity)
-        })
+        bc_safe::typed_url(0, text)
     }
 
     fn search_url(&self, space: u64, words: &str) -> Option<String> {
-        let profile = unsafe { bc::bc_space_profile(space) };
+        let profile = bc_safe::space_profile(space);
         if let Some(search) = profile_search_url() {
             return crate::url_for(words, |words, url, capacity| unsafe {
                 search(profile, words, url, capacity)
@@ -307,85 +231,65 @@ impl Browser for Core {
         let window = WINDOWS.with_borrow(|windows| {
             (windows.iter())
                 .filter(|window| window.regular())
-                .find(|window| unsafe { bc::bc_space_profile(bc::bc_window_space(window.id)) } == profile)
+                .find(|window| bc_safe::space_profile(bc_safe::window_space(window.id)) == profile)
                 .map(|window| window.id)
         })?;
-        crate::url_for(words, |words, url, capacity| unsafe {
-            bc::bc_search_url(window, std::ptr::null(), words, url, capacity)
-        })
+        bc_safe::search_url(window, words)
     }
 
     fn hand_off(&self, agent: &str, tab: u64) -> bool {
-        let Ok(agent) = CString::new(agent) else {
-            return false;
-        };
-        call(|| unsafe { bc::bc_agent_hand_off(agent.as_ptr(), tab) })
+        call(|| bc_safe::agent_hand_off(agent, tab)).unwrap_or(false)
     }
 
     fn hand_back(&self, tab: u64) -> bool {
-        unsafe { bc::bc_tab_hand_back(tab) }
+        bc_safe::tab_hand_back(tab)
     }
 
     fn close_tab(&self, agent: &str, tab: u64, discard: bool, _: &mut App) -> agents::Closed {
-        let Ok(agent) = CString::new(agent) else {
-            return agents::Closed::Refused;
-        };
-        match unsafe { bc::bc_agent_close_tab(agent.as_ptr(), tab, discard) } as u32 {
-            bc::BC_AGENT_CLOSED => agents::Closed::Closed,
-            bc::BC_AGENT_CLOSE_PINNED => agents::Closed::Pinned,
-            bc::BC_AGENT_CLOSE_PENDING => agents::Closed::Pending,
+        match bc_safe::agent_close_tab(agent, tab, discard) {
+            Some(bc::BC_AGENT_CLOSED) => agents::Closed::Closed,
+            Some(bc::BC_AGENT_CLOSE_PINNED) => agents::Closed::Pinned,
+            Some(bc::BC_AGENT_CLOSE_PENDING) => agents::Closed::Pending,
             _ => agents::Closed::Refused,
         }
     }
 
     fn archive_handed(&self, agent: &str, tab: u64, discard: bool, _: &mut App) -> agents::Closed {
-        let Ok(agent) = CString::new(agent) else {
-            return agents::Closed::Refused;
-        };
-        match unsafe { bc::bc_agent_archive_tab(agent.as_ptr(), tab, discard) } as u32 {
-            bc::BC_AGENT_CLOSED => agents::Closed::Closed,
-            bc::BC_AGENT_CLOSE_RETURNED => agents::Closed::Returned,
-            bc::BC_AGENT_CLOSE_ASKS => agents::Closed::Asks,
-            bc::BC_AGENT_CLOSE_PINNED => agents::Closed::Pinned,
+        match bc_safe::agent_archive_tab(agent, tab, discard) {
+            Some(bc::BC_AGENT_CLOSED) => agents::Closed::Closed,
+            Some(bc::BC_AGENT_CLOSE_RETURNED) => agents::Closed::Returned,
+            Some(bc::BC_AGENT_CLOSE_ASKS) => agents::Closed::Asks,
+            Some(bc::BC_AGENT_CLOSE_PINNED) => agents::Closed::Pinned,
             _ => agents::Closed::Refused,
         }
     }
 
     fn close_user_tab(&self, tab: u64, _: &mut App) {
-        unsafe { bc::bc_tab_close(tab, false) };
+        bc_safe::tab_close(tab, false);
     }
 
     fn answer_download(&self, download: u64, keep: bool) {
-        unsafe { bc::bc_agent_download_answer(download, keep) };
+        bc_safe::agent_download_answer(download, keep);
     }
 
     fn file_field_drop(&self, field: u64) {
-        unsafe { bc::bc_file_field_drop(field) };
+        bc_safe::file_field_drop(field);
     }
 
     fn file_field_put(&self, field: u64, paths: &[std::path::PathBuf]) -> bool {
-        let paths: Option<Vec<CString>> = (paths.iter())
-            .map(|path| CString::new(path.to_str()?).ok())
-            .collect();
-        let Some(paths) = paths else { return false };
-        let pointers: Vec<*const std::ffi::c_char> =
-            paths.iter().map(|path| path.as_ptr()).collect();
-        unsafe { bc::bc_file_field_put(field, pointers.as_ptr(), pointers.len()) }
+        bc_safe::file_field_put(field, paths)
     }
 
     fn pdf_read(&self, bytes: &[u8], first: usize, count: usize) -> u64 {
-        let (Ok(first), Ok(count)) = (i32::try_from(first), i32::try_from(count)) else {
-            return 0;
-        };
-        unsafe { bc::bc_pdf_read(bytes.as_ptr(), bytes.len(), first, count) }
+        bc_safe::pdf_read(bytes, first, count)
     }
 
     fn set_pinned(&self, tab: u64, pinned: bool, _: &mut App) {
-        unsafe { bc::bc_tab_set_pinned(tab, pinned) };
+        bc_safe::tab_set_pinned(tab, pinned);
     }
 
     fn move_today(&self, tab: u64, index: usize, _: &mut App) {
-        unsafe { bc::bc_tab_move(tab, false, 0, index) };
+        bc_safe::tab_move(tab, false, 0, index);
     }
 
     fn url_site(&self, url: &str) -> Option<String> {
@@ -393,28 +297,24 @@ impl Browser for Core {
     }
 
     fn remove_pinned(&self, tab: u64, _: &mut App) {
-        unsafe {
-            bc::bc_tab_set_pinned(tab, false);
-            bc::bc_tab_close(tab, true);
-        }
+        bc_safe::tab_set_pinned(tab, false);
+        bc_safe::tab_close(tab, true);
     }
 
     fn split(&self, tab: u64, _: &App) -> Vec<u64> {
-        let mut split = [0; agents::tools::SPLIT_TABS];
-        let count = unsafe { bc::bc_tab_split(tab, split.as_mut_ptr(), split.len()) };
-        split[..count.min(split.len())].to_vec()
+        bc_safe::tab_split(tab)
     }
 
     fn split_with(&self, tab: u64, with: u64, _: &mut App) -> bool {
-        unsafe { bc::bc_tab_split_with(tab, with, false) }
+        bc_safe::tab_split_with(tab, with, false)
     }
 
     fn separate(&self, tab: u64, _: &mut App) {
-        unsafe { bc::bc_tab_separate(tab) };
+        bc_safe::tab_separate(tab);
     }
 
     fn set_muted(&self, tab: u64, muted: bool) {
-        unsafe { bc::bc_tab_set_muted(tab, muted) };
+        bc_safe::tab_set_muted(tab, muted);
     }
 
     fn pause_media(&self, agent: &str) {
@@ -427,74 +327,72 @@ impl Browser for Core {
             TaskSpace::ProfileOf(like) => like,
             TaskSpace::PrivateSessionOf(like) => return private_space_for(agent, agent_name, like),
         };
-        let profile = unsafe { bc::bc_space_profile(like) };
+        let profile = bc_safe::space_profile(like);
         self.make_agent_space(agent, agent_name, profile, cx)
     }
 
     fn delete_space(&self, space: u64, _: &mut App) {
-        unsafe { bc::bc_space_delete(space) };
+        bc_safe::space_delete(space);
     }
 
     fn task_spaces(&self) -> Vec<u64> {
-        (ids(bc::bc_spaces).into_iter())
-            .filter(|&space| agents::is_task(&name(bc::bc_space_agent, space)))
+        (bc_safe::spaces().into_iter())
+            .filter(|&space| agents::is_task(&bc_safe::space_agent(space)))
             .collect()
     }
 
     fn move_tab(&self, tab: u64, space: u64, _: &mut App) {
-        unsafe { bc::bc_tab_move_to_space(tab, space) }
+        bc_safe::tab_move_to_space(tab, space)
     }
 
     fn shows(&self, tab: u64, space: u64, cx: &App) -> bool {
-        if space == 0 || !name(bc::bc_space_agent, space).is_empty() {
+        if space == 0 || !bc_safe::space_agent(space).is_empty() {
             return false;
         }
         if self.space_tab_ids(space, cx).contains(&tab) {
             return true;
         }
-        ids(bc::bc_favorites).contains(&tab)
-            && match unsafe { bc::bc_favorite_space(tab) } {
-                0 => unsafe { bc::bc_tab_profile(tab) == bc::bc_space_profile(space) },
+        bc_safe::favorites().contains(&tab)
+            && match bc_safe::favorite_space(tab) {
+                0 => bc_safe::tab_profile(tab) == bc_safe::space_profile(space),
                 own => own == space,
             }
     }
 
     fn give_tab(&self, tab: u64, space: u64, _: &mut App) -> bool {
-        unsafe { bc::bc_tab_give_to_agent(tab, space) }
+        bc_safe::tab_give_to_agent(tab, space)
     }
 
     fn may_be_given(&self, tab: u64, _: &App) -> bool {
-        unsafe { bc::bc_tab_may_be_given(tab) }
+        bc_safe::tab_may_be_given(tab)
     }
 
     fn return_tab(&self, tab: u64, _: &mut App) -> bool {
-        unsafe { bc::bc_tab_return_from_agent(tab) }
+        bc_safe::tab_return_from_agent(tab)
     }
 
     fn put_in_today_folder(&self, tab: u64, with: &[u64], called: &str, cx: &mut App) -> bool {
         let space = self.space_of(tab, cx);
-        let today = tabs(bc::bc_space_today, space);
-        let loose = |tab: &u64| today.contains(tab) && unsafe { bc::bc_folder_of(*tab) } == 0;
+        let today = bc_safe::space_today(space);
+        let loose = |tab: &u64| today.contains(tab) && bc_safe::folder_of(*tab) == 0;
         if space == 0 || !loose(&tab) {
             return false;
         }
         let lower = called.to_lowercase();
-        let same = |folder: &u64| name(bc::bc_folder_name, *folder).to_lowercase() == lower;
-        let folders = today.iter().map(|&each| unsafe { bc::bc_folder_of(each) });
+        let same = |folder: &u64| bc_safe::folder_name(*folder).to_lowercase() == lower;
+        let folders = today.iter().map(|&each| bc_safe::folder_of(each));
         if let Some(folder) = folders.filter(|&folder| folder != 0).find(same) {
-            unsafe { bc::bc_tab_move(tab, false, folder, usize::MAX) };
+            bc_safe::tab_move(tab, false, folder, usize::MAX);
             return true;
         }
         let mut tabs: Vec<u64> = (with.iter().copied())
             .filter(|each| *each != tab && loose(each))
             .collect();
         tabs.push(tab);
-        let Some(called) = CString::new(called).ok().filter(|_| tabs.len() >= 2) else {
+        if tabs.len() < 2 {
             return false;
-        };
-        unsafe {
-            bc::bc_folder_create_today(space, called.as_ptr(), tabs.as_ptr(), tabs.len()) != 0
         }
+        bc_safe::folder_create_today(space, called, &tabs).is_some_and(|folder| folder != 0)
     }
 
     fn in_use(&self, tab: u64, cx: &App) -> bool {
@@ -506,17 +404,17 @@ impl Browser for Core {
     }
 
     fn user_space(&self, like: u64) -> u64 {
-        let profile = unsafe { bc::bc_space_profile(like) };
+        let profile = bc_safe::space_profile(like);
         let users = |space: u64| {
             space != 0
-                && name(bc::bc_space_agent, space).is_empty()
-                && unsafe { bc::bc_space_profile(space) } == profile
+                && bc_safe::space_agent(space).is_empty()
+                && bc_safe::space_profile(space) == profile
                 && !self.private_space(space)
         };
-        let shown = unsafe { bc::bc_window_space(crate::front().0) };
+        let shown = bc_safe::window_space(crate::front().0);
         match users(shown) {
             true => shown,
-            false => ids(bc::bc_spaces)
+            false => bc_safe::spaces()
                 .into_iter()
                 .find(|&space| users(space))
                 .unwrap_or(shown),
@@ -524,42 +422,41 @@ impl Browser for Core {
     }
 
     fn space_profile(&self, space: u64) -> String {
-        profile_folder(unsafe { bc::bc_space_profile(space) })
+        profile_folder(bc_safe::space_profile(space))
     }
 
     fn profile_space(&self, profile: &str) -> u64 {
         let users = |space: u64| {
             space != 0
-                && name(bc::bc_space_agent, space).is_empty()
-                && profile_folder(unsafe { bc::bc_space_profile(space) }) == profile
+                && bc_safe::space_agent(space).is_empty()
+                && profile_folder(bc_safe::space_profile(space)) == profile
         };
-        let shown = unsafe { bc::bc_window_space(crate::front().0) };
+        let shown = bc_safe::window_space(crate::front().0);
         match users(shown) {
             true => shown,
-            false => (ids(bc::bc_spaces).into_iter())
+            false => (bc_safe::spaces().into_iter())
                 .find(|&space| users(space))
                 .unwrap_or(0),
         }
     }
 
     fn has_profile(&self, profile: &str) -> bool {
-        (ids(bc::bc_profiles).into_iter()).any(|each| profile_folder(each) == profile)
+        (bc_safe::profiles().into_iter()).any(|each| profile_folder(each) == profile)
     }
 
     fn private_space(&self, space: u64) -> bool {
         space != 0
             && WINDOWS.with_borrow(|windows| {
-                (windows.iter()).any(|window| {
-                    window.private && unsafe { bc::bc_window_space(window.id) } == space
-                })
+                (windows.iter())
+                    .any(|window| window.private && bc_safe::window_space(window.id) == space)
             })
     }
 
     fn user_spaces(&self, profile: &str) -> Vec<u64> {
-        (ids(bc::bc_spaces).into_iter())
+        (bc_safe::spaces().into_iter())
             .filter(|&space| {
-                name(bc::bc_space_agent, space).is_empty()
-                    && profile_folder(unsafe { bc::bc_space_profile(space) }) == profile
+                bc_safe::space_agent(space).is_empty()
+                    && profile_folder(bc_safe::space_profile(space)) == profile
                     && !self.private_space(space)
             })
             .collect()
@@ -573,47 +470,32 @@ impl Browser for Core {
         let headers: String = (sent.headers.iter())
             .map(|(name, value)| format!("{name}: {value}\n"))
             .collect();
-        let method = CString::new(sent.method.as_str());
-        let url = CString::new(sent.url.as_str());
-        let (Ok(agent), Ok(method), Ok(url), Ok(headers)) =
-            (CString::new(agent), method, url, CString::new(headers))
-        else {
+        let body = sent.body.as_bytes();
+        let method = sent.method.as_str();
+        let url = sent.url.as_str();
+        if bc_safe::agent_request(agent, tab, request, method, url, &headers, body).is_none() {
             let error = Some("The request can't hold a NUL character.".to_string());
             let response = agents::request::Response {
                 error,
                 ..Default::default()
             };
             return update(move |agents, cx| agents.request_done(request, response, cx));
-        };
-        let body = sent.body.as_bytes();
-        unsafe {
-            bc::bc_agent_request(
-                agent.as_ptr(),
-                tab,
-                request,
-                method.as_ptr(),
-                url.as_ptr(),
-                headers.as_ptr(),
-                body.as_ptr().cast(),
-                body.len(),
-            )
-        };
+        }
     }
 
     fn read(&self, profile: u64, read: u64, url: &str, max_bytes: usize, timeout_ms: i64) {
-        let Ok(url) = CString::new(url) else {
+        if bc_safe::profile_read(profile, read, url, max_bytes, timeout_ms).is_none() {
             let answer = agents::saved_read::Answer {
                 error: Some("The address can't hold a NUL character.".to_string()),
                 ..Default::default()
             };
             return update(move |agents, cx| agents.read_done(read, answer, cx));
-        };
-        unsafe { bc::bc_profile_read(profile, read, url.as_ptr(), max_bytes, timeout_ms) };
+        }
     }
 
     fn open_sign_in(&self, url: &str, title: &str, cx: &mut App) -> Option<(u64, u64)> {
         let from = WINDOWS.with_borrow(|windows| windows.iter().find(|w| w.regular()).cloned())?;
-        let profile = unsafe { bc::bc_space_profile(bc::bc_window_space(from.id)) };
+        let profile = bc_safe::space_profile(bc_safe::window_space(from.id));
         if profile == 0 {
             return None;
         }
@@ -661,11 +543,11 @@ impl Browser for Core {
         });
         let tab = crate::tabs::open_typed(window, url, "", false);
         if tab == 0 {
-            unsafe { bc::bc_window_close(window) };
+            bc_safe::window_close(window);
             return None;
         }
-        unsafe { bc::bc_tab_keep_nothing(tab) };
-        unsafe { bc::bc_window_select(window, tab) };
+        bc_safe::tab_keep_nothing(tab);
+        bc_safe::window_select(window, tab);
         let title = gpui::SharedString::from(title.to_string());
         crate::browser_windows::update_shells_in(cx, |shell, cx| {
             shell.set_title(tab, title.clone(), cx)
@@ -675,10 +557,10 @@ impl Browser for Core {
     }
 
     fn close_sign_in(&self, tab: u64, window: u64, cx: &mut App) {
-        let space = unsafe { bc::bc_window_space(window) };
+        let space = bc_safe::window_space(window);
         match self.space_tab_ids(space, cx).as_slice() {
-            [only] if *only == tab => unsafe { bc::bc_window_close(window) },
-            _ => unsafe { bc::bc_tab_close(tab, false) },
+            [only] if *only == tab => bc_safe::window_close(window),
+            _ => bc_safe::tab_close(tab, false),
         }
     }
 }
@@ -714,23 +596,11 @@ pub unsafe extern "C" fn pdf_read_done(
 ) {
     let pages = (0..pages_read.max(0))
         .map(|index| {
-            let length = unsafe { bc::bc_pdf_page_text(read, index, std::ptr::null_mut(), 0) };
-            let mut text = vec![0u8; length + 1];
-            let length =
-                unsafe { bc::bc_pdf_page_text(read, index, text.as_mut_ptr().cast(), text.len()) };
-            text.truncate(length);
-            let size = unsafe { bc::bc_pdf_page_picture(read, index, std::ptr::null_mut(), 0) };
-            let picture = (size > 0).then(|| {
-                let mut jpeg = vec![0u8; size];
-                let size =
-                    unsafe { bc::bc_pdf_page_picture(read, index, jpeg.as_mut_ptr(), jpeg.len()) };
-                jpeg.truncate(size);
-                jpeg
-            });
-            (String::from_utf8_lossy(&text).into_owned(), picture)
+            let text = bc_safe::pdf_page_text(read, index);
+            (text, bc_safe::pdf_page_picture(read, index))
         })
         .collect();
-    unsafe { bc::bc_pdf_drop(read) };
+    bc_safe::pdf_drop(read);
     let pdf = agents::files::read::Pdf {
         result,
         page_count: page_count.max(0) as usize,
@@ -755,17 +625,6 @@ pub unsafe extern "C" fn agent_permission(
     facts: u32,
 ) -> std::ffi::c_int {
     browser::permission::answer(question, kind, facts)
-}
-
-fn tabs(
-    copy: unsafe extern "C" fn(bc::bc_id, *mut bc::bc_id, usize) -> usize,
-    space: u64,
-) -> Vec<u64> {
-    let count = unsafe { copy(space, std::ptr::null_mut(), 0) };
-    let mut tabs = vec![0; count];
-    let count = unsafe { copy(space, tabs.as_mut_ptr(), tabs.len()) };
-    tabs.truncate(count);
-    tabs
 }
 
 fn path() -> std::path::PathBuf {
@@ -818,7 +677,7 @@ fn start_reading(now: bool, cx: &mut App) {
         browser::awake::follow(cards.iter().map(|card| card.dot), cx);
         let ended = agents.update(cx, |agents, cx| agents.take_ended(cx));
         for (home, past) in ended {
-            let profile = unsafe { bc::bc_space_profile(home) };
+            let profile = bc_safe::space_profile(home);
             if profile == 0 {
                 continue;
             }

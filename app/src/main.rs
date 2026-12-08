@@ -13,6 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use browser::bc_safe;
 #[cfg(target_os = "linux")]
 use browser::flatpak;
 use browser::little_launch;
@@ -314,7 +315,7 @@ fn key_before_page(tab: bc::bc_id, key: *const bc::bc_key) -> (bool, &'static st
     let holds = cx
         .and_then(|cx| cx.try_read_global(|keys: &shell::UserKeys, _| keys.holds_keys(&keystroke)));
     if holds == Some(true) {
-        unsafe { bc::bc_hold_keys(cfg!(target_os = "linux")) };
+        bc_safe::hold_keys(cfg!(target_os = "linux"));
         unsafe { platform::host_hold_keys() };
         #[cfg(target_os = "linux")]
         gpui_linux::hold_keys(Some(&held_keystroke(unsafe { &*key })));
@@ -333,24 +334,23 @@ fn open_saved_windows(cx: &mut App) {
 }
 
 fn leave_agent_space(window: bc::bc_id) {
-    let shown = unsafe { bc::bc_window_space(window) };
-    if shown == 0 || name(bc::bc_space_agent, shown).is_empty() {
+    let shown = bc_safe::window_space(window);
+    if shown == 0 || bc_safe::space_agent(shown).is_empty() {
         return;
     }
-    let profile = unsafe { bc::bc_space_profile(shown) };
-    let home = ids(bc::bc_spaces).into_iter().find(|&space| {
-        name(bc::bc_space_agent, space).is_empty()
-            && unsafe { bc::bc_space_profile(space) } == profile
+    let profile = bc_safe::space_profile(shown);
+    let home = bc_safe::spaces().into_iter().find(|&space| {
+        bc_safe::space_agent(space).is_empty() && bc_safe::space_profile(space) == profile
     });
     if let Some(home) = home {
         log!("browser: window {window} left space {shown} of an agent for space {home}");
-        unsafe { bc::bc_window_show_space(window, home) };
+        bc_safe::window_show_space(window, home);
     }
 }
 
 fn restore_spaces(window: bc::bc_id, shell: WindowHandle<Shell>, cx: &mut App) -> bool {
     let start = Instant::now();
-    let restored = unsafe { bc::bc_window_restore(window) };
+    let restored = bc_safe::window_restore(window);
     if restored {
         log!(
             "browser: restored in {:.1} ms",
@@ -358,7 +358,7 @@ fn restore_spaces(window: bc::bc_id, shell: WindowHandle<Shell>, cx: &mut App) -
         );
         leave_agent_space(window);
     } else {
-        unsafe { bc::bc_window_show_space(window, create_space("Space 1", 0)) };
+        bc_safe::window_show_space(window, create_space("Space 1", 0));
     }
     link_rules_host::read();
     let links = LAUNCH_LINKS.take().unwrap_or_default();
@@ -409,7 +409,7 @@ pub(crate) fn open_woven_onboarding(
             browser::woven2_settings::ui2_prefs(cx),
         );
         browser::woven2_settings::save_ui2_prefs(prefs, cx);
-        let space = unsafe { bc::bc_window_space(window) };
+        let space = bc_safe::window_space(window);
         let name = finished.space.trim();
         if space != 0 && !name.is_empty() {
             browser.rename_space(space, name, cx);
@@ -467,7 +467,7 @@ unsafe extern "C" fn started(_: *mut c_void) {
             pressed: |surface, right| {
                 menu_outside::pressed_elsewhere();
                 if !right && let Some(window) = window_in(surface) {
-                    unsafe { bc::bc_window_ui_takes_keyboard(window) };
+                    bc_safe::window_ui_takes_keyboard(window);
                 }
             },
             page_pressed: |surface| {
@@ -476,10 +476,7 @@ unsafe extern "C" fn started(_: *mut c_void) {
                     ui_keyboard_left_in(window);
                 }
             },
-            is_ui: |surface| {
-                window_in(surface)
-                    .is_some_and(|window| unsafe { bc::bc_window_keyboard_is_ui(window) })
-            },
+            is_ui: |surface| window_in(surface).is_some_and(bc_safe::window_keyboard_is_ui),
             text_input: |surface, caret| {
                 if let Some(window) = window_in(surface) {
                     let caret = caret.map(|caret| {
@@ -490,19 +487,17 @@ unsafe extern "C" fn started(_: *mut c_void) {
                         )
                     });
                     let (x, y, height) = caret.unwrap_or_default();
-                    unsafe {
-                        bc::bc_window_ui_text_input(
-                            window,
-                            caret.is_some(),
-                            x as f64,
-                            y as f64,
-                            height as f64,
-                        )
-                    };
+                    bc_safe::window_ui_text_input(
+                        window,
+                        caret.is_some(),
+                        x as f64,
+                        y as f64,
+                        height as f64,
+                    );
                 }
             },
         };
-        let display = unsafe { bc::bc_wayland_display(Some(dispatched)) };
+        let display = bc_safe::wayland_display(dispatched);
         match display.is_null() {
             true => {
                 fn pressed(view: *mut c_void, right: bool) {
@@ -515,13 +510,11 @@ unsafe extern "C" fn started(_: *mut c_void) {
                         windows.iter().find(|w| w.view == view).map(|w| w.id)
                     });
                     if let Some(window) = window {
-                        unsafe { bc::bc_window_ui_takes_keyboard(window) };
+                        bc_safe::window_ui_takes_keyboard(window);
                     }
                 }
-                gpui_linux::embed_x11(unsafe { bc::bc_display_scale() } as f32, pressed);
-                gpui_linux::answer_clipboard_reads_with(|| unsafe {
-                    bc::bc_answer_clipboard_requests()
-                });
+                gpui_linux::embed_x11(bc_safe::display_scale() as f32, pressed);
+                gpui_linux::answer_clipboard_reads_with(bc_safe::answer_clipboard_requests);
             }
             false => {
                 gpui_linux::embed_wayland(display, keyboard);
@@ -659,7 +652,7 @@ unsafe extern "C" fn started(_: *mut c_void) {
 extern "C" fn finished_launching() {
     unsafe { platform::host_add_dock_items(dock_little, dock_chosen) };
     scripting_host::answer_scripts();
-    if little_in_menu_bar() && unsafe { bc::bc_little_windows() } {
+    if little_in_menu_bar() && bc_safe::little_windows() {
         unsafe { platform::host_set_little_status_item(Some(status_item_clicked)) };
     }
     if !FINISHED_LAUNCHING.replace(true)
@@ -1266,8 +1259,7 @@ fn main() {
     }
     unsafe { platform::host_take_update_notes(keep_update_notes) };
     let (args, host) = switches_and_host(std::env::args().collect());
-    let mut argv: Vec<*const c_char> = args.iter().map(|arg| arg.as_ptr()).collect();
-    let code = unsafe { bc::bc_main(argv.len() as c_int, argv.as_mut_ptr(), &host) };
+    let code = bc_safe::main(&args, &host);
     log!("browser: quit: chromium returned {code}");
     std::process::exit(code);
 }

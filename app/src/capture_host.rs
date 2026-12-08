@@ -20,7 +20,7 @@ impl capture::Host for CaptureHost {
     }
 
     fn element_at(&self, tab: u64, at: Point<Pixels>) {
-        unsafe { bc::bc_tab_element_at(tab, f64::from(at.x), f64::from(at.y)) };
+        bc_safe::tab_element_at(tab, f64::from(at.x), f64::from(at.y));
     }
 
     fn capture(&self, tab: u64, request: u64, full_page: bool, rect: Option<Bounds<Pixels>>) {
@@ -38,11 +38,11 @@ impl capture::Host for CaptureHost {
                 height: f64::from(rect.size.height),
             },
         );
-        unsafe { bc::bc_tab_capture(tab, request, full_page, rect) };
+        bc_safe::tab_capture(tab, request, full_page, rect);
     }
 
     fn end(&self, tab: u64) {
-        unsafe { bc::bc_tab_capture_end(tab) };
+        bc_safe::tab_capture_end(tab);
     }
 
     fn copy(&self, png: &[u8]) {
@@ -101,7 +101,7 @@ impl capture::Host for CaptureHost {
     }
 
     fn read_boards(&self, tab: u64) {
-        let Some(folder) = bar_picks_host::folder(unsafe { bc::bc_tab_profile(tab) }) else {
+        let Some(folder) = bar_picks_host::folder(bc_safe::tab_profile(tab)) else {
             return;
         };
         update_app_later(move |cx| {
@@ -131,7 +131,7 @@ impl capture::Host for CaptureHost {
     }
 
     fn add_to_board(&self, tab: u64, board: &capture::Board, png: &[u8]) -> bool {
-        put_on_board(unsafe { bc::bc_tab_profile(tab) }, &board.id, png)
+        put_on_board(bc_safe::tab_profile(tab), &board.id, png)
     }
 
     fn open_board(&self, id: &str) {
@@ -149,10 +149,7 @@ fn front_shell() -> Option<WeakEntity<Shell>> {
 }
 
 pub(crate) fn put_on_board(profile: u64, id: &str, png: &[u8]) -> bool {
-    let Ok(id) = CString::new(id) else {
-        return false;
-    };
-    unsafe { bc::bc_board_add_capture(profile, id.as_ptr(), png.as_ptr(), png.len()) }
+    bc_safe::board_add_capture(profile, id, png)
 }
 
 pub(crate) unsafe extern "C" fn board_capture_added(

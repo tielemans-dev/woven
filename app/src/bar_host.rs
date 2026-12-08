@@ -4,29 +4,15 @@ pub(crate) struct Bar;
 
 impl Bar {
     pub(crate) fn suggest(&self, site: Option<&str>, text: &str, complete: bool) {
-        let Ok(site) = site.map(CString::new).transpose() else {
-            return;
-        };
-        let site = site.as_ref().map_or(std::ptr::null(), |site| site.as_ptr());
-        if let Ok(text) = CString::new(text) {
-            unsafe { bc::bc_window_suggest(front().0, site, text.as_ptr(), complete) };
-        }
+        _ = bc_safe::window_suggest(front().0, site, text, complete);
     }
 
     pub(crate) fn typed_url(&self, text: &str) -> Option<String> {
-        let window = front().0;
-        url_for(text, |text, url, capacity| unsafe {
-            bc::bc_typed_url(window, text, url, capacity)
-        })
+        bc_safe::typed_url(front().0, text)
     }
 
     pub(crate) fn search_url(&self, site: Option<&str>, text: &str) -> Option<String> {
-        let site = site.map(CString::new).transpose().ok()?;
-        let site = site.as_ref().map_or(std::ptr::null(), |site| site.as_ptr());
-        let window = front().0;
-        url_for(text, |text, url, capacity| unsafe {
-            bc::bc_search_url(window, site, text, url, capacity)
-        })
+        bc_safe::search_url_for_site(front().0, site, text)
     }
 
     pub(crate) fn open_tab(&self, url: &str, typed: &str, behind: bool) {
@@ -37,9 +23,7 @@ impl Bar {
     }
 
     pub(crate) fn navigate(&self, tab: u64, url: &str, typed: &str) {
-        if let (Ok(url), Ok(typed)) = (CString::new(url), CString::new(typed)) {
-            unsafe { bc::bc_tab_navigate_typed(tab, url.as_ptr(), typed.as_ptr()) };
-        }
+        _ = bc_safe::tab_navigate_typed(tab, url, typed);
     }
 
     pub(crate) fn run_task_at_rest(

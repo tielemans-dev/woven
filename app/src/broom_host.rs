@@ -124,7 +124,7 @@ fn settle_all(cx: &mut App) {
 }
 
 fn off(space: bc::bc_id) -> bool {
-    OFF.with_borrow(|off| !off.is_empty() && off.contains(&unsafe { bc::bc_space_profile(space) }))
+    OFF.with_borrow(|off| !off.is_empty() && off.contains(&bc_safe::space_profile(space)))
 }
 
 fn answer(window: bc::bc_id, space: bc::bc_id) -> Broom {
@@ -238,7 +238,7 @@ fn ended(
 }
 
 fn keep(space: bc::bc_id, past: Past) {
-    let profile = unsafe { bc::bc_space_profile(space) };
+    let profile = bc_safe::space_profile(space);
     if profile == 0 {
         return;
     }
