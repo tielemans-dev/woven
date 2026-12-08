@@ -484,6 +484,7 @@ fn ui2_prefs_round_trip_through_text() {
         sidebar: Sidebar::Pinned,
         address_pill: AddressPill::Minimal,
         drag_to_split: false,
+        show_full_url: true,
         hide_window_buttons: true,
         thread_access: Tier::Look,
         mcp_access: Tier::Full,
@@ -495,6 +496,20 @@ fn ui2_prefs_round_trip_through_text() {
         Ui2Prefs::parse("nonsense\nsurface=Chrome"),
         Ui2Prefs::default()
     );
+}
+
+#[test]
+fn show_full_url_defaults_off_toggles_and_saves() {
+    let mut state = build_settings_snapshot(&live());
+    assert!(state.shown(Pref::ShowFullUrl));
+    assert!(!state.prefs.show_full_url);
+    let change = state.toggle(Pref::ShowFullUrl).unwrap();
+    let Effect::Ui2(saved) = changed(&state, change) else {
+        panic!("the preference is saved with the other UI preferences");
+    };
+    assert!(saved.show_full_url);
+    assert!(Ui2Prefs::parse(&saved.to_text()).show_full_url);
+    assert!(!Ui2Prefs::default().show_full_url);
 }
 
 #[test]

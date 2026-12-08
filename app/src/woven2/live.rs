@@ -29,6 +29,18 @@ pub(super) fn host_of(url: &str) -> &str {
     host.strip_prefix("www.").unwrap_or(host)
 }
 
+pub(super) fn path_of(url: &str) -> &str {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return "";
+    };
+    if !matches!(scheme, "http" | "https") {
+        return "";
+    }
+    let at = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let tail = rest[at..].split('#').next().unwrap_or("");
+    if tail == "/" { "" } else { tail }
+}
+
 pub(super) fn page_state(
     url: &str,
     page: &Page,
@@ -44,6 +56,7 @@ pub(super) fn page_state(
     });
     PageState {
         host: host_of(url).into(),
+        path: path_of(url).into(),
         security: verdict(Security::of(url)),
         can_back: page.can_go_back,
         can_forward: page.can_go_forward,
@@ -369,6 +382,34 @@ pub(super) fn open_downloads_folder(shell: &Entity<Shell>, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn path_of_keeps_path_and_query_but_not_fragment_or_scheme_oddities() {
+        assert_eq!(super::path_of("https://www.a.com/x/y?q=1#top"), "/x/y?q=1");
+        assert_eq!(super::path_of("https://a.com/"), "");
+        assert_eq!(super::path_of("https://a.com"), "");
+        assert_eq!(super::path_of("https://a.com?q=1"), "?q=1");
+        assert_eq!(super::path_of("chrome://settings/privacy"), "");
+        assert_eq!(super::path_of("not a url"), "");
+    }
+
+    #[test]
+    fn address_is_host_alone_until_full_url_is_on() {
+        let page = |full_url| {
+            let mut page = super::page_state(
+                "https://www.a.com/docs/intro?x=1#h",
+                &Default::default(),
+                false,
+                false,
+                vec![],
+                vec![],
+            );
+            page.full_url = full_url;
+            page
+        };
+        assert_eq!(&*page(false).address(), "a.com");
+        assert_eq!(&*page(true).address(), "a.com/docs/intro?x=1");
+    }
+
     use std::collections::HashMap;
 
     use browser::navigator::{SpaceState, TabState};

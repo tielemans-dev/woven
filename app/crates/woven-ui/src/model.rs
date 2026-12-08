@@ -196,6 +196,8 @@ impl SiteValue {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PageState {
     pub host: Arc<str>,
+    pub path: Arc<str>,
+    pub full_url: bool,
     pub security: SecurityVerdict,
     pub can_back: bool,
     pub can_forward: bool,
@@ -217,10 +219,21 @@ pub struct PageState {
     pub edge: Option<Edge>,
 }
 
+impl PageState {
+    pub fn address(&self) -> Arc<str> {
+        match self.full_url && !self.path.is_empty() {
+            true => format!("{}{}", self.host, self.path).into(),
+            false => self.host.clone(),
+        }
+    }
+}
+
 impl Default for PageState {
     fn default() -> Self {
         PageState {
             host: "".into(),
+            path: "".into(),
+            full_url: false,
             security: SecurityVerdict::Internal,
             can_back: true,
             can_forward: true,

@@ -794,7 +794,7 @@ impl CapsuleView {
             Shape::Whisper { .. } => {
                 whisper_width(measure(
                     window,
-                    &self.page.host,
+                    &self.page.address(),
                     WHISPER_TEXT,
                     FontWeight::MEDIUM,
                 )) + marks(&self.page).len() as f32 * (MARK + space::PILL_GAP)
@@ -820,7 +820,7 @@ impl CapsuleView {
                     None => widths.push(BUTTON),
                 }
                 if !self.page.host.is_empty() {
-                    widths.push(text(&self.page.host, PILL_TEXT, FontWeight::MEDIUM) + 1.);
+                    widths.push(text(&self.page.address(), PILL_TEXT, FontWeight::MEDIUM) + 1.);
                 }
                 if !self.title.is_empty() {
                     widths.push(text(&self.title, PILL_TEXT, FontWeight::NORMAL) + 1.);
@@ -859,7 +859,7 @@ impl CapsuleView {
             .relative()
             .children(crate::probe::track(
                 "woven-capsule-whisper",
-                self.page.host.to_string(),
+                self.page.address().to_string(),
             ))
             .cursor_pointer()
             .h(px(WHISPER))
@@ -876,7 +876,7 @@ impl CapsuleView {
                 div()
                     .min_w_0()
                     .truncate()
-                    .child(SharedString::from(self.page.host.to_string())),
+                    .child(SharedString::from(self.page.address().to_string())),
             )
             .children(marks(&self.page).into_iter().map(|(id, shape, label)| {
                 #[cfg(test)]
@@ -1074,7 +1074,7 @@ impl CapsuleView {
                 .relative()
                 .children(crate::probe::track(
                     "woven-capsule-host",
-                    self.page.host.to_string(),
+                    self.page.address().to_string(),
                 ))
                 .flex_1()
                 .min_w_0()
@@ -1088,8 +1088,10 @@ impl CapsuleView {
                 .child(
                     div()
                         .flex_none()
+                        .max_w_full()
+                        .truncate()
                         .font_weight(FontWeight::MEDIUM)
-                        .child(SharedString::from(self.page.host.to_string())),
+                        .child(SharedString::from(self.page.address().to_string())),
                 )
                 .children(title)
                 .on_click(self.on(CapsuleAction::OpenField, cx))
@@ -1609,7 +1611,7 @@ impl Render for CapsuleView {
                         .text_color(rgba(theme.ink2))
                         .whitespace_nowrap()
                         .opacity(1. - controls)
-                        .child(SharedString::from(self.page.host.to_string()))
+                        .child(SharedString::from(self.page.address().to_string()))
                         .into_any_element(),
                 };
                 glass::pill_pane(theme, self.surface, radius::PILL)

@@ -106,6 +106,7 @@ pub struct Ui2Prefs {
     pub sidebar: Sidebar,
     pub address_pill: AddressPill,
     pub drag_to_split: bool,
+    pub show_full_url: bool,
     pub hide_window_buttons: bool,
     pub thread_access: Tier,
     pub mcp_access: Tier,
@@ -121,6 +122,7 @@ impl Default for Ui2Prefs {
             sidebar: prefs.sidebar,
             address_pill: prefs.address_pill,
             drag_to_split: prefs.drag_to_split,
+            show_full_url: prefs.show_full_url,
             hide_window_buttons: prefs.hide_window_buttons,
             thread_access: prefs.thread_access,
             mcp_access: prefs.mcp_access,
@@ -139,6 +141,7 @@ impl Ui2Prefs {
             ("sidebar", self.sidebar.label()),
             ("address-pill", self.address_pill.label()),
             ("drag-to-split", on_off(self.drag_to_split)),
+            ("show-full-url", on_off(self.show_full_url)),
             ("hide-window-buttons", on_off(self.hide_window_buttons)),
             ("thread-access", self.thread_access.id()),
             ("mcp-access", self.mcp_access.id()),
@@ -161,6 +164,7 @@ impl Ui2Prefs {
                     prefs.address_pill = labelled(value).unwrap_or(prefs.address_pill)
                 }
                 "drag-to-split" => prefs.drag_to_split = value == "on",
+                "show-full-url" => prefs.show_full_url = value == "on",
                 "hide-window-buttons" => prefs.hide_window_buttons = value == "on",
                 "thread-access" => {
                     prefs.thread_access = Tier::from_id(value).unwrap_or(prefs.thread_access)
@@ -498,6 +502,7 @@ pub fn build_settings_snapshot(live: &Live) -> SettingsState {
         address_pill: ui2.address_pill,
         link_peek: live.link_previews,
         drag_to_split: ui2.drag_to_split,
+        show_full_url: ui2.show_full_url,
         hide_window_buttons: ui2.hide_window_buttons,
         sign_in_peek: live.sign_in_peek,
         auto_update: live.automatic_updates,
@@ -631,6 +636,7 @@ fn ui2_of(state: &SettingsState) -> Ui2Prefs {
         sidebar: p.sidebar,
         address_pill: p.address_pill,
         drag_to_split: p.drag_to_split,
+        show_full_url: p.show_full_url,
         hide_window_buttons: p.hide_window_buttons,
         thread_access: p.thread_access,
         mcp_access: p.mcp_access,
@@ -693,6 +699,7 @@ fn pref_effect(pref: Pref, state: &SettingsState) -> Effect {
         | Pref::Sidebar
         | Pref::AddressPill
         | Pref::DragToSplit
+        | Pref::ShowFullUrl
         | Pref::HideWindowButtons
         | Pref::ThreadAccess
         | Pref::McpAccess

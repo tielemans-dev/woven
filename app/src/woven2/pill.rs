@@ -421,6 +421,7 @@ pub(crate) struct Pill {
     tab: u64,
     surface: SurfaceStyle,
     rest: RestPreference,
+    full_url: bool,
     placed: Option<Rect>,
     peek: Option<Entity<PeekView>>,
     query: Rc<RefCell<String>>,
@@ -495,6 +496,7 @@ impl Pill {
 
     fn page(&self) -> PageState {
         let page = PageState {
+            full_url: self.full_url,
             zoom: zoom_of(self.tab),
             matches: self.matches.get(&self.tab).copied(),
             ..self.page.clone()
@@ -513,6 +515,7 @@ impl Pill {
         self.surface = fed.surface;
         self.rest =
             (cx.try_global::<Ui2Prefs>()).map_or(self.rest, |prefs| rest_of(prefs.address_pill));
+        self.full_url = (cx.try_global::<Ui2Prefs>()).is_some_and(|prefs| prefs.show_full_url);
         let title = fed.title.clone();
         let (space, page, surface) = (fed.space.clone(), self.page(), fed.surface);
         let (probe, rest) = (probe_of(self.tab), self.rest);
@@ -661,6 +664,7 @@ pub(crate) fn open_pill(
                 tab,
                 surface: SurfaceStyle::default(),
                 rest,
+                full_url: false,
                 placed: None,
                 peek: None,
                 query,
