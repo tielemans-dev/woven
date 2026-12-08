@@ -160,6 +160,7 @@ typedef struct bc_extension_question {
 #define BC_DOWNLOAD_DONE 2
 #define BC_DOWNLOAD_CANCELLED 3
 #define BC_DOWNLOAD_FAILED 4
+#define BC_DOWNLOAD_REMOVED 5
 
 typedef struct bc_download {
   bc_id id;
@@ -174,7 +175,6 @@ typedef struct bc_download {
   double started;
   bc_id profile;
   bool off_the_record;
-  bool file_removed;
 } bc_download;
 
 typedef struct bc_agent_download {

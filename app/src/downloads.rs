@@ -27,7 +27,7 @@ pub(crate) unsafe extern "C" fn downloads_changed(
             state: match download.state as u32 {
                 bc::BC_DOWNLOAD_RUNNING => DownloadState::Running,
                 bc::BC_DOWNLOAD_PAUSED => DownloadState::Paused,
-                bc::BC_DOWNLOAD_DONE => DownloadState::Done,
+                bc::BC_DOWNLOAD_DONE | bc::BC_DOWNLOAD_REMOVED => DownloadState::Done,
                 bc::BC_DOWNLOAD_CANCELLED => DownloadState::Cancelled,
                 _ => DownloadState::Failed,
             },
@@ -36,7 +36,7 @@ pub(crate) unsafe extern "C" fn downloads_changed(
             started: download.started,
             profile: download.profile,
             private: download.off_the_record,
-            removed: download.file_removed,
+            removed: download.state as u32 == bc::BC_DOWNLOAD_REMOVED,
         })
         .collect();
     update_shells(|shell, cx| shell.set_downloads(downloads.clone(), cx));

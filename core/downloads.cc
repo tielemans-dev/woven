@@ -292,13 +292,13 @@ class Downloads : public download::AllDownloadItemNotifier::Observer {
                            .path = path.c_str(),
                            .received = item->GetReceivedBytes(),
                            .total = item->GetTotalBytes(),
-                           .state = StateOf(*item),
+                           .state = DownloadFileRemoved(*item) ? BC_DOWNLOAD_REMOVED
+                                                               : StateOf(*item),
                            .open_when_done = item->GetOpenWhenComplete(),
                            .held = item->IsDangerous() || item->IsInsecure(),
                            .started = item->GetStartTime().InMillisecondsFSinceUnixEpoch(),
                            .profile = profile ? ProfileId(DirOf(profile->GetOriginalProfile())) : 0,
-                           .off_the_record = profile && profile->IsOffTheRecord(),
-                           .file_removed = DownloadFileRemoved(*item)});
+                           .off_the_record = profile && profile->IsOffTheRecord()});
     }
     Host().downloads_changed(Host().context, downloads.data(), downloads.size());
   }
