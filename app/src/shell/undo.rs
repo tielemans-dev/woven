@@ -956,12 +956,9 @@ impl Shell {
             .recent
             .iter()
             .find(|other| !going.contains(other) && open(other));
-        // No tab used before in this Space: rest on its empty page rather than
-        // letting the engine pick a neighbour (0 shows nothing).
         self.select(before.copied().unwrap_or(0), cx);
     }
 
-    /// A pick made when the shown tab closed has not been reported back yet.
     pub(super) fn pick_pending(&self) -> bool {
         self.tab_asked() != self.selected
     }
