@@ -4597,6 +4597,10 @@ void host_add_toast(void* toast_view) {
   g_toast.hasShadow = NO;
   g_toast.ignoresMouseEvents = YES;
   NeverKey(g_toast);
+  // The window is listed in the app's AXWindows while a toast is up; without these it reads to
+  // VoiceOver as a nameless AXUnknown window. Its buttons are still reached by hit test.
+  g_toast.accessibilitySubrole = NSAccessibilityFloatingWindowSubrole;
+  g_toast.title = @"Notification";
 }
 
 void host_show_toast(void* ui_view) {
