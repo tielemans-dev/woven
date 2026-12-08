@@ -35,7 +35,7 @@ fn open_preview_in(
             return;
         };
         let at = rect(link_preview::resting(page.0));
-        let preview = unsafe { bc::bc_tab_open_preview(over, text.as_ptr(), at) };
+        let preview = bc_safe::tab_open_preview(over, &text, at);
         if preview == 0 {
             log!("browser: link preview over {over} not opened");
             return;
@@ -47,7 +47,7 @@ fn open_preview_in(
 impl Browser for Engine {
     fn select(&self, tab: u64, _: &mut App) {
         browser::handover_clicked();
-        unsafe { bc::bc_window_select(self.window, tab) };
+        bc_safe::window_select(self.window, tab);
     }
 
     fn close(&self, tab: u64, split: bool, address: &dyn Fn(u64) -> SharedString, cx: &mut App) {
@@ -58,20 +58,20 @@ impl Browser for Engine {
             None => vec![tab],
         };
         if left.contains(&tab) {
-            unsafe { bc::bc_tab_close(tab, split) };
+            bc_safe::tab_close(tab, split);
             return;
         }
         for pane in left {
-            unsafe { bc::bc_tab_close(pane, false) };
+            bc_safe::tab_close(pane, false);
         }
     }
 
     fn close_below(&self, tab: u64, _: &mut App) {
-        unsafe { bc::bc_tab_close_below(tab) };
+        bc_safe::tab_close_below(tab);
     }
 
     fn duplicate(&self, tab: u64, _: &mut App) -> u64 {
-        unsafe { bc::bc_tab_duplicate(tab) }
+        bc_safe::tab_duplicate(tab)
     }
 
     fn move_to_space(
@@ -84,38 +84,38 @@ impl Browser for Engine {
         if let Some(agents) = browser::agents::global(cx) {
             agents.update(cx, |agents, cx| agents.move_returns(tab, address, cx));
         }
-        unsafe { bc::bc_tab_move_to_space(tab, space) };
+        bc_safe::tab_move_to_space(tab, space);
     }
 
     fn move_folder_to_space(&self, folder: u64, space: u64, _: &mut App) {
-        unsafe { bc::bc_folder_move_to_space(folder, space) };
+        bc_safe::folder_move_to_space(folder, space);
     }
 
     fn warn_moving_profiles(&self, _: &mut App) -> bool {
-        unsafe { bc::bc_warn_moving_profiles() }
+        bc_safe::warn_moving_profiles()
     }
 
     fn set_warn_moving_profiles(&self, warn: bool, _: &mut App) {
-        unsafe { bc::bc_set_warn_moving_profiles(warn) };
+        bc_safe::set_warn_moving_profiles(warn);
     }
 
     fn set_pinned(&self, tab: u64, pinned: bool, _: &mut App) {
-        unsafe { bc::bc_tab_set_pinned(tab, pinned) };
+        bc_safe::tab_set_pinned(tab, pinned);
         agents_core::update(move |agents, _| agents.users_pin(tab));
     }
 
     fn move_to_favorites(&self, tab: u64, index: usize, _: &mut App) {
-        unsafe { bc::bc_tab_move_to_favorites(tab, index) };
+        bc_safe::tab_move_to_favorites(tab, index);
         agents_core::update(move |agents, _| agents.users_pin(tab));
     }
 
     fn move_split_to_favorites(&self, tab: u64, index: usize, _: &mut App) {
-        unsafe { bc::bc_tab_move_split_to_favorites(tab, index) };
+        bc_safe::tab_move_split_to_favorites(tab, index);
         agents_core::update(move |agents, _| agents.users_pin(tab));
     }
 
     fn move_tab(&self, tab: u64, pinned: bool, folder: u64, index: usize, _: &mut App) {
-        unsafe { bc::bc_tab_move(tab, pinned, folder, index) };
+        bc_safe::tab_move(tab, pinned, folder, index);
         agents_core::update(move |agents, _| agents.users_pin(tab));
     }
 
@@ -136,11 +136,11 @@ impl Browser for Engine {
             .map(|(_, tab)| tab)
             .collect();
         for (at, &tab) in tabs.iter().enumerate() {
-            unsafe { bc::bc_tab_move(tab, pinned, folder, index + at) };
+            bc_safe::tab_move(tab, pinned, folder, index + at);
         }
         let first = tabs.first().copied().unwrap_or(0);
         if first != 0 {
-            unsafe { bc::bc_window_select(self.window, first) };
+            bc_safe::window_select(self.window, first);
         }
         first
     }
@@ -150,109 +150,97 @@ impl Browser for Engine {
             .iter()
             .map(|url| open_tab_behind(self.window, url, true));
         for (at, tab) in tabs.filter(|&tab| tab != 0).enumerate() {
-            unsafe { bc::bc_tab_move(tab, pinned, folder, index + at) };
+            bc_safe::tab_move(tab, pinned, folder, index + at);
         }
     }
 
     fn create_folder(&self, space: u64, name: &str, folder: u64, index: usize, _: &mut App) -> u64 {
-        let name = CString::new(name).unwrap_or_default();
-        unsafe { bc::bc_folder_create(space, name.as_ptr(), folder, index) }
+        bc_safe::folder_create(space, name, folder, index)
     }
 
     fn create_today_folder(&self, space: u64, name: &str, tabs: &[u64], _: &mut App) -> u64 {
-        let name = CString::new(name).unwrap_or_default();
-        unsafe { bc::bc_folder_create_today(space, name.as_ptr(), tabs.as_ptr(), tabs.len()) }
+        bc_safe::folder_create_today_or_blank(space, name, tabs)
     }
 
     fn rename_folder(&self, folder: u64, name: &str, _: &mut App) {
-        let name = CString::new(name).unwrap_or_default();
-        unsafe { bc::bc_folder_rename(folder, name.as_ptr()) };
+        bc_safe::folder_rename(folder, name);
     }
 
     fn set_folder_icon(&self, folder: u64, icon: &str, _: &mut App) {
-        let icon = CString::new(icon).unwrap_or_default();
-        unsafe { bc::bc_folder_set_icon(folder, icon.as_ptr()) };
+        bc_safe::folder_set_icon(folder, icon);
     }
 
     fn duplicate_folder(&self, folder: u64, _: &mut App) -> u64 {
-        unsafe { bc::bc_folder_duplicate(folder) }
+        bc_safe::folder_duplicate(folder)
     }
 
     fn set_folder_open(&self, folder: u64, open: bool, _: &mut App) {
-        unsafe { bc::bc_folder_set_open(folder, open) };
+        bc_safe::folder_set_open(folder, open);
     }
 
     fn set_pinned_open(&self, space: u64, open: bool, _: &mut App) {
-        unsafe { bc::bc_space_set_pinned_open(space, open) };
+        bc_safe::space_set_pinned_open(space, open);
     }
 
     fn battery_saver_off_for_now(&self, _: &mut App) {
-        unsafe { bc::bc_battery_saver_off_for_now() };
+        bc_safe::battery_saver_off_for_now();
     }
 
     fn move_folder(&self, folder: u64, to: u64, index: usize, _: &mut App) {
-        unsafe { bc::bc_folder_move(folder, true, to, index) };
+        bc_safe::folder_move(folder, true, to, index);
     }
 
     fn move_folder_to_today(&self, folder: u64, index: usize, _: &mut App) {
-        unsafe { bc::bc_folder_move(folder, false, 0, index) };
+        bc_safe::folder_move(folder, false, 0, index);
     }
 
     fn delete_folder(&self, folder: u64, _: &mut App) {
-        unsafe { bc::bc_folder_delete(folder) };
+        bc_safe::folder_delete(folder);
     }
 
     fn create_live_folder(&self, space: u64, source: LiveSource, name: &str, _: &mut App) -> u64 {
-        let name = CString::new(name).unwrap_or_default();
-        unsafe { bc::bc_folder_live_create(space, spaces::live_source(source), name.as_ptr()) }
+        bc_safe::folder_live_create(space, spaces::live_source(source), name)
     }
 
     fn end_live_folder(&self, folder: u64, _: &mut App) {
-        unsafe { bc::bc_folder_live_end(folder) };
+        bc_safe::folder_live_end(folder);
     }
 
     fn fetch_live_folder(&self, folder: u64, _: LiveSource, refresh: bool, _: &mut App) {
-        unsafe { bc::bc_folder_live_fetch(folder, refresh) };
+        bc_safe::folder_live_fetch(folder, refresh);
     }
 
     fn separate(&self, tab: u64, _: &mut App) {
-        unsafe { bc::bc_tab_separate(tab) };
+        bc_safe::tab_separate(tab);
     }
 
     fn move_in_split(&self, tab: u64, index: usize, _: &mut App) {
-        unsafe { bc::bc_tab_move_in_split(tab, index) };
+        bc_safe::tab_move_in_split(tab, index);
     }
 
     fn set_split_stacked(&self, tab: u64, stacked: bool, _: &mut App) {
-        unsafe { bc::bc_tab_set_split_stacked(tab, stacked) };
+        bc_safe::tab_set_split_stacked(tab, stacked);
     }
 
     fn set_split_name(&self, tab: u64, name: &str, _: &mut App) {
-        let name = CString::new(name).unwrap_or_default();
-        unsafe { bc::bc_tab_set_split_name(tab, name.as_ptr()) };
+        bc_safe::tab_set_split_name(tab, name);
     }
 
     fn set_split_icon(&self, tab: u64, icon: &str, _: &mut App) {
-        let icon = CString::new(icon).unwrap_or_default();
-        unsafe { bc::bc_tab_set_split_icon(tab, icon.as_ptr()) };
+        bc_safe::tab_set_split_icon(tab, icon);
     }
 
     fn set_split_shares(&self, tab: u64, shares: Option<&[f64]>, _: &mut App) {
-        let (shares, count) = shares.map_or((std::ptr::null(), 0), |shares| {
-            (shares.as_ptr(), shares.len())
-        });
-        unsafe { bc::bc_tab_set_split_shares(tab, shares, count) };
+        bc_safe::tab_set_split_shares(tab, shares);
     }
 
     fn set_split_expanded(&self, tab: u64, expanded: bool, _: &mut App) {
-        unsafe { bc::bc_tab_set_split_expanded(tab, expanded) };
+        bc_safe::tab_set_split_expanded(tab, expanded);
     }
 
     fn split_with(&self, tab: u64, with: u64, left: bool, _: &mut App) {
-        unsafe {
-            bc::bc_tab_split_with(tab, with, left);
-            bc::bc_window_select(self.window, tab);
-        }
+        bc_safe::tab_split_with(tab, with, left);
+        bc_safe::window_select(self.window, tab);
     }
 
     fn open_split_at(&self, url: &str, with: u64, left: bool, stacked: bool, _: &mut App) {
@@ -262,13 +250,11 @@ impl Browser for Engine {
             if tab == 0 {
                 return;
             }
-            let joined = unsafe { bc::bc_tab_split_with(tab, with, left) };
-            unsafe {
-                if stacked {
-                    bc::bc_tab_set_split_stacked(with, true);
-                }
-                bc::bc_window_select(window, tab);
+            let joined = bc_safe::tab_split_with(tab, with, left);
+            if stacked {
+                bc_safe::tab_set_split_stacked(with, true);
             }
+            bc_safe::window_select(window, tab);
             if joined {
                 split_opened(window, tab, cx);
             }
@@ -308,20 +294,19 @@ impl Browser for Engine {
     }
 
     fn back_to_pinned_url(&self, tab: u64, _: &mut App) {
-        unsafe { bc::bc_tab_back_to_pinned_url(tab) };
+        bc_safe::tab_back_to_pinned_url(tab);
     }
 
     fn follow(&self, tab: u64, url: &str, _: &mut App) {
-        let url = CString::new(url).unwrap_or_default();
-        unsafe { bc::bc_tab_follow(tab, url.as_ptr()) };
+        bc_safe::tab_follow(tab, url);
     }
 
     fn set_muted(&self, tab: u64, muted: bool, _: &mut App) {
-        unsafe { bc::bc_tab_set_muted(tab, muted) };
+        bc_safe::tab_set_muted(tab, muted);
     }
 
     fn share_instead(&self, tab: u64, _: &mut App) {
-        unsafe { bc::bc_tab_share_instead(tab) };
+        bc_safe::tab_share_instead(tab);
     }
 
     fn media(&self, tab: u64, action: MediaAction, _: &mut App) {
@@ -332,80 +317,76 @@ impl Browser for Engine {
             MediaAction::Next => bc::BC_MEDIA_NEXT,
             MediaAction::PictureInPicture => bc::BC_MEDIA_PICTURE_IN_PICTURE,
         };
-        unsafe { bc::bc_tab_media(tab, action as i32) };
+        bc_safe::tab_media(tab, action as i32);
     }
 
     fn show_video(&self, tab: u64, frame: Option<Bounds<Pixels>>, radius: f32, _: &mut App) {
         let frame = rect(frame.unwrap_or_default());
-        unsafe { bc::bc_tab_show_video(tab, self.window, frame, radius.into()) };
+        bc_safe::tab_show_video(tab, self.window, frame, radius.into());
     }
 
     fn set_volume(&self, tab: u64, volume: f32, _: &mut App) {
-        unsafe { bc::bc_tab_set_volume(tab, volume as f64) };
+        bc_safe::tab_set_volume(tab, volume as f64);
     }
 
     fn cast(&self, tab: u64, _: &mut App) {
-        unsafe { bc::bc_tab_cast(tab) };
+        bc_safe::tab_cast(tab);
     }
 
     fn cast_close(&self, _: &mut App) {
-        unsafe { bc::bc_cast_close() };
+        bc_safe::cast_close();
     }
 
     fn cast_to(&self, tab: u64, id: SharedString, _: &mut App) {
-        let id = CString::new(id.as_ref()).unwrap_or_default();
-        unsafe { bc::bc_tab_cast_to(tab, id.as_ptr()) };
+        bc_safe::tab_cast_to(tab, &id);
     }
 
     fn choose_device(&self, tab: u64, id: SharedString, _: &mut App) {
-        let id = CString::new(id.as_ref()).unwrap_or_default();
-        unsafe { bc::bc_tab_choose_device(tab, id.as_ptr()) };
+        bc_safe::tab_choose_device(tab, &id);
     }
 
     fn cancel_chooser(&self, tab: u64, _: &mut App) {
-        unsafe { bc::bc_tab_cancel_chooser(tab) };
+        bc_safe::tab_cancel_chooser(tab);
     }
 
     fn scan_devices(&self, tab: u64, _: &mut App) {
-        unsafe { bc::bc_tab_scan_devices(tab) };
+        bc_safe::tab_scan_devices(tab);
     }
 
     fn device_settings(&self, tab: u64, _: &mut App) {
-        unsafe { bc::bc_tab_device_settings(tab) };
+        bc_safe::tab_device_settings(tab);
     }
 
     fn pair(&self, tab: u64, pin: Option<SharedString>, _: &mut App) {
-        let pin = pin.map(|pin| CString::new(pin.as_ref()).unwrap_or_default());
-        let pin = pin.as_ref().map_or(std::ptr::null(), |pin| pin.as_ptr());
-        unsafe { bc::bc_tab_pair(tab, pin) };
+        bc_safe::tab_pair(tab, pin.as_deref());
     }
 
     fn cancel_pair(&self, tab: u64, _: &mut App) {
-        unsafe { bc::bc_tab_cancel_pair(tab) };
+        bc_safe::tab_cancel_pair(tab);
     }
 
     fn clear(&self, _: &mut App) -> u64 {
-        unsafe { bc::bc_window_clear(self.window) }
+        bc_safe::window_clear(self.window)
     }
 
     fn undo_clear(&self, clear: u64, _: &mut App) -> usize {
-        unsafe { bc::bc_window_undo_clear(self.window, clear) }
+        bc_safe::window_undo_clear(self.window, clear)
     }
 
     fn undo_delete_space(&self, space: u64, _: &mut App) -> bool {
-        unsafe { bc::bc_window_undo_delete_space(self.window, space) != 0 }
+        bc_safe::window_undo_delete_space(self.window, space) != 0
     }
 
     fn reopen_closed_tab(&self, _: &mut App) {
-        unsafe { bc::bc_window_reopen_closed_tab(self.window) };
+        bc_safe::window_reopen_closed_tab(self.window);
     }
 
     fn reopens_closed(&self) -> bool {
-        unsafe { bc::bc_window_closed_next(self.window) != bc::bc_closed_next_BC_CLOSED_NEXT_NONE }
+        bc_safe::window_reopens_closed(self.window)
     }
 
     fn reopen_tab(&self, closed: u64, _: &mut App) -> u64 {
-        unsafe { bc::bc_window_reopen_tab(self.window, closed) }
+        bc_safe::window_reopen_tab(self.window, closed)
     }
 
     fn open_preview(
@@ -433,7 +414,7 @@ impl Browser for Engine {
     }
 
     fn link_previews(&self) -> bool {
-        LINK_PREVIEWS.get() && unsafe { bc::bc_link_previews() }
+        LINK_PREVIEWS.get() && bc_safe::link_previews()
     }
 
     fn close_preview(&self, over: u64, cx: &mut App) -> bool {
@@ -441,41 +422,37 @@ impl Browser for Engine {
     }
 
     fn pinned_url(&self, tab: u64) -> String {
-        name(bc::bc_tab_pinned_url, tab).to_string()
+        bc_safe::tab_pinned_url(tab)
     }
 
     fn typed_url(&self, text: &str) -> Option<String> {
-        let window = self.window;
-        url_for(text, |text, url, capacity| unsafe {
-            bc::bc_typed_url(window, text, url, capacity)
-        })
+        bc_safe::typed_url(self.window, text)
     }
 
     fn set_pinned_url(&self, tab: u64, url: &str, _: &mut App) {
-        let url = CString::new(url).unwrap_or_default();
-        unsafe { bc::bc_tab_set_pinned_url(tab, url.as_ptr()) };
+        bc_safe::tab_set_pinned_url(tab, url);
     }
 
     fn tab_name(&self, tab: u64) -> String {
-        name(bc::bc_tab_name, tab).to_string()
+        bc_safe::tab_name(tab)
     }
 
     fn undo_archive_remove(&self, removal: u64, _: &mut App) -> usize {
-        unsafe { bc::bc_archive_undo_remove(removal) }
+        bc_safe::archive_undo_remove(removal)
     }
 
     fn undo_remove_suggestion(&self, removal: u64, _: &mut App) -> bool {
         log!("browser: put back removal {removal}");
-        unsafe { bc::bc_window_undo_remove_suggestion(self.window, removal) }
+        bc_safe::window_undo_remove_suggestion(self.window, removal)
     }
 
     fn redo_remove_suggestion(&self, removal: u64, _: &mut App) -> bool {
         log!("browser: remove again removal {removal}");
-        unsafe { bc::bc_window_redo_remove_suggestion(self.window, removal) }
+        bc_safe::window_redo_remove_suggestion(self.window, removal)
     }
 
     fn restore_archived(&self, archived: u64, _: &mut App) {
-        unsafe { bc::bc_window_restore_archived(self.window, archived) };
+        bc_safe::window_restore_archived(self.window, archived);
     }
 
     fn act_on_download(&self, download: u64, action: DownloadAction, _: &mut App) {
@@ -488,15 +465,15 @@ impl Browser for Engine {
             DownloadAction::Remove => bc::BC_DOWNLOAD_REMOVE,
             DownloadAction::Keep => bc::BC_DOWNLOAD_KEEP,
         };
-        unsafe { bc::bc_download_act(download, action as i32) };
+        bc_safe::download_act(download, action as i32);
     }
 
     fn clear_downloads(&self, private: Option<u64>, _: &mut App) {
-        unsafe { bc::bc_downloads_clear(private.unwrap_or(0), private.is_some()) };
+        bc_safe::downloads_clear(private);
     }
 
     fn download_icon(&self, download: u64, _: &mut App) {
-        unsafe { bc::bc_download_icon(download) };
+        bc_safe::download_icon(download);
     }
 
     fn file_preview(&self, download: u64, path: &str, _: &mut App) {
@@ -555,11 +532,11 @@ impl Browser for Engine {
     }
 
     fn remove_archived(&self, archived: u64, _: &mut App) -> u64 {
-        unsafe { bc::bc_archive_remove(archived) }
+        bc_safe::archive_remove(archived)
     }
 
     fn clear_archive(&self, _: &mut App) -> u64 {
-        unsafe { bc::bc_archive_clear() }
+        bc_safe::archive_clear()
     }
 
     fn list_history(
@@ -571,27 +548,20 @@ impl Browser for Engine {
         max: usize,
         _: &mut App,
     ) -> bool {
-        let Ok(text) = CString::new(text) else {
-            return false;
-        };
-        unsafe { bc::bc_profile_list_history(profile, request, before, text.as_ptr(), max) }
+        bc_safe::profile_list_history(profile, request, before, text, max).unwrap_or(false)
     }
 
     fn remove_history(&self, profile: u64, url: &str, begin: i64, end: i64, _: &mut App) -> bool {
-        let Ok(url) = CString::new(url) else {
-            return false;
-        };
-        unsafe { bc::bc_window_remove_history(self.window, profile, url.as_ptr(), begin, end) != 0 }
+        bc_safe::window_remove_history(self.window, profile, url, begin, end)
+            .is_some_and(|removal| removal != 0)
     }
 
     fn clear_history(&self, profile: u64, begin: i64, end: i64, _: &mut App) -> u64 {
-        unsafe { bc::bc_window_clear_history(self.window, profile, begin, end) }
+        bc_safe::window_clear_history(self.window, profile, begin, end)
     }
 
     fn page_favicon(&self, url: &str, _: &mut App) {
-        if let Ok(url) = CString::new(url) {
-            unsafe { bc::bc_page_favicon(url.as_ptr()) };
-        }
+        bc_safe::page_favicon(url);
     }
 
     fn url_site(&self, url: &str) -> Option<String> {
@@ -605,43 +575,43 @@ impl Browser for Engine {
     }
 
     fn last_seen(&self, tab: u64) -> f64 {
-        unsafe { bc::bc_tab_last_seen(tab) }
+        bc_safe::tab_last_seen(tab)
     }
 
     fn go_back(&self, tab: u64, _: &mut App) {
-        unsafe { bc::bc_tab_go_back(tab) };
+        bc_safe::tab_go_back(tab);
     }
 
     fn go_forward(&self, tab: u64, _: &mut App) {
-        unsafe { bc::bc_tab_go_forward(tab) };
+        bc_safe::tab_go_forward(tab);
     }
 
     fn tab_history(&self, tab: u64, forward: bool, _: &mut App) {
-        unsafe { bc::bc_tab_history(tab, forward) };
+        bc_safe::tab_history(tab, forward);
     }
 
     fn go_to_history(&self, tab: u64, offset: i32, _: &mut App) {
-        unsafe { bc::bc_tab_go_to_history(tab, offset) };
+        bc_safe::tab_go_to_history(tab, offset);
     }
 
     fn open_history(&self, tab: u64, offset: i32, _: &mut App) {
-        unsafe { bc::bc_tab_open_history(tab, offset) };
+        bc_safe::tab_open_history(tab, offset);
     }
 
     fn reload(&self, tab: u64, bypass_cache: bool, _: &mut App) {
-        unsafe { bc::bc_tab_reload(tab, bypass_cache) };
+        bc_safe::tab_reload(tab, bypass_cache);
     }
 
     fn clear_site(&self, tab: u64, cookies: bool, _: &mut App) {
-        unsafe { bc::bc_tab_clear_site(tab, cookies) };
+        bc_safe::tab_clear_site(tab, cookies);
     }
 
     fn clear_site_data(&self, tab: u64, _: &mut App) {
-        unsafe { bc::bc_tab_clear_site_data(tab) };
+        bc_safe::tab_clear_site_data(tab);
     }
 
     fn set_developer_mode(&self, tab: u64, on: bool, _: &mut App) {
-        unsafe { bc::bc_tab_set_developer_mode(tab, on) };
+        bc_safe::tab_set_developer_mode(tab, on);
     }
 
     fn answer_permission(&self, tab: u64, answer: shell::Answer, _: &mut App) {
@@ -650,7 +620,7 @@ impl Browser for Engine {
             shell::Answer::Block => bc::BC_PERMISSION_BLOCK,
             shell::Answer::Dismiss => bc::BC_PERMISSION_DISMISS,
         };
-        unsafe { bc::bc_tab_answer_permission(tab, answer as i32) };
+        bc_safe::tab_answer_permission(tab, answer as i32);
     }
 
     fn stop_agent(&self, agent: SharedString, _: &mut App) {
@@ -665,7 +635,7 @@ impl Browser for Engine {
         agents_core::update(move |agents, cx| {
             let (opened, _) = agents.task_action(&agent, action, cx);
             if let Some(tab) = opened {
-                unsafe { bc::bc_window_select(window, tab) };
+                bc_safe::window_select(window, tab);
             }
         });
     }
@@ -786,7 +756,7 @@ impl Browser for Engine {
     }
 
     fn show_offer(&self, tab: u64) {
-        unsafe { bc::bc_tab_show_offer(tab) };
+        bc_safe::tab_show_offer(tab);
     }
 
     fn translation_target(&self) -> Option<SharedString> {
@@ -818,7 +788,7 @@ impl Browser for Engine {
     }
 
     fn stop(&self, tab: u64, _: &mut App) {
-        unsafe { bc::bc_tab_stop(tab) };
+        bc_safe::tab_stop(tab);
     }
 
     fn zoom(&self, tab: u64, step: i32, cx: &mut App) {
@@ -830,13 +800,13 @@ impl Browser for Engine {
 
     fn view_source(&self, tab: u64, _: &mut App) {
         if tab != 0 {
-            unsafe { bc::bc_tab_view_source(tab) };
+            bc_safe::tab_view_source(tab);
         }
     }
 
     fn save_page(&self, tab: u64, _: &mut App) {
         if tab != 0 {
-            unsafe { bc::bc_tab_save_page(tab) };
+            bc_safe::tab_save_page(tab);
         }
     }
 
@@ -864,31 +834,31 @@ impl Browser for Engine {
     }
 
     fn close_page_menu(&self, tab: u64, command: Option<i32>, _: &mut App) {
-        unsafe { bc::bc_tab_close_page_menu(tab, command.unwrap_or(0)) };
+        bc_safe::tab_close_page_menu(tab, command.unwrap_or(0));
     }
 
     fn print(&self, tab: u64, _: &mut App) {
         if tab != 0 {
-            unsafe { bc::bc_tab_print(tab) };
+            bc_safe::tab_print(tab);
         }
     }
 
     fn devtools(&self, tab: u64, what: i32, _: &mut App) {
         if tab != 0 {
-            unsafe { bc::bc_tab_devtools(tab, what) };
+            bc_safe::tab_devtools(tab, what);
         }
     }
 
     fn task_manager(&self, _: &mut App) {
-        unsafe { bc::bc_window_task_manager(self.window) };
+        bc_safe::window_task_manager(self.window);
     }
 
     fn start_trace(&self) -> bool {
-        unsafe { bc::bc_trace_start() }
+        bc_safe::trace_start()
     }
 
     fn stop_trace(&self) {
-        unsafe { bc::bc_trace_stop() };
+        bc_safe::trace_stop();
     }
 
     fn trace_note(&self, stop: Option<Rc<dyn Fn(&mut App)>>, cx: &mut App) {
@@ -929,43 +899,27 @@ impl Browser for Engine {
     }
 
     fn run_extension(&self, id: &str, anchor: Bounds<Pixels>, _: &mut App) -> bool {
-        let Ok(id) = CString::new(id) else {
-            return false;
-        };
-        unsafe { bc::bc_window_run_extension(self.window, id.as_ptr(), rect(anchor)) }
+        bc_safe::window_run_extension(self.window, id, rect(anchor)).unwrap_or(false)
     }
 
     fn run_extension_command(&self, id: &str, name: &str, _: &mut App) -> bool {
-        let (Ok(id), Ok(name)) = (CString::new(id), CString::new(name)) else {
-            return false;
-        };
-        unsafe { bc::bc_window_run_extension_command(self.window, id.as_ptr(), name.as_ptr()) }
+        bc_safe::window_run_extension_command(self.window, id, name).unwrap_or(false)
     }
 
     fn set_extension_pinned(&self, profile: u64, id: &str, pinned: bool, _: &mut App) {
-        if let Ok(id) = CString::new(id) {
-            unsafe { bc::bc_extension_set_pinned(profile, id.as_ptr(), pinned) };
-        }
+        bc_safe::extension_set_pinned(profile, id, pinned);
     }
 
     fn remove_extension(&self, profile: u64, id: &str, _: &mut App) -> bool {
-        let Ok(id) = CString::new(id) else {
-            return false;
-        };
-        unsafe { bc::bc_extension_remove(profile, id.as_ptr()) }
+        bc_safe::extension_remove(profile, id).unwrap_or(false)
     }
 
     fn turn_on_extension(&self, profile: u64, id: &str, _: &mut App) -> bool {
-        let Ok(id) = CString::new(id) else {
-            return false;
-        };
-        unsafe { bc::bc_extension_turn_on(profile, id.as_ptr()) }
+        bc_safe::extension_turn_on(profile, id).unwrap_or(false)
     }
 
     fn extension_crash_told(&self, profile: u64, id: &str, _: &mut App) {
-        if let Ok(id) = CString::new(id) {
-            unsafe { bc::bc_extension_crash_told(profile, id.as_ptr()) };
-        }
+        bc_safe::extension_crash_told(profile, id);
     }
 
     fn open_extension_options(&self, url: &str, _: &mut App) {
@@ -984,28 +938,23 @@ impl Browser for Engine {
     }
 
     fn lay_out_side_panel(&self, frame: Bounds<Pixels>, _: &mut App) {
-        unsafe { bc::bc_window_set_side_panel_frame(self.window, rect(frame)) };
+        bc_safe::window_set_side_panel_frame(self.window, rect(frame));
     }
 
     fn close_side_panel(&self, _: &mut App) {
-        unsafe { bc::bc_window_close_side_panel(self.window) };
+        bc_safe::window_close_side_panel(self.window);
     }
 
     fn has_side_panel(&self, id: &str) -> bool {
-        let Ok(id) = CString::new(id) else {
-            return false;
-        };
-        unsafe { bc::bc_window_has_side_panel(self.window, id.as_ptr()) }
+        bc_safe::window_has_side_panel(self.window, id).unwrap_or(false)
     }
 
     fn toggle_side_panel(&self, id: &str, _: &mut App) {
-        if let Ok(id) = CString::new(id) {
-            unsafe { bc::bc_window_toggle_side_panel(self.window, id.as_ptr()) };
-        }
+        bc_safe::window_toggle_side_panel(self.window, id);
     }
 
     fn set_side_panel_width(&self, width: f32, _: &mut App) {
-        unsafe { bc::bc_window_set_side_panel_width(self.window, width.into()) };
+        bc_safe::window_set_side_panel_width(self.window, width.into());
     }
 
     fn view_history(&self, _: &mut App) {
@@ -1017,8 +966,8 @@ impl Browser for Engine {
     }
 
     fn new_note(&self, space: u64, beside: Option<u64>, cx: &mut App) {
-        let profile = unsafe { bc::bc_space_profile(space) };
-        let url = browser::notes::new_document(&name(bc::bc_profile_notes_service, profile));
+        let profile = bc_safe::space_profile(space);
+        let url = browser::notes::new_document(&bc_safe::profile_notes_service(profile));
         log!(
             "browser: new note {url}{}",
             if beside.is_some() { " split" } else { "" }
@@ -1040,7 +989,7 @@ impl Browser for Engine {
         opened: Box<dyn FnOnce(u64, &mut App)>,
         cx: &mut App,
     ) {
-        let profile = unsafe { bc::bc_space_profile(space) };
+        let profile = bc_safe::space_profile(space);
         let Some(folder) = bar_picks_host::folder(profile) else {
             return;
         };
@@ -1062,10 +1011,8 @@ impl Browser for Engine {
                 if tab == 0 {
                     return;
                 }
-                unsafe {
-                    bc::bc_tab_set_pinned(tab, true);
-                    bc::bc_window_select(window, tab);
-                }
+                bc_safe::tab_set_pinned(tab, true);
+                bc_safe::window_select(window, tab);
                 log!("browser: new board {id} tab {tab}");
                 opened(tab, cx);
             });
@@ -1095,7 +1042,7 @@ impl Browser for Engine {
 
     fn zap(&self, tab: u64, on: bool, _: &mut App) {
         log!("browser: zap {tab} {}", if on { "on" } else { "off" });
-        unsafe { bc::bc_tab_boost_zap(tab, on) };
+        bc_safe::tab_boost_zap(tab, on);
     }
 
     fn arrange(
@@ -1106,34 +1053,10 @@ impl Browser for Engine {
     ) -> bool {
         let Some(look) = look else {
             log!("browser: arrange {tab} off");
-            unsafe { bc::bc_tab_arrange(tab, false, std::ptr::null()) };
+            bc_safe::tab_arrange_off(tab);
             return false;
         };
-        let words: Vec<(CString, CString)> = (browser::boosts::arrange::KINDS.iter())
-            .filter_map(|&(kind, word)| Some((CString::new(kind).ok()?, CString::new(word).ok()?)))
-            .collect();
-        let kinds: Vec<bc::bc_arrange_kind> = (words.iter())
-            .map(|(kind, word)| bc::bc_arrange_kind {
-                kind: kind.as_ptr(),
-                word: word.as_ptr(),
-            })
-            .collect();
-        let other = CString::new(browser::boosts::arrange::OTHER).unwrap_or_default();
-        let look = bc::bc_arrange_look {
-            accent: look.accent,
-            label: look.label,
-            ink: look.ink,
-            line: look.line.into(),
-            radius: look.radius.into(),
-            kinds: kinds.as_ptr(),
-            count: kinds.len(),
-            other: other.as_ptr(),
-            rest: look.rest.into(),
-            room_omega: look.room_omega.into(),
-            land_response: look.land_response.into(),
-            land_damping: look.land_damping.into(),
-        };
-        let on = unsafe { bc::bc_tab_arrange(tab, true, &look) };
+        let on = bc_safe::tab_arrange(tab, look);
         log!(
             "browser: arrange {tab} {}",
             if on { "on" } else { "refused" }
@@ -1154,7 +1077,7 @@ impl Browser for Engine {
             Ask::Reset => bc::BC_ARRANGE_DO_RESET,
         };
         log!("browser: arrange {tab} {ask:?}");
-        unsafe { bc::bc_tab_arrange_do(tab, action as std::os::raw::c_int) };
+        bc_safe::tab_arrange_do(tab, action as i32);
     }
 
     fn show_mini_bar(
@@ -1250,78 +1173,71 @@ impl Browser for Engine {
     }
 
     fn show_space(&self, space: u64, _: &mut App) {
-        unsafe { bc::bc_window_show_space(self.window, space) };
+        bc_safe::window_show_space(self.window, space);
     }
 
     fn space_tab(&self, space: u64) -> u64 {
-        unsafe { bc::bc_window_space_tab(self.window, space) }
+        bc_safe::window_space_tab(self.window, space)
     }
 
     fn space_agent(&self, space: u64) -> SharedString {
-        name(bc::bc_space_agent, space)
+        bc_safe::space_agent(space).into()
     }
 
     fn create_space(&self, name: &str, profile: u64, after: u64, _: &mut App) -> u64 {
         let space = create_space(name, after);
         if profile != 0 {
-            unsafe { bc::bc_space_set_profile(space, profile) };
+            bc_safe::space_set_profile(space, profile);
         }
         space
     }
 
     fn rename_space(&self, space: u64, name: &str, _: &mut App) {
-        let name = CString::new(name).unwrap_or_default();
-        unsafe { bc::bc_space_set_name(space, name.as_ptr()) };
+        bc_safe::space_set_name(space, name);
     }
 
     fn rename_tab(&self, tab: u64, name: &str, _: &mut App) {
-        let name = CString::new(name).unwrap_or_default();
-        unsafe { bc::bc_tab_rename(tab, name.as_ptr()) };
+        bc_safe::tab_rename(tab, name);
     }
 
     fn set_icon(&self, tab: u64, icon: &str, _: &mut App) {
-        let icon = CString::new(icon).unwrap_or_default();
-        unsafe { bc::bc_tab_set_icon(tab, icon.as_ptr()) };
+        bc_safe::tab_set_icon(tab, icon);
     }
 
     fn delete_space(&self, space: u64, _: &mut App) -> bool {
-        unsafe { bc::bc_space_delete(space) }
+        bc_safe::space_delete(space)
     }
 
     fn move_space(&self, space: u64, after: u64, _: &mut App) {
-        unsafe { bc::bc_space_move(space, after) };
+        bc_safe::space_move(space, after);
     }
 
     fn restore_sidebar(&self, time: u64, _: &mut App) {
-        unsafe { bc::bc_window_restore_sidebar(self.window, time as f64) };
+        bc_safe::window_restore_sidebar(self.window, time as f64);
     }
 
     fn set_space_color(&self, space: u64, color: Option<u32>, _: &mut App) {
-        unsafe { bc::bc_space_set_color(space, color.is_some(), color.unwrap_or(0)) };
+        bc_safe::space_set_color(space, color.is_some(), color.unwrap_or(0));
     }
 
     fn set_space_icon(&self, space: u64, icon: &str, _: &mut App) {
-        let icon = CString::new(icon).unwrap_or_default();
-        unsafe { bc::bc_space_set_icon(space, icon.as_ptr()) };
+        bc_safe::space_set_icon(space, icon);
     }
 
     fn set_space_theme(&self, space: u64, theme: &str, _: &mut App) {
-        let theme = CString::new(theme).unwrap_or_default();
-        unsafe { bc::bc_space_set_theme(space, theme.as_ptr()) };
+        bc_safe::space_set_theme(space, theme);
     }
 
     fn set_space_profile(&self, space: u64, profile: u64, _: &mut App) {
-        unsafe { bc::bc_space_set_profile(space, profile) };
+        bc_safe::space_set_profile(space, profile);
     }
 
     fn create_profile(&self, name: &str, _: &mut App) -> u64 {
-        let name = CString::new(name).unwrap_or_default();
-        unsafe { bc::bc_profile_create(name.as_ptr()) }
+        bc_safe::profile_create(name)
     }
 
     fn rename_profile(&self, profile: u64, name: &str, _: &mut App) {
-        let name = CString::new(name).unwrap_or_default();
-        unsafe { bc::bc_profile_rename(profile, name.as_ptr()) };
+        bc_safe::profile_rename(profile, name);
     }
 
     fn import_host(&self) -> Rc<dyn browser::import::Host> {
@@ -1333,20 +1249,19 @@ impl Browser for Engine {
     }
 
     fn delete_profile(&self, profile: u64, _: &mut App) {
-        unsafe { bc::bc_profile_delete(profile) };
+        bc_safe::profile_delete(profile);
     }
 
     fn favorites_scope(&self, _: &mut App) -> shell::FavoritesScope {
-        shell::FavoritesScope::from_core(unsafe { bc::bc_favorites_scope() })
+        shell::FavoritesScope::from_core(bc_safe::favorites_scope())
     }
 
     fn secure_connections(&self, profile: u64) -> Option<bool> {
-        let mut on = false;
-        unsafe { bc::bc_profile_secure_connections(profile, &mut on) }.then_some(on)
+        bc_safe::profile_secure_connections(profile)
     }
 
     fn set_secure_connections(&self, profile: u64, on: bool, _: &mut App) -> bool {
-        unsafe { bc::bc_profile_set_secure_connections(profile, on) }
+        bc_safe::profile_set_secure_connections(profile, on)
     }
 
     fn keeps_passkeys(&self) -> bool {
@@ -1411,11 +1326,11 @@ impl Browser for Engine {
     }
 
     fn focus_page(&self, _: &mut App) {
-        unsafe { bc::bc_window_focus_page(self.window) };
+        bc_safe::window_focus_page(self.window);
     }
 
     fn focus_page_end(&self, last: bool, _: &mut App) {
-        unsafe { bc::bc_window_focus_page_end(self.window, last) };
+        bc_safe::window_focus_page_end(self.window, last);
     }
 
     fn lay_out_page(&self, frame: Bounds<Pixels>, radius: f32, _: &mut App) {
@@ -1423,13 +1338,11 @@ impl Browser for Engine {
     }
 
     fn set_agent_page_size(&self, size: Size<Pixels>, _: &mut App) {
-        unsafe {
-            bc::bc_window_set_agent_page_size(
-                self.window,
-                f64::from(f32::from(size.width)),
-                f64::from(f32::from(size.height)),
-            )
-        };
+        bc_safe::window_set_agent_page_size(
+            self.window,
+            f64::from(f32::from(size.width)),
+            f64::from(f32::from(size.height)),
+        );
     }
 
     fn preview_page_moved(&self, page: (Bounds<Pixels>, f32), cx: &mut App) {
@@ -1438,11 +1351,11 @@ impl Browser for Engine {
     }
 
     fn set_focus_color(&self, color: u32, _: &mut App) {
-        unsafe { bc::bc_window_set_focus_color(self.window, color) };
+        bc_safe::window_set_focus_color(self.window, color);
     }
 
     fn set_page_color(&self, color: u32, _: &mut App) {
-        unsafe { bc::bc_window_set_page_color(self.window, color) };
+        bc_safe::window_set_page_color(self.window, color);
     }
 
     fn set_window_light(&self, light: bool, _: &mut App) {
@@ -1458,15 +1371,15 @@ impl Browser for Engine {
     }
 
     fn keep_lone_header(&self, kept: bool, _: &mut App) {
-        unsafe { bc::bc_set_space_header(kept) };
+        bc_safe::set_space_header(kept);
     }
 
     fn page_moving(&self, moving: bool, _: &mut App) {
-        unsafe { bc::bc_window_page_moving(self.window, moving) };
+        bc_safe::window_page_moving(self.window, moving);
     }
 
     fn set_page_scale(&self, scale: f32, _: &mut App) {
-        unsafe { bc::bc_window_set_page_scale(self.window, f64::from(scale)) };
+        bc_safe::window_set_page_scale(self.window, f64::from(scale));
     }
 
     fn set_pane_corner(&self, left: f32, right: f32, top: f32, _: &mut App) {
@@ -1502,7 +1415,7 @@ impl Browser for Engine {
     fn toggle_full_screen(&self, _: &mut App) {
         match cfg!(target_os = "macos") {
             true => unsafe { platform::host_press_window_button(self.ui_view, 2) },
-            false => unsafe { bc::bc_window_toggle_full_screen(self.window) },
+            false => bc_safe::window_toggle_full_screen(self.window),
         }
     }
 
@@ -1511,7 +1424,7 @@ impl Browser for Engine {
             && matches!(button, WindowButton::Zoom)
             && self.window_full_screen()
         {
-            unsafe { bc::bc_window_toggle_full_screen(self.window) };
+            bc_safe::window_toggle_full_screen(self.window);
             return;
         }
         let button = match button {
@@ -1539,18 +1452,14 @@ impl Browser for Engine {
             platform::host_start_window_move(self.ui_view)
         };
         #[cfg(not(target_os = "windows"))]
-        unsafe {
-            bc::bc_window_start_move(self.window)
-        };
+        bc_safe::window_start_move(self.window);
         #[cfg(target_os = "linux")]
         crate::drive::window_move_asked();
     }
 
     fn start_window_resize(&self, right: bool, _: &mut App) {
         #[cfg(target_os = "linux")]
-        unsafe {
-            bc::bc_window_start_resize(self.window, right)
-        };
+        bc_safe::window_start_resize(self.window, right);
         #[cfg(not(target_os = "linux"))]
         let _ = right;
     }
@@ -1559,7 +1468,7 @@ impl Browser for Engine {
         #[cfg(target_os = "windows")]
         return unsafe { platform::host_window_maximized(self.ui_view) };
         #[cfg(not(target_os = "windows"))]
-        return cfg!(target_os = "linux") && unsafe { bc::bc_window_is_maximized(self.window) };
+        return cfg!(target_os = "linux") && bc_safe::window_is_maximized(self.window);
     }
 
     fn window_tiled(&self) -> bool {
@@ -1569,17 +1478,14 @@ impl Browser for Engine {
 
     fn window_translucent(&self) -> bool {
         #[cfg(target_os = "linux")]
-        return unsafe {
-            let (mut width, mut height) = (0., 0.);
-            !bc::bc_window_wayland_surface(self.window, &mut width, &mut height).is_null()
-        };
+        return !bc_safe::window_wayland_surface(self.window).0.is_null();
         #[cfg(not(target_os = "linux"))]
         return false;
     }
 
     fn window_full_screen(&self) -> bool {
         cfg!(any(target_os = "linux", target_os = "windows"))
-            && unsafe { bc::bc_window_is_full_screen(self.window) }
+            && bc_safe::window_is_full_screen(self.window)
     }
 
     fn show_reveal(&self, width: f32, _: &mut App) {
@@ -1591,16 +1497,16 @@ impl Browser for Engine {
     }
 
     fn option_reveals_sidebar(&self) -> bool {
-        unsafe { bc::bc_option_reveals_sidebar() }
+        bc_safe::option_reveals_sidebar()
     }
 
     fn saved_sidebar_width(&self) -> Option<f32> {
-        let width = unsafe { bc::bc_window_sidebar_width(self.window) };
+        let width = bc_safe::window_sidebar_width(self.window);
         (width > 0.).then_some(width as f32)
     }
 
     fn set_sidebar_width(&self, width: f32, _: &mut App) {
-        unsafe { bc::bc_window_set_sidebar_width(self.window, width.into()) };
+        bc_safe::window_set_sidebar_width(self.window, width.into());
     }
 
     fn kept(&self) -> String {
@@ -1620,7 +1526,7 @@ impl Browser for Engine {
     }
 
     fn detent(&self, _: &mut App) {
-        if unsafe { bc::bc_haptics() } {
+        if bc_safe::haptics() {
             unsafe { platform::host_detent() };
         }
     }
@@ -1662,7 +1568,7 @@ impl Browser for Engine {
     }
 
     fn can_use_system_engine(&self) -> bool {
-        unsafe { bc::bc_system_engine_available() }
+        bc_safe::system_engine_available()
     }
 
     fn use_system_engine(&self, tab: u64, _: &mut App) {
@@ -1674,15 +1580,15 @@ impl Browser for Engine {
     }
 
     fn close_media_note(&self, tab: u64, _: &mut App) {
-        unsafe { bc::bc_tab_close_media_note(tab) };
+        bc_safe::tab_close_media_note(tab);
     }
 
     fn widevine(&self) -> Widevine {
-        Widevine::from_core(unsafe { bc::bc_widevine() })
+        Widevine::from_core(bc_safe::widevine())
     }
 
     fn download_widevine(&self, _: &mut App) {
-        unsafe { bc::bc_widevine_download() };
+        bc_safe::widevine_download();
     }
 
     fn restart(&self, cx: &mut App) {
@@ -1694,11 +1600,11 @@ impl Browser for Engine {
     }
 
     fn ad_blocking(&self) -> bool {
-        unsafe { bc::bc_ad_blocking() }
+        bc_safe::ad_blocking()
     }
 
     fn playready_needs(&self) -> shell::PlayReady {
-        shell::PlayReady::from_core(unsafe { bc::bc_playready_needs() })
+        shell::PlayReady::from_core(bc_safe::playready_needs())
     }
 
     fn share_services(&self, url: &str) -> Vec<SharedString> {
@@ -1824,8 +1730,8 @@ impl Browser for Engine {
             let window = self.window;
             if !already {
                 cx.defer(move |_| {
-                    unsafe { bc::bc_window_toggle_full_screen(window) };
-                    let now = unsafe { bc::bc_window_is_full_screen(window) };
+                    bc_safe::window_toggle_full_screen(window);
+                    let now = bc_safe::window_is_full_screen(window);
                     log!(
                         "browser: window {window} asked for full screen, now {}",
                         now as u8
@@ -1864,9 +1770,9 @@ impl Browser for Engine {
             run: Rc::new(move |_, _| run(tab)),
         };
         let buttons = vec![
-            button(shell::WAIT, "wait", |tab| unsafe { bc::bc_tab_wait(tab) }),
-            button(shell::RELOAD, "reload", |tab| unsafe {
-                bc::bc_tab_reload(tab, false)
+            button(shell::WAIT, "wait", bc_safe::tab_wait),
+            button(shell::RELOAD, "reload", |tab| {
+                bc_safe::tab_reload(tab, false)
             }),
         ];
         with_overlays(
@@ -1967,14 +1873,14 @@ impl Browser for Engine {
 
     fn page_has_keyboard(&self, _: &App) -> Option<bool> {
         #[cfg(target_os = "linux")]
-        return Some(unsafe { !bc::bc_window_keyboard_is_ui(self.window) });
+        return Some(!bc_safe::window_keyboard_is_ui(self.window));
         #[cfg(not(target_os = "linux"))]
         None
     }
 
     fn find(&self, tab: u64, cx: &mut App) {
         let window = self.window;
-        unsafe { bc::bc_tab_find_open(tab, std::ptr::null_mut(), 0) };
+        bc_safe::tab_find_open(tab);
         crate::woven2::find(window, tab, cx);
     }
 
@@ -2046,7 +1952,7 @@ impl Browser for Engine {
     }
 
     fn page_picture(&self, tab: u64, request: u64, _: &mut App) {
-        unsafe { bc::bc_tab_picture(tab, request, 0, 0) };
+        bc_safe::tab_picture(tab, request, 0, 0);
     }
 
     fn tab_switcher(&self, ask: browser::tab_switcher::Ask, cx: &mut App) {
@@ -2070,7 +1976,7 @@ impl Browser for Engine {
     }
 
     fn shown_now(&self) -> u64 {
-        unsafe { bc::bc_window_selected(self.window) }
+        bc_safe::window_selected(self.window)
     }
 
     fn find_next(&self, tab: u64, forward: bool, cx: &mut App) {
@@ -2079,7 +1985,7 @@ impl Browser for Engine {
 
     fn jump_to_selection(&self, tab: u64, _: &mut App) {
         if tab != 0 {
-            unsafe { bc::bc_tab_jump_to_selection(tab) };
+            bc_safe::tab_jump_to_selection(tab);
         }
     }
 
@@ -2120,12 +2026,12 @@ impl Browser for Engine {
     }
 
     fn passwords(&self, space: u64, cx: &mut App) {
-        let profile = unsafe { bc::bc_space_profile(space) };
+        let profile = bc_safe::space_profile(space);
         settings::show_passwords(Some(profile).filter(|&profile| profile != 0), cx);
     }
 
     fn show_autofill(&self, tab: u64, logins: bool) -> bool {
-        let shown = unsafe { bc::bc_tab_show_autofill(tab, logins) };
+        let shown = bc_safe::tab_show_autofill(tab, logins);
         log!(
             "browser: autofill {tab} {}",
             if shown { "dropdown" } else { "no field" }
@@ -2135,7 +2041,7 @@ impl Browser for Engine {
 
     fn crash_reports(&self, _: &App) -> Option<bool> {
         let offered = !settings::crash_reports_collector().is_empty();
-        offered.then(|| unsafe { bc::bc_send_crash_reports() })
+        offered.then(bc_safe::send_crash_reports)
     }
 
     fn set_crash_reports(&self, on: bool, cx: &mut App) {
@@ -2206,7 +2112,7 @@ impl Browser for Engine {
     fn show_in_window(&self, window: u64, tab: u64, cx: &mut App) {
         cx.defer(move |_| {
             if WINDOWS.with_borrow(|windows| windows.iter().any(|w| w.id == window)) {
-                unsafe { bc::bc_window_select(window, tab) };
+                bc_safe::window_select(window, tab);
             }
         });
     }
@@ -2243,7 +2149,7 @@ impl Browser for Engine {
             let Some(new) = open_window_at(Some(from), bounds, cx) else {
                 return;
             };
-            unsafe { bc::bc_window_select(new, tab) };
+            bc_safe::window_select(new, tab);
             log!("browser: window {new} took {tab} from window {id}");
             update_window_in(new, cx, |shell, cx| shell.came_by_window_drag(tab, id, cx));
         });
@@ -2258,7 +2164,7 @@ impl Browser for Engine {
     }
 
     fn tab_window(&self, tab: u64) -> u64 {
-        unsafe { bc::bc_tab_window(tab) }
+        bc_safe::tab_window(tab)
     }
 
     fn windows(&self) -> Vec<shell::OpenWindow> {
@@ -2271,8 +2177,8 @@ impl Browser for Engine {
         (ids.into_iter())
             .map(|id| shell::OpenWindow {
                 id,
-                space: unsafe { bc::bc_window_space(id) },
-                selected: unsafe { bc::bc_window_selected(id) },
+                space: bc_safe::window_space(id),
+                selected: bc_safe::window_selected(id),
             })
             .collect()
     }
@@ -2284,10 +2190,8 @@ impl Browser for Engine {
             {
                 return;
             }
-            unsafe {
-                bc::bc_window_select(window, tab);
-                bc::bc_window_activate(window);
-            }
+            bc_safe::window_select(window, tab);
+            bc_safe::window_activate(window);
             log!("browser: window {window} took {tab} from window {from}");
             update_window_in(window, cx, |shell, cx| {
                 shell.came_by_window_move(tab, from, cx)
@@ -2299,7 +2203,7 @@ impl Browser for Engine {
         cx.spawn(async move |_| {
             if WINDOWS.with_borrow(|windows| windows.iter().any(|w| w.id == window && w.regular()))
             {
-                unsafe { bc::bc_window_close(window) };
+                bc_safe::window_close(window);
             }
         })
         .detach();
@@ -2309,7 +2213,7 @@ impl Browser for Engine {
         cx.defer(move |_| {
             if WINDOWS.with_borrow(|windows| windows.iter().any(|w| w.id == window && w.regular()))
             {
-                unsafe { bc::bc_window_activate(window) };
+                bc_safe::window_activate(window);
             }
         });
     }
@@ -2324,41 +2228,39 @@ impl Browser for Engine {
 
     fn setting(&self, space: u64, setting: shell::Setting, _: &App) -> Option<bool> {
         match setting {
-            shell::Setting::RestoreWindows => Some(unsafe { bc::bc_restore_windows() }),
-            shell::Setting::AdBlocking => Some(unsafe { bc::bc_ad_blocking() }),
+            shell::Setting::RestoreWindows => Some(bc_safe::restore_windows()),
+            shell::Setting::AdBlocking => Some(bc_safe::ad_blocking()),
             shell::Setting::SavePasswords => {
-                let (profile, mut offers) = (unsafe { bc::bc_space_profile(space) }, false);
-                let what = bc::BC_SAVE_PASSWORDS as i32;
-                unsafe { bc::bc_profile_offers_to_save(profile, what, &mut offers) }
-                    .then_some(offers)
+                let profile = bc_safe::space_profile(space);
+                bc_safe::profile_offers_to_save(profile, bc::BC_SAVE_PASSWORDS)
             }
         }
     }
 
     fn set_setting(&self, space: u64, setting: shell::Setting, on: bool, _: &mut App) {
         match setting {
-            shell::Setting::RestoreWindows => unsafe { bc::bc_set_restore_windows(on) },
-            shell::Setting::AdBlocking => unsafe { bc::bc_set_ad_blocking(on) },
-            shell::Setting::SavePasswords => unsafe {
-                let profile = bc::bc_space_profile(space);
-                bc::bc_profile_set_offers_to_save(profile, bc::BC_SAVE_PASSWORDS as i32, on);
-            },
+            shell::Setting::RestoreWindows => bc_safe::set_restore_windows(on),
+            shell::Setting::AdBlocking => bc_safe::set_ad_blocking(on),
+            shell::Setting::SavePasswords => {
+                let profile = bc_safe::space_profile(space);
+                bc_safe::profile_set_offers_to_save(profile, bc::BC_SAVE_PASSWORDS, on);
+            }
         }
     }
 
     fn set_archive_after(&self, space: u64, seconds: f64, _: &mut App) {
-        let profile = unsafe { bc::bc_space_profile(space) };
-        if !unsafe { bc::bc_profile_set_archive_after(profile, seconds) } {
-            unsafe { bc::bc_set_archive_after(seconds) };
+        let profile = bc_safe::space_profile(space);
+        if !bc_safe::profile_set_archive_after(profile, seconds) {
+            bc_safe::set_archive_after(seconds);
         }
     }
 
     fn search_engines(&self, space: u64) -> (Vec<(SharedString, SharedString)>, SharedString) {
-        settings::search_engines(unsafe { bc::bc_space_profile(space) }).unwrap_or_default()
+        settings::search_engines(bc_safe::space_profile(space)).unwrap_or_default()
     }
 
     fn set_search_engine(&self, space: u64, keyword: &str, name: &str, _: &mut App) {
-        settings::set_search_engine(unsafe { bc::bc_space_profile(space) }, keyword, name);
+        settings::set_search_engine(bc_safe::space_profile(space), keyword, name);
     }
 
     fn welcome(&self, cx: &mut App) {
@@ -2379,7 +2281,7 @@ impl Browser for Engine {
         let asked = Instant::now();
         cx.defer(move |cx| {
             let from = WINDOWS.with_borrow(|windows| windows.iter().find(|w| w.id == id).cloned());
-            let profile = unsafe { bc::bc_space_profile(bc::bc_window_space(id)) };
+            let profile = bc_safe::space_profile(bc_safe::window_space(id));
             if from.is_some()
                 && profile != 0
                 && let Some(opened) = open_window(from, Some(Own::Private(profile)), cx)
@@ -2393,7 +2295,7 @@ impl Browser for Engine {
         let id = self.window;
         cx.defer(move |cx| {
             let from = WINDOWS.with_borrow(|windows| windows.iter().find(|w| w.id == id).cloned());
-            let profile = unsafe { bc::bc_space_profile(bc::bc_window_space(id)) };
+            let profile = bc_safe::space_profile(bc_safe::window_space(id));
             if from.is_some() && profile != 0 {
                 open_window(from, Some(Own::Blank(profile)), cx);
             }
@@ -2406,13 +2308,11 @@ impl Browser for Engine {
             let Some(main) = main_window_for(space) else {
                 return;
             };
-            unsafe {
-                if bc::bc_window_space(main) != space {
-                    bc::bc_window_show_space(main, space);
-                }
-                bc::bc_tab_move_to_space(tab, space);
-                bc::bc_window_select(main, tab);
+            if bc_safe::window_space(main) != space {
+                bc_safe::window_show_space(main, space);
             }
+            bc_safe::tab_move_to_space(tab, space);
+            bc_safe::window_select(main, tab);
             log!("browser: blank window {id} moved {tab} to window {main} space {space}");
         });
     }
@@ -2434,9 +2334,9 @@ impl Browser for Engine {
             let Some(little) = from.and_then(|from| open_little(from, 0, cx)) else {
                 return;
             };
-            if unsafe { bc::bc_window_take_tab(little, tab) } == 0 {
+            if bc_safe::window_take_tab(little, tab) == 0 {
                 log!("browser: little window {little} refused {tab}");
-                unsafe { bc::bc_window_close(little) };
+                bc_safe::window_close(little);
                 return;
             }
             log!("browser: little window {little} took {tab} from window {id}");
@@ -2452,19 +2352,11 @@ impl Browser for Engine {
             };
             let space = little_home(space, main);
             crate::sign_in_close::link_tab_left(tab);
-            unsafe {
-                if bc::bc_window_space(main) != space {
-                    bc::bc_window_show_space(main, space);
-                }
-                bc::bc_tab_move_to_space(tab, space);
+            if bc_safe::window_space(main) != space {
+                bc_safe::window_show_space(main, space);
             }
-            let today = unsafe {
-                let count = bc::bc_space_today(space, std::ptr::null_mut(), 0);
-                let mut today = vec![0; count];
-                let count = bc::bc_space_today(space, today.as_mut_ptr(), today.len());
-                today.truncate(count);
-                today
-            };
+            bc_safe::tab_move_to_space(tab, space);
+            let today = bc_safe::space_today(space);
             let moved = if today.contains(&tab) {
                 tab
             } else {
@@ -2474,17 +2366,15 @@ impl Browser for Engine {
                 log!("browser: little window {id} couldn't put {tab} in space {space}");
                 return;
             }
-            unsafe {
-                bc::bc_window_select(main, moved);
-                bc::bc_window_activate(main);
-            }
+            bc_safe::window_select(main, moved);
+            bc_safe::window_activate(main);
             let copied = if moved == tab {
                 String::new()
             } else {
                 format!(" as {moved}")
             };
             log!("browser: little window {id} put {tab} in window {main} space {space}{copied}");
-            unsafe { bc::bc_window_close(id) };
+            bc_safe::window_close(id);
         });
     }
 
@@ -2492,7 +2382,7 @@ impl Browser for Engine {
         let (id, url) = (self.window, url.to_string());
         cx.defer(move |cx| {
             little_sites_host::remember(&url, profile);
-            let own = unsafe { bc::bc_space_profile(bc::bc_window_space(id)) };
+            let own = bc_safe::space_profile(bc_safe::window_space(id));
             if profile == own || url.is_empty() {
                 log!("browser: little window {id} keeps profile {profile}");
                 return;
@@ -2512,10 +2402,10 @@ impl Browser for Engine {
             };
             let tab = open_tab_behind(opened, &url, false);
             if tab != 0 {
-                unsafe { bc::bc_window_select(opened, tab) };
+                bc_safe::window_select(opened, tab);
             }
             log!("browser: little window {id} reopened {url} in profile {profile} as {opened}");
-            unsafe { bc::bc_window_close(id) };
+            bc_safe::window_close(id);
         });
     }
 
@@ -2523,7 +2413,7 @@ impl Browser for Engine {
         let id = self.window;
         cx.spawn(async move |_| {
             if WINDOWS.with_borrow(|windows| windows.iter().any(|w| w.id == id)) {
-                unsafe { bc::bc_window_close(id) };
+                bc_safe::window_close(id);
             }
         })
         .detach();
@@ -2531,7 +2421,7 @@ impl Browser for Engine {
 
     fn quit(&self, cx: &mut App) {
         cx.defer(save_launch_picture);
-        if !unsafe { bc::bc_warn_before_quitting() } || front().1.is_null() {
+        if !bc_safe::warn_before_quitting() || front().1.is_null() {
             return cx.defer(|_| quit_because("the user's Quit, which had nothing to ask"));
         }
         let question = dialog::Question {
@@ -2547,7 +2437,7 @@ impl Browser for Engine {
                 "Quit, and don’t ask again".into(),
                 Box::new(|_| {
                     log!("browser: warn before quitting off");
-                    unsafe { bc::bc_set_warn_before_quitting(false) };
+                    bc_safe::set_warn_before_quitting(false);
                     quit_because("the user's Quit, answered");
                 }),
             )),
@@ -2670,25 +2560,6 @@ impl Navigator for Engine {
     }
 }
 
-pub(crate) fn name(
-    copy: unsafe extern "C" fn(bc::bc_id, *mut c_char, usize) -> usize,
-    id: u64,
-) -> SharedString {
-    let length = unsafe { copy(id, std::ptr::null_mut(), 0) };
-    let mut name = vec![0u8; length + 1];
-    unsafe { copy(id, name.as_mut_ptr().cast(), name.len()) };
-    name.truncate(length);
-    String::from_utf8_lossy(&name).into_owned().into()
-}
-
-pub(crate) fn ids(copy: unsafe extern "C" fn(*mut bc::bc_id, usize) -> usize) -> Vec<bc::bc_id> {
-    let count = unsafe { copy(std::ptr::null_mut(), 0) };
-    let mut ids = vec![0; count];
-    let count = unsafe { copy(ids.as_mut_ptr(), ids.len()) };
-    ids.truncate(count);
-    ids
-}
-
 pub(crate) fn core_text(text: *const c_char) -> SharedString {
     match text.is_null() {
         true => SharedString::default(),
@@ -2721,7 +2592,7 @@ fn open_bar_when_shown(from: bc::bc_id, opened: bc::bc_id, asked: Instant, cx: &
 }
 
 fn zoom_tab(window: bc::bc_id, tab: u64, step: i32, cx: &mut App) {
-    let percent = unsafe { bc::bc_tab_zoom(tab, step) };
+    let percent = bc_safe::tab_zoom(tab, step);
     log!("browser: zoom {tab} {percent}%");
     let reset: Rc<dyn Fn(&mut App)> = Rc::new(move |cx| zoom_tab(window, tab, 0, cx));
     cx.defer(move |cx| {

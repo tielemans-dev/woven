@@ -3,15 +3,15 @@ use std::path::PathBuf;
 
 use browser::log;
 
-use crate::{bc, name};
+use browser::bc_safe;
 
 thread_local! {
     static MOVED: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn folder(profile: u64) -> Option<PathBuf> {
-    let folder = name(bc::bc_profile_dir, profile);
-    (!folder.is_empty()).then(|| PathBuf::from(folder.as_str()))
+    let folder = bc_safe::profile_dir(profile);
+    (!folder.is_empty()).then(|| PathBuf::from(folder))
 }
 
 pub fn profiles_changed(profiles: &[(u64, String)]) {

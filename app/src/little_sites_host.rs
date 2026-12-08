@@ -4,7 +4,7 @@ use browser::little_sites::Sites;
 use browser::log;
 use browser::product::PRODUCT;
 
-use crate::{bc, ids, name};
+use browser::bc_safe;
 
 thread_local! {
     static SITES: RefCell<Sites> = RefCell::new(Sites::default());
@@ -33,7 +33,7 @@ fn save() {
 
 pub fn remember(url: &str, profile: u64) {
     read();
-    let profile_name = name(bc::bc_profile_name, profile);
+    let profile_name = bc_safe::profile_name(profile);
     if !profile_name.is_empty() && SITES.with_borrow_mut(|sites| sites.remember(url, &profile_name))
     {
         save();
@@ -43,9 +43,9 @@ pub fn remember(url: &str, profile: u64) {
 pub fn profile(url: &str) -> Option<u64> {
     read();
     let kept = SITES.with_borrow(|sites| sites.profile(url).map(str::to_string))?;
-    ids(bc::bc_profiles)
+    bc_safe::profiles()
         .into_iter()
-        .find(|&profile| name(bc::bc_profile_name, profile) == kept)
+        .find(|&profile| bc_safe::profile_name(profile) == kept)
 }
 
 pub fn profiles_changed(profiles: &[(u64, String)]) {

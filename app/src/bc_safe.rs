@@ -1051,8 +1051,8 @@ pub fn tab_return_from_agent(tab: Id) -> bool {
     unsafe { bc::bc_tab_return_from_agent(tab) }
 }
 
-pub fn space_delete(space: Id) {
-    unsafe { bc::bc_space_delete(space) };
+pub fn space_delete(space: Id) -> bool {
+    unsafe { bc::bc_space_delete(space) }
 }
 
 pub fn space_create_for_agent(
@@ -1273,6 +1273,534 @@ pub fn pdf_page_picture(read: Id, index: i32) -> Option<Vec<u8>> {
 
 pub fn pdf_drop(read: Id) {
     unsafe { bc::bc_pdf_drop(read) }
+}
+
+pub fn profile_dir(profile: Id) -> String {
+    text_of(bc::bc_profile_dir, profile)
+}
+
+pub fn profile_notes_service(profile: Id) -> String {
+    text_of(bc::bc_profile_notes_service, profile)
+}
+
+pub fn tab_name(tab: Id) -> String {
+    text_of(bc::bc_tab_name, tab)
+}
+
+pub fn tab_close_below(tab: Id) {
+    unsafe { bc::bc_tab_close_below(tab) }
+}
+
+pub fn tab_duplicate(tab: Id) -> Id {
+    unsafe { bc::bc_tab_duplicate(tab) }
+}
+
+pub fn folder_move_to_space(folder: Id, space: Id) {
+    unsafe { bc::bc_folder_move_to_space(folder, space) }
+}
+
+pub fn tab_move_split_to_favorites(tab: Id, index: usize) {
+    unsafe { bc::bc_tab_move_split_to_favorites(tab, index) }
+}
+
+pub fn folder_rename(folder: Id, name: &str) {
+    let name = c_text_or_blank(name);
+    unsafe { bc::bc_folder_rename(folder, name.as_ptr()) }
+}
+
+pub fn folder_set_icon(folder: Id, icon: &str) {
+    let icon = c_text_or_blank(icon);
+    unsafe { bc::bc_folder_set_icon(folder, icon.as_ptr()) }
+}
+
+pub fn folder_create_today_or_blank(space: Id, name: &str, tabs: &[Id]) -> Id {
+    let name = c_text_or_blank(name);
+    unsafe { bc::bc_folder_create_today(space, name.as_ptr(), tabs.as_ptr(), tabs.len()) }
+}
+
+pub fn folder_duplicate(folder: Id) -> Id {
+    unsafe { bc::bc_folder_duplicate(folder) }
+}
+
+pub fn folder_set_open(folder: Id, open: bool) {
+    unsafe { bc::bc_folder_set_open(folder, open) }
+}
+
+pub fn space_set_pinned_open(space: Id, open: bool) {
+    unsafe { bc::bc_space_set_pinned_open(space, open) }
+}
+
+pub fn battery_saver_off_for_now() {
+    unsafe { bc::bc_battery_saver_off_for_now() }
+}
+
+pub fn folder_move(folder: Id, pinned: bool, to: Id, index: usize) {
+    unsafe { bc::bc_folder_move(folder, pinned, to, index) }
+}
+
+pub fn folder_delete(folder: Id) {
+    unsafe { bc::bc_folder_delete(folder) }
+}
+
+pub fn folder_live_create(space: Id, source: i32, name: &str) -> Id {
+    let name = c_text_or_blank(name);
+    unsafe { bc::bc_folder_live_create(space, source, name.as_ptr()) }
+}
+
+pub fn folder_live_end(folder: Id) {
+    unsafe { bc::bc_folder_live_end(folder) }
+}
+
+pub fn folder_live_fetch(folder: Id, refresh: bool) {
+    unsafe { bc::bc_folder_live_fetch(folder, refresh) }
+}
+
+pub fn tab_move_in_split(tab: Id, index: usize) -> bool {
+    unsafe { bc::bc_tab_move_in_split(tab, index) }
+}
+
+pub fn tab_set_split_shares(tab: Id, shares: Option<&[f64]>) -> bool {
+    let (shares, count) = shares.map_or((std::ptr::null(), 0), |shares| {
+        (shares.as_ptr(), shares.len())
+    });
+    unsafe { bc::bc_tab_set_split_shares(tab, shares, count) }
+}
+
+pub fn tab_set_split_expanded(tab: Id, expanded: bool) -> bool {
+    unsafe { bc::bc_tab_set_split_expanded(tab, expanded) }
+}
+
+pub fn tab_back_to_pinned_url(tab: Id) {
+    unsafe { bc::bc_tab_back_to_pinned_url(tab) }
+}
+
+pub fn tab_follow(tab: Id, url: &str) {
+    let url = c_text_or_blank(url);
+    unsafe { bc::bc_tab_follow(tab, url.as_ptr()) }
+}
+
+pub fn tab_share_instead(tab: Id) {
+    unsafe { bc::bc_tab_share_instead(tab) }
+}
+
+pub fn tab_media(tab: Id, action: i32) {
+    unsafe { bc::bc_tab_media(tab, action) }
+}
+
+pub fn tab_show_video(tab: Id, window: Id, frame: Rect, corner_radius: f64) {
+    unsafe { bc::bc_tab_show_video(tab, window, frame, corner_radius) }
+}
+
+pub fn tab_set_volume(tab: Id, volume: f64) {
+    unsafe { bc::bc_tab_set_volume(tab, volume) }
+}
+
+pub fn tab_cast(tab: Id) {
+    unsafe { bc::bc_tab_cast(tab) }
+}
+
+pub fn cast_close() {
+    unsafe { bc::bc_cast_close() }
+}
+
+pub fn tab_cast_to(tab: Id, id: &str) {
+    let id = c_text_or_blank(id);
+    unsafe { bc::bc_tab_cast_to(tab, id.as_ptr()) }
+}
+
+pub fn tab_choose_device(tab: Id, id: &str) {
+    let id = c_text_or_blank(id);
+    unsafe { bc::bc_tab_choose_device(tab, id.as_ptr()) }
+}
+
+pub fn tab_cancel_chooser(tab: Id) {
+    unsafe { bc::bc_tab_cancel_chooser(tab) }
+}
+
+pub fn tab_scan_devices(tab: Id) {
+    unsafe { bc::bc_tab_scan_devices(tab) }
+}
+
+pub fn tab_device_settings(tab: Id) {
+    unsafe { bc::bc_tab_device_settings(tab) }
+}
+
+pub fn tab_pair(tab: Id, pin: Option<&str>) {
+    let pin = pin.map(c_text_or_blank);
+    let pin = pin.as_ref().map_or(std::ptr::null(), |pin| pin.as_ptr());
+    unsafe { bc::bc_tab_pair(tab, pin) }
+}
+
+pub fn tab_cancel_pair(tab: Id) {
+    unsafe { bc::bc_tab_cancel_pair(tab) }
+}
+
+pub fn window_clear(window: Id) -> Id {
+    unsafe { bc::bc_window_clear(window) }
+}
+
+pub fn window_undo_clear(window: Id, clear: Id) -> usize {
+    unsafe { bc::bc_window_undo_clear(window, clear) }
+}
+
+pub fn window_undo_delete_space(window: Id, space: Id) -> Id {
+    unsafe { bc::bc_window_undo_delete_space(window, space) }
+}
+
+pub fn window_reopen_closed_tab(window: Id) -> Id {
+    unsafe { bc::bc_window_reopen_closed_tab(window) }
+}
+
+pub fn window_reopens_closed(window: Id) -> bool {
+    unsafe { bc::bc_window_closed_next(window) != bc::bc_closed_next_BC_CLOSED_NEXT_NONE }
+}
+
+pub fn archive_undo_remove(removal: Id) -> usize {
+    unsafe { bc::bc_archive_undo_remove(removal) }
+}
+
+pub fn window_undo_remove_suggestion(window: Id, removal: Id) -> bool {
+    unsafe { bc::bc_window_undo_remove_suggestion(window, removal) }
+}
+
+pub fn window_redo_remove_suggestion(window: Id, removal: Id) -> bool {
+    unsafe { bc::bc_window_redo_remove_suggestion(window, removal) }
+}
+
+pub fn window_restore_archived(window: Id, archived: Id) -> Id {
+    unsafe { bc::bc_window_restore_archived(window, archived) }
+}
+
+pub fn download_act(download: Id, action: i32) {
+    unsafe { bc::bc_download_act(download, action) }
+}
+
+pub fn downloads_clear(private: Option<Id>) {
+    unsafe { bc::bc_downloads_clear(private.unwrap_or(0), private.is_some()) }
+}
+
+pub fn download_icon(download: Id) {
+    unsafe { bc::bc_download_icon(download) }
+}
+
+pub fn archive_remove(archived: Id) -> Id {
+    unsafe { bc::bc_archive_remove(archived) }
+}
+
+pub fn archive_clear() -> Id {
+    unsafe { bc::bc_archive_clear() }
+}
+
+pub fn profile_list_history(
+    profile: Id,
+    request: u64,
+    before: i64,
+    text: &str,
+    max: usize,
+) -> Option<bool> {
+    let text = c_text(text)?;
+    Some(unsafe { bc::bc_profile_list_history(profile, request, before, text.as_ptr(), max) })
+}
+
+pub fn window_remove_history(
+    window: Id,
+    profile: Id,
+    url: &str,
+    begin: i64,
+    end: i64,
+) -> Option<Id> {
+    let url = c_text(url)?;
+    Some(unsafe { bc::bc_window_remove_history(window, profile, url.as_ptr(), begin, end) })
+}
+
+pub fn window_clear_history(window: Id, profile: Id, begin: i64, end: i64) -> Id {
+    unsafe { bc::bc_window_clear_history(window, profile, begin, end) }
+}
+
+pub fn page_favicon(url: &str) -> Option<()> {
+    let url = c_text(url)?;
+    unsafe { bc::bc_page_favicon(url.as_ptr()) };
+    Some(())
+}
+
+pub fn tab_last_seen(tab: Id) -> f64 {
+    unsafe { bc::bc_tab_last_seen(tab) }
+}
+
+pub fn tab_history(tab: Id, forward: bool) {
+    unsafe { bc::bc_tab_history(tab, forward) }
+}
+
+pub fn tab_go_to_history(tab: Id, offset: i32) {
+    unsafe { bc::bc_tab_go_to_history(tab, offset) }
+}
+
+pub fn tab_open_history(tab: Id, offset: i32) -> Id {
+    unsafe { bc::bc_tab_open_history(tab, offset) }
+}
+
+pub fn tab_clear_site(tab: Id, cookies: bool) {
+    unsafe { bc::bc_tab_clear_site(tab, cookies) }
+}
+
+pub fn tab_clear_site_data(tab: Id) {
+    unsafe { bc::bc_tab_clear_site_data(tab) }
+}
+
+pub fn tab_answer_permission(tab: Id, answer: i32) {
+    unsafe { bc::bc_tab_answer_permission(tab, answer) }
+}
+
+pub fn tab_show_offer(tab: Id) {
+    unsafe { bc::bc_tab_show_offer(tab) }
+}
+
+pub fn tab_view_source(tab: Id) {
+    unsafe { bc::bc_tab_view_source(tab) }
+}
+
+pub fn tab_save_page(tab: Id) {
+    unsafe { bc::bc_tab_save_page(tab) }
+}
+
+pub fn tab_print(tab: Id) {
+    unsafe { bc::bc_tab_print(tab) }
+}
+
+pub fn tab_devtools(tab: Id, what: i32) {
+    unsafe { bc::bc_tab_devtools(tab, what) }
+}
+
+pub fn window_task_manager(window: Id) {
+    unsafe { bc::bc_window_task_manager(window) }
+}
+
+pub fn trace_start() -> bool {
+    unsafe { bc::bc_trace_start() }
+}
+
+pub fn trace_stop() {
+    unsafe { bc::bc_trace_stop() }
+}
+
+pub fn window_run_extension(window: Id, id: &str, anchor: Rect) -> Option<bool> {
+    let id = c_text(id)?;
+    Some(unsafe { bc::bc_window_run_extension(window, id.as_ptr(), anchor) })
+}
+
+pub fn window_run_extension_command(window: Id, id: &str, name: &str) -> Option<bool> {
+    let (id, name) = (c_text(id)?, c_text(name)?);
+    Some(unsafe { bc::bc_window_run_extension_command(window, id.as_ptr(), name.as_ptr()) })
+}
+
+pub fn extension_set_pinned(profile: Id, id: &str, pinned: bool) -> Option<()> {
+    let id = c_text(id)?;
+    unsafe { bc::bc_extension_set_pinned(profile, id.as_ptr(), pinned) };
+    Some(())
+}
+
+pub fn extension_remove(profile: Id, id: &str) -> Option<bool> {
+    let id = c_text(id)?;
+    Some(unsafe { bc::bc_extension_remove(profile, id.as_ptr()) })
+}
+
+pub fn extension_turn_on(profile: Id, id: &str) -> Option<bool> {
+    let id = c_text(id)?;
+    Some(unsafe { bc::bc_extension_turn_on(profile, id.as_ptr()) })
+}
+
+pub fn extension_crash_told(profile: Id, id: &str) -> Option<()> {
+    let id = c_text(id)?;
+    unsafe { bc::bc_extension_crash_told(profile, id.as_ptr()) };
+    Some(())
+}
+
+pub fn window_close_side_panel(window: Id) {
+    unsafe { bc::bc_window_close_side_panel(window) }
+}
+
+pub fn window_has_side_panel(window: Id, id: &str) -> Option<bool> {
+    let id = c_text(id)?;
+    Some(unsafe { bc::bc_window_has_side_panel(window, id.as_ptr()) })
+}
+
+pub fn window_toggle_side_panel(window: Id, id: &str) -> Option<()> {
+    let id = c_text(id)?;
+    unsafe { bc::bc_window_toggle_side_panel(window, id.as_ptr()) };
+    Some(())
+}
+
+pub fn window_set_side_panel_width(window: Id, width: f64) {
+    unsafe { bc::bc_window_set_side_panel_width(window, width) }
+}
+
+pub fn tab_boost_zap(tab: Id, on: bool) {
+    unsafe { bc::bc_tab_boost_zap(tab, on) }
+}
+
+pub fn tab_arrange_off(tab: Id) -> bool {
+    unsafe { bc::bc_tab_arrange(tab, false, std::ptr::null()) }
+}
+
+fn arrange_words<'a>(kinds: &[(&'a str, &'a str)]) -> Vec<(CString, CString)> {
+    (kinds.iter())
+        .filter_map(|&(kind, word)| Some((c_text(kind)?, c_text(word)?)))
+        .collect()
+}
+
+pub fn tab_arrange(tab: Id, look: &crate::boosts::arrange::Look) -> bool {
+    use crate::boosts::arrange::{KINDS, OTHER};
+    let words = arrange_words(&KINDS);
+    let kinds: Vec<bc::bc_arrange_kind> = (words.iter())
+        .map(|(kind, word)| bc::bc_arrange_kind {
+            kind: kind.as_ptr(),
+            word: word.as_ptr(),
+        })
+        .collect();
+    let other = c_text_or_blank(OTHER);
+    let look = bc::bc_arrange_look {
+        accent: look.accent,
+        label: look.label,
+        ink: look.ink,
+        line: look.line.into(),
+        radius: look.radius.into(),
+        kinds: kinds.as_ptr(),
+        count: kinds.len(),
+        other: other.as_ptr(),
+        rest: look.rest.into(),
+        room_omega: look.room_omega.into(),
+        land_response: look.land_response.into(),
+        land_damping: look.land_damping.into(),
+    };
+    unsafe { bc::bc_tab_arrange(tab, true, &look) }
+}
+
+pub fn tab_arrange_do(tab: Id, action: i32) {
+    unsafe { bc::bc_tab_arrange_do(tab, action) }
+}
+
+pub fn window_space_tab(window: Id, space: Id) -> Id {
+    unsafe { bc::bc_window_space_tab(window, space) }
+}
+
+pub fn space_set_name(space: Id, name: &str) {
+    let name = c_text_or_blank(name);
+    unsafe { bc::bc_space_set_name(space, name.as_ptr()) }
+}
+
+pub fn tab_set_icon(tab: Id, icon: &str) {
+    let icon = c_text_or_blank(icon);
+    unsafe { bc::bc_tab_set_icon(tab, icon.as_ptr()) }
+}
+
+pub fn space_move(space: Id, after: Id) {
+    unsafe { bc::bc_space_move(space, after) }
+}
+
+pub fn window_restore_sidebar(window: Id, time: f64) -> bool {
+    unsafe { bc::bc_window_restore_sidebar(window, time) }
+}
+
+pub fn profile_rename(profile: Id, name: &str) -> bool {
+    let name = c_text_or_blank(name);
+    unsafe { bc::bc_profile_rename(profile, name.as_ptr()) }
+}
+
+pub fn profile_delete(profile: Id) -> bool {
+    unsafe { bc::bc_profile_delete(profile) }
+}
+
+pub fn favorites_scope() -> i32 {
+    unsafe { bc::bc_favorites_scope() }
+}
+
+pub fn profile_secure_connections(profile: Id) -> Option<bool> {
+    let mut on = false;
+    unsafe { bc::bc_profile_secure_connections(profile, &mut on) }.then_some(on)
+}
+
+pub fn profile_set_secure_connections(profile: Id, on: bool) -> bool {
+    unsafe { bc::bc_profile_set_secure_connections(profile, on) }
+}
+
+pub fn profile_set_archive_after(profile: Id, seconds: f64) -> bool {
+    unsafe { bc::bc_profile_set_archive_after(profile, seconds) }
+}
+
+pub fn window_focus_page_end(window: Id, last: bool) {
+    unsafe { bc::bc_window_focus_page_end(window, last) }
+}
+
+pub fn window_set_agent_page_size(window: Id, width: f64, height: f64) {
+    unsafe { bc::bc_window_set_agent_page_size(window, width, height) }
+}
+
+pub fn window_set_focus_color(window: Id, color: u32) {
+    unsafe { bc::bc_window_set_focus_color(window, color) }
+}
+
+pub fn window_set_page_color(window: Id, color: u32) {
+    unsafe { bc::bc_window_set_page_color(window, color) }
+}
+
+pub fn window_page_moving(window: Id, moving: bool) {
+    unsafe { bc::bc_window_page_moving(window, moving) }
+}
+
+pub fn window_set_page_scale(window: Id, scale: f64) {
+    unsafe { bc::bc_window_set_page_scale(window, scale) }
+}
+
+pub fn window_start_move(window: Id) {
+    unsafe { bc::bc_window_start_move(window) }
+}
+
+pub fn window_start_resize(window: Id, right: bool) {
+    unsafe { bc::bc_window_start_resize(window, right) }
+}
+
+pub fn window_is_maximized(window: Id) -> bool {
+    unsafe { bc::bc_window_is_maximized(window) }
+}
+
+pub fn option_reveals_sidebar() -> bool {
+    unsafe { bc::bc_option_reveals_sidebar() }
+}
+
+pub fn haptics() -> bool {
+    unsafe { bc::bc_haptics() }
+}
+
+pub fn tab_close_media_note(tab: Id) {
+    unsafe { bc::bc_tab_close_media_note(tab) }
+}
+
+pub fn widevine() -> i32 {
+    unsafe { bc::bc_widevine() }
+}
+
+pub fn widevine_download() {
+    unsafe { bc::bc_widevine_download() }
+}
+
+pub fn playready_needs() -> i32 {
+    unsafe { bc::bc_playready_needs() }
+}
+
+pub fn tab_wait(tab: Id) {
+    unsafe { bc::bc_tab_wait(tab) }
+}
+
+pub fn tab_picture(tab: Id, request: u64, width: i32, height: i32) {
+    unsafe { bc::bc_tab_picture(tab, request, width, height) }
+}
+
+pub fn tab_jump_to_selection(tab: Id) {
+    unsafe { bc::bc_tab_jump_to_selection(tab) }
+}
+
+pub fn tab_show_autofill(tab: Id, logins: bool) -> bool {
+    unsafe { bc::bc_tab_show_autofill(tab, logins) }
 }
 
 macro_rules! prefs {
@@ -1515,5 +2043,15 @@ mod tests {
             b"https://sync.example"
         );
         assert_eq!(c_text_or_blank("https://\0sync").as_bytes(), b"");
+    }
+
+    #[test]
+    fn arrange_words_drop_a_pair_that_cant_be_sent_and_keep_the_rest_in_order() {
+        let words = arrange_words(&[("nav", "menu"), ("ad\0", "advert"), ("hero", "banner\0")]);
+        assert_eq!(words.len(), 1);
+        assert_eq!(words[0].0.as_bytes(), b"nav");
+        assert_eq!(words[0].1.as_bytes(), b"menu");
+        let all = arrange_words(&crate::boosts::arrange::KINDS);
+        assert_eq!(all.len(), crate::boosts::arrange::KINDS.len());
     }
 }

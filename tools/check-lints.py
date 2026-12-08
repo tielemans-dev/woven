@@ -812,6 +812,26 @@ def cli_bins_stay_off_core():
     return found
 
 
+CORE_HEADER = "core/public/browser_core.h"
+CORE_WRAPPERS = ("app/src/bc_safe.rs", "app/src/bc_api.rs")
+CORE_FUNCTION = re.compile(r"\bBC_EXPORT\b[^;(]*?\b(bc_\w+)\s*\(")
+CORE_NAME = re.compile(r"\bbc::(bc_\w+)\b")
+
+
+def core_through_bc_safe():
+    found = []
+    functions = set(CORE_FUNCTION.findall(read(CORE_HEADER)))
+    for path in tracked("app/src"):
+        if not path.endswith(".rs") or path in CORE_WRAPPERS:
+            continue
+        for n, line in enumerate(read(path).splitlines()):
+            for name in CORE_NAME.findall(line):
+                if name in functions:
+                    found.append((path, n + 1, f"{name} called outside bc_safe.rs: add a safe "
+                                  "wrapper there and call that"))
+    return found
+
+
 def main():
     found = (bare_sleeps() + quiet_after_send() + run_places() +
              openbox_takes() + dollar_before_choice() + drive_event_names() +
@@ -819,7 +839,8 @@ def main():
              c_header_syntax() + spikes_isolation() + mobile_glass_boundaries() +
              mobile_desktop_triggers() + site_static_rules() + engine_patch_rules() +
              non_release_latest_false() + workflow_security_rules() +
-             no_prose_comments() + primitives_boundaries() + cli_bins_stay_off_core())
+             no_prose_comments() + primitives_boundaries() + cli_bins_stay_off_core() +
+             core_through_bc_safe())
     for path, line, message in found:
         print(f"::error file={path},line={line}::{message}")
     print(f"{len(found)} found")
