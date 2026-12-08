@@ -724,14 +724,6 @@ source_set("boost_script") {
   ]
 }
 
-source_set("sidebar_backups") {
-  sources = [
-    "sidebar_backups.cc",
-    "sidebar_backups.h",
-  ]
-  deps = [ "//base" ]
-}
-
 source_set("split_view") {
   sources = [
     "split_view.cc",
@@ -1383,7 +1375,6 @@ source_set("browser_core") {
     ":agent_download_hold",
     ":download_file_removed",
     ":agent_job_voter",
-    ":sidebar_backups",
     ":system_stores",
     ":site_searches",
     ":space_default",
@@ -1798,7 +1789,6 @@ test("browser_core_unittests") {
     "select_choices_unittest.cc",
     "shortcut_key_unittest.cc",
     "settings_values_unittest.cc",
-    "sidebar_backups_unittest.cc",
     "site_searches_unittest.cc",
 
     "space.cc",
@@ -1911,7 +1901,6 @@ test("browser_core_unittests") {
     ":protected_move_rule",
     ":search_default",
     ":select_choices",
-    ":sidebar_backups",
     ":system_stores",
     ":site_searches",
     ":space_default",

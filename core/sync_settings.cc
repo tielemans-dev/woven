@@ -14,15 +14,10 @@
 #include "base/scoped_observation.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
-#include "browser_core/ad_block.h"
-#include "browser_core/auto_archive.h"
-#include "browser_core/host.h"
-#include "browser_core/profiles.h"
 #include "browser_core/session.h"
 #include "browser_core/settings_values.h"
 #include "browser_core/sync_guard.h"
 #include "browser_core/sync_settings.pb.h"
-#include "browser_core/webrtc.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_observer.h"
 #include "chrome/browser/sync/data_type_store_service_factory.h"
@@ -71,8 +66,7 @@ constexpr char kAppearance[] = "appearance";
 
 bool g_read = false;
 
-std::map<std::string, Entity> Current() {
-  const Settings& settings = UserSettings();
+std::map<std::string, Entity> Current(const Settings& settings = UserSettings()) {
   std::map<std::string, Entity> all;
   const auto add = [&all](const char* name) -> Entity& {
     Entity& entity = all[name];
@@ -112,21 +106,15 @@ void Set(const Entity& entity, Settings& settings) {
 
 void Apply(const std::vector<Entity>& entities) {
   const std::map<std::string, Entity> before = Current();
+  Settings next = UserSettings();
   for (const Entity& entity : entities) {
-    Set(entity, UserSettings());
+    Set(entity, next);
   }
-  const std::map<std::string, Entity> after = Current();
-  const auto changed = [&](const std::string& name) {
-    const auto was = before.find(name);
-    const auto is = after.find(name);
-    const auto bytes = [](const auto& it, const auto& all) {
-      return it == all.end() ? std::string() : it->second.SerializeAsString();
-    };
-    return bytes(was, before) != bytes(is, after);
-  };
+  const std::map<std::string, Entity> after = Current(next);
   bool any = false;
   for (const auto& [name, entity] : after) {
-    if (!changed(name)) {
+    const auto was = before.find(name);
+    if (was != before.end() && was->second.SerializeAsString() == entity.SerializeAsString()) {
       continue;
     }
     any = true;
@@ -141,40 +129,8 @@ void Apply(const std::vector<Entity>& entities) {
   if (!any) {
     return;
   }
-  if (changed("ad_blocking")) {
-    ApplyAdBlocking();
-  }
-  if (changed("relay_calls")) {
-    ApplyWebRtc();
-  }
-  if (changed("auto_picture_in_picture")) {
-    ApplyAutoPictureInPicture();
-  }
-  if (changed("ask_where_to_save")) {
-    ApplyEveryday(Everyday::kAskWhereToSave);
-  }
-  if (changed("notification_prompts")) {
-    ApplyEveryday(Everyday::kNotificationPrompts);
-  }
-  if (changed(settings_values::kBlockThirdPartyCookies)) {
-    ApplyEveryday(Everyday::kThirdPartyCookies);
-  }
-  if (changed(settings_values::kSpellCheck)) {
-    ApplyEveryday(Everyday::kSpellCheck);
-  }
-  if (changed(settings_values::kLanguages)) {
-    ApplyEveryday(Everyday::kLanguages);
-  }
-  if (changed(kLittleArchiveAfter)) {
-    ScheduleAutoArchive();
-  }
-  if (changed(kAppearance)) {
-    ApplyAppearance();
-  }
-  SessionChanged();
-  if (Host().settings_synced) {
-    Host().settings_synced(Host().context);
-  }
+  UseSettings(std::move(next));
+  SettingsChanged();
 }
 
 std::optional<Entity> Parse(const syncer::EntityData& data) {

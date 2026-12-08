@@ -78,7 +78,6 @@ bool bc_system_engine_on(void) {
 
 void bc_set_system_engine_on(bool on) {
   browser_core::system_engine::SetOn(on);
-  browser_core::SessionChanged();
 }
 
 static size_t CopyLines(const std::vector<std::string>& all, char* out, size_t capacity) {

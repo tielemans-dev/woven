@@ -8,7 +8,6 @@
 
 #include "base/time/time.h"
 #include "base/uuid.h"
-#include "base/values.h"
 #include "ui/gfx/geometry/rect.h"
 
 namespace browser_core {
@@ -43,13 +42,7 @@ std::vector<Closed> Merged(const std::vector<Closed>& tabs, const std::vector<Cl
 
 std::optional<size_t> Next(const std::vector<Closed>& newest_first, const std::string& profile);
 
-void Save(const Closed& closed, base::DictValue& dict);
-void Load(const base::DictValue& dict, Closed& closed);
-
 std::vector<uint64_t> WithHistory(const std::vector<Closed>& newest_first);
-
-base::DictValue SaveWindow(const ClosedWindow& window);
-std::optional<ClosedWindow> LoadWindow(const base::DictValue& dict);
 
 }
 

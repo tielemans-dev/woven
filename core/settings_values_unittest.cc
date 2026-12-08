@@ -13,36 +13,11 @@ namespace {
 using Entity = sync_settings_pb::SettingEntity;
 
 TEST(SettingsValuesTest, DefaultsAreChromiumsAndFifteenMinutes) {
-  const Values values = Read(base::DictValue());
+  const Values values;
   EXPECT_FALSE(values.block_third_party_cookies);
   EXPECT_TRUE(values.spell_check);
   EXPECT_FALSE(values.languages);
   EXPECT_EQ(values.agent_tabs_close_after, 900);
-}
-
-TEST(SettingsValuesTest, EachRoundTripsThroughTheSessionFile) {
-  Values values;
-  values.block_third_party_cookies = true;
-  values.spell_check = false;
-  values.languages = "nl,en-US";
-  values.agent_tabs_close_after = 3600;
-  base::DictValue settings;
-  Write(values, settings);
-  const Values read = Read(settings);
-  EXPECT_TRUE(read.block_third_party_cookies);
-  EXPECT_FALSE(read.spell_check);
-  EXPECT_EQ(read.languages, "nl,en-US");
-  EXPECT_EQ(read.agent_tabs_close_after, 3600);
-}
-
-TEST(SettingsValuesTest, ACloseTimeReadsAsThePopUpsNearest) {
-  base::DictValue settings;
-  settings.Set("agent_tabs_close_after", 1000.0);
-  EXPECT_EQ(Read(settings).agent_tabs_close_after, 900);
-  settings.Set("agent_tabs_close_after", -5.0);
-  EXPECT_EQ(Read(settings).agent_tabs_close_after, 0);
-  settings.Set("agent_tabs_close_after", 1e9);
-  EXPECT_EQ(Read(settings).agent_tabs_close_after, 7200);
 }
 
 TEST(SettingsValuesTest, LanguagesKeepTheirOrderWithoutRepeatsOrSpaces) {
@@ -60,12 +35,6 @@ TEST(SettingsValuesTest, LanguagesRefuseAnEmptyListOrATagThatIsntOne) {
   EXPECT_FALSE(Languages("e"));
   EXPECT_FALSE(Languages("en-toolongsubtag"));
   EXPECT_FALSE(Languages("en;q=0.9"));
-}
-
-TEST(SettingsValuesTest, AnUnreadableLanguageListInTheFileLeavesChromiums) {
-  base::DictValue settings;
-  settings.Set("languages", "en_US");
-  EXPECT_FALSE(Read(settings).languages);
 }
 
 TEST(SettingsValuesTest, ThreeFollowTheAccountAndCloseTimeStays) {

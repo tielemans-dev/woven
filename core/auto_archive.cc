@@ -275,7 +275,7 @@ void DismissArchiveNote() {
     return;
   }
   UserSettings().archive_noted = true;
-  SessionChanged();
+  SettingsChanged();
   NoteChanged();
 }
 

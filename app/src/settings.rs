@@ -13,6 +13,7 @@ use browser::log;
 use browser::settings_rows::Look as RowLook;
 use browser::shell::{self, UserKeys};
 use browser::theme::Appearance;
+use browser::user_settings;
 use browser::woven2_settings;
 use gpui::{
     App, Bounds, Context, Entity, Global, PathPromptOptions, SharedString, Window, WindowHandle,
@@ -35,7 +36,7 @@ const ARCHIVE_AFTER: [(&str, f64); 5] = [
 const ARCHIVE_NEVER: f64 = -1.;
 
 pub(crate) fn archive_after_words() -> String {
-    let after = bc_safe::archive_after();
+    let after = user_settings::get(|it| it.archive_after);
     match ARCHIVE_AFTER.iter().find(|&&(_, seconds)| seconds == after) {
         Some((label, _)) => label.trim_end_matches(" (default)").to_owned(),
         None => format!("{:.0} hours", after / 3600.),
@@ -385,7 +386,7 @@ fn set_clean_links(on: bool, cx: &mut App) {
 }
 
 pub(crate) fn set_send_crash_reports(send: bool, _: &mut App) {
-    bc_safe::set_send_crash_reports(send);
+    user_settings::change(|it| it.send_crash_reports = send);
 }
 
 pub(crate) fn crash_reports_collector() -> String {
@@ -525,7 +526,7 @@ fn take_old(path: String) -> Option<String> {
 }
 
 fn core_appearance() -> Appearance {
-    match bc_safe::appearance() {
+    match user_settings::get(|it| it.appearance) {
         1 => Appearance::Light,
         2 => Appearance::Dark,
         _ => Appearance::Automatic,
@@ -550,17 +551,17 @@ pub fn save_portrait_background(background: crate::capture::portrait::Background
 }
 
 fn lone_header_kept() -> bool {
-    let kept = bc_safe::space_header();
+    let kept = user_settings::get(|it| it.space_header);
     kept || std::env::var("BROWSER_SPACE_HEADER").is_ok_and(|env| env.trim() == "shown")
 }
 
 pub fn read_look(cx: &mut App) {
     let old = take_old(appearance_path()).and_then(|text| Appearance::named(text.trim()));
     if let Some(appearance) = old {
-        bc_safe::set_appearance(crate::menu_bar::appearance_code(appearance));
+        user_settings::change(|it| it.appearance = crate::menu_bar::appearance_code(appearance));
     }
     if let Some(text) = take_old(lone_header_path()) {
-        bc_safe::set_space_header(text.trim() == "shown");
+        user_settings::change(|it| it.space_header = text.trim() == "shown");
     }
     cx.set_global(shell::AppAppearance(core_appearance()));
     cx.set_global(shell::LoneSpaceHeader(lone_header_kept()));

@@ -91,7 +91,14 @@ Space* RestoreSpace(Window& window,
                     bc_id id = 0,
                     size_t at = SIZE_MAX);
 
+// Asks the app for the saved session; |loaded| runs once it's restored what the launch needs.
 void LoadSession(base::OnceClosure loaded);
+
+// The saved session the app read, or none; see bc_session_read.
+void ReadSession(const bc_saved_session* session);
+
+// Gives the app the session if it changed since it was last written; see bc_session_save.
+void SaveSession(bool even_unchanged);
 
 void SessionChanged();
 
@@ -116,11 +123,12 @@ bool SavedWindowMaximized(size_t index);
 
 bool RestoreSavedWindow(Window& window, size_t index);
 
+// The app keeps the user's Settings and their file, and gives these through bc_set_settings; the
+// core keeps only favorites_scope in Spaces.json, as it says how that file holds favorites.
 struct Settings {
   base::TimeDelta archive_after = base::Hours(12);
   base::TimeDelta little_archive_after = base::Hours(6);
   bool little_windows = true;
-  bool haptics = true;
   bool warn_before_quitting = true;
   bool archive_noted = false;
   bool restore_windows = true;
@@ -136,7 +144,6 @@ struct Settings {
   bool link_previews = true;
   bool system_engine = true;
   bool auto_picture_in_picture = true;
-  bool option_reveals_sidebar = true;
   int hover_kinds = 15;
   double crash_report_offered = 0;
   bool widevine = false;
@@ -150,11 +157,19 @@ struct Settings {
 
 Settings& UserSettings();
 
+// Takes the app's Settings. Until the session is read they're only kept, as reading it applies
+// them all; after, the core acts on each that changed.
+void UseSettings(Settings next);
+
+// Tells the app and other devices of a change the core made to UserSettings() itself.
+void SettingsChanged();
+
 void ApplyAppearance();
 
 bool RestoreSession(Window& window);
 
-bool RestoreSidebar(Window& window, base::Time time);
+// Puts back a sidebar backup the app read, in place of the shown Space's profile's Spaces.
+bool RestoreSidebar(Window& window, const bc_saved_session& sidebar);
 
 }
 

@@ -1,10 +1,13 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "base/functional/bind.h"
+#include "base/strings/string_split.h"
 #include "base/time/time.h"
 #include "browser_core/ad_block.h"
+#include "browser_core/agent_tabs_close_rule.h"
 #include "browser_core/api_internal.h"
 #include "browser_core/archive.h"
 #include "browser_core/auto_archive.h"
@@ -13,6 +16,7 @@
 #include "browser_core/daily_count.h"
 #include "browser_core/extensions.h"
 #include "browser_core/favicon.h"
+#include "browser_core/host.h"
 #include "browser_core/idle_unload.h"
 #include "browser_core/install_question.h"
 #include "browser_core/link_target.h"
@@ -20,7 +24,7 @@
 #include "browser_core/public/browser_core.h"
 #include "browser_core/session.h"
 #include "browser_core/settings_values.h"
-#include "browser_core/webrtc.h"
+#include "browser_core/sync_settings.h"
 #include "browser_core/window.h"
 #include "build/build_config.h"
 #include "chrome/browser/devtools/devtools_window.h"
@@ -41,6 +45,123 @@
 using browser_core::api::ToRect;
 using browser_core::api::CopyString;
 using browser_core::api::LoadedProfile;
+
+namespace browser_core {
+namespace {
+
+Settings FromC(const bc_settings& in) {
+  Settings out = UserSettings();
+  if (in.archive_after > 0) {
+    out.archive_after = base::Seconds(in.archive_after);
+  }
+  if (in.little_archive_after > 0) {
+    out.little_archive_after = base::Seconds(in.little_archive_after);
+  }
+  out.archive_noted = in.archive_noted;
+  out.little_windows = in.little_windows;
+  out.warn_before_quitting = in.warn_before_quitting;
+  out.restore_windows = in.restore_windows;
+  out.warn_moving_profiles = in.warn_moving_profiles;
+  out.unload_idle_tabs = in.unload_idle_tabs;
+  out.ad_blocking = in.ad_blocking;
+  out.cookie_notices_hidden = in.cookie_notices_hidden;
+  out.ad_block_lists.clear();
+  for (std::string_view line :
+       base::SplitStringPiece(in.ad_block_lists ? in.ad_block_lists : "", "\n",
+                              base::KEEP_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
+    const size_t tab = line.rfind('\t');
+    const std::string_view on = tab == std::string_view::npos ? "" : line.substr(tab + 1);
+    if (tab > 0 && (on == "0" || on == "1")) {
+      out.ad_block_lists[std::string(line.substr(0, tab))] = on == "1";
+    }
+  }
+  out.ad_block_filters = in.ad_block_filters ? std::optional<std::string>(in.ad_block_filters)
+                                             : std::nullopt;
+  out.send_crash_reports = in.send_crash_reports;
+  out.crash_report_offered = in.crash_report_offered;
+  out.relay_calls = in.relay_calls;
+  out.link_previews = in.link_previews;
+  out.system_engine = in.system_engine;
+  out.auto_picture_in_picture = in.auto_picture_in_picture;
+  out.hover_kinds = in.hover_kinds;
+  out.widevine = in.widevine;
+  out.ask_where_to_save = in.ask_where_to_save;
+  if (in.page_zoom > 0) {
+    out.page_zoom = in.page_zoom;
+  }
+  out.notification_prompts = in.notification_prompts;
+  if (in.appearance >= 0 && in.appearance <= 2) {
+    out.appearance = in.appearance;
+  }
+  out.space_header = in.space_header;
+  out.values.block_third_party_cookies = in.block_third_party_cookies;
+  out.values.spell_check = in.spell_check;
+  out.values.languages =
+      in.languages ? settings_values::Languages(in.languages) : std::nullopt;
+  out.values.agent_tabs_close_after = agent_tabs_close_rule::Choice(in.agent_tabs_close_after);
+  return out;
+}
+
+}
+
+void SettingsChanged() {
+  const Settings& now = UserSettings();
+  std::string lists;
+  for (const auto& [key, on] : now.ad_block_lists) {
+    lists += key + (on ? "\t1\n" : "\t0\n");
+  }
+  const bc_settings settings = {
+      .archive_after = now.archive_after.InSecondsF(),
+      .little_archive_after = now.little_archive_after.InSecondsF(),
+      .archive_noted = now.archive_noted,
+      .little_windows = now.little_windows,
+      .warn_before_quitting = now.warn_before_quitting,
+      .restore_windows = now.restore_windows,
+      .warn_moving_profiles = now.warn_moving_profiles,
+      .unload_idle_tabs = now.unload_idle_tabs,
+      .ad_blocking = now.ad_blocking,
+      .cookie_notices_hidden = now.cookie_notices_hidden,
+      .ad_block_lists = lists.c_str(),
+      .ad_block_filters = now.ad_block_filters ? now.ad_block_filters->c_str() : nullptr,
+      .send_crash_reports = now.send_crash_reports,
+      .crash_report_offered = now.crash_report_offered,
+      .relay_calls = now.relay_calls,
+      .link_previews = now.link_previews,
+      .system_engine = now.system_engine,
+      .auto_picture_in_picture = now.auto_picture_in_picture,
+      .hover_kinds = now.hover_kinds,
+      .widevine = now.widevine,
+      .ask_where_to_save = now.ask_where_to_save,
+      .page_zoom = now.page_zoom,
+      .notification_prompts = now.notification_prompts,
+      .appearance = now.appearance,
+      .space_header = now.space_header,
+      .block_third_party_cookies = now.values.block_third_party_cookies,
+      .spell_check = now.values.spell_check,
+      .languages = now.values.languages ? now.values.languages->c_str() : nullptr,
+      .agent_tabs_close_after = now.values.agent_tabs_close_after,
+  };
+  if (Host().settings_changed) {
+    Host().settings_changed(Host().context, &settings);
+  }
+  sync_settings::Changed();
+}
+
+}
+
+void bc_set_settings(const bc_settings* settings) {
+  if (settings) {
+    browser_core::UseSettings(browser_core::FromC(*settings));
+  }
+}
+
+void bc_session_read(const bc_saved_session* session) {
+  browser_core::ReadSession(session);
+}
+
+void bc_session_save(bool even_unchanged) {
+  browser_core::SaveSession(even_unchanged);
+}
 
 void bc_extension_answer(bc_id question, bool accept) {
   browser_core::InstallQuestion::Answer(question, accept);
@@ -94,142 +215,12 @@ size_t bc_archive_undo_remove(bc_id removal) {
   return browser_core::UndoRemoved(removal);
 }
 
-double bc_archive_after(void) {
-  return browser_core::UserSettings().archive_after.InSecondsF();
-}
-
-void bc_set_archive_after(double seconds) {
-  if (!(seconds > 0)) {
-    return;
-  }
-  browser_core::UserSettings().archive_after = base::Seconds(seconds);
-  browser_core::ScheduleAutoArchive();
-  browser_core::SessionChanged();
-}
-
-double bc_little_archive_after(void) {
-  return browser_core::UserSettings().little_archive_after.InSecondsF();
-}
-
-void bc_set_little_archive_after(double seconds) {
-  if (!(seconds > 0)) {
-    return;
-  }
-  browser_core::UserSettings().little_archive_after = base::Seconds(seconds);
-  browser_core::ScheduleAutoArchive();
-  browser_core::SessionChanged();
-}
-
-bool bc_little_windows(void) {
-  return browser_core::UserSettings().little_windows;
-}
-
-void bc_set_little_windows(bool on) {
-  browser_core::UserSettings().little_windows = on;
-  browser_core::SessionChanged();
-}
-
-bool bc_haptics(void) {
-  return browser_core::UserSettings().haptics;
-}
-
-void bc_set_haptics(bool haptics) {
-  browser_core::UserSettings().haptics = haptics;
-  browser_core::SessionChanged();
-}
-
-int bc_appearance(void) {
-  return browser_core::UserSettings().appearance;
-}
-
-void bc_set_appearance(int appearance) {
-  if (appearance < 0 || appearance > 2 || appearance == browser_core::UserSettings().appearance) {
-    return;
-  }
-  browser_core::UserSettings().appearance = appearance;
-  browser_core::ApplyAppearance();
-  browser_core::SessionChanged();
-}
-
-bool bc_space_header(void) {
-  return browser_core::UserSettings().space_header;
-}
-
-void bc_set_space_header(bool shown) {
-  browser_core::UserSettings().space_header = shown;
-  browser_core::SessionChanged();
-}
-
-bool bc_link_previews(void) {
-  return browser_core::UserSettings().link_previews;
-}
-
-void bc_set_link_previews(bool previews) {
-  browser_core::UserSettings().link_previews = previews;
-  browser_core::SessionChanged();
-}
-
-bool bc_option_reveals_sidebar(void) {
-  return browser_core::UserSettings().option_reveals_sidebar;
-}
-
-void bc_set_option_reveals_sidebar(bool reveals) {
-  browser_core::UserSettings().option_reveals_sidebar = reveals;
-  browser_core::SessionChanged();
-}
-
-int bc_hover_kinds(void) {
-  return browser_core::UserSettings().hover_kinds;
-}
-
-void bc_set_hover_kinds(int kinds) {
-  browser_core::UserSettings().hover_kinds = kinds;
-  browser_core::SessionChanged();
-}
-
 bool bc_archive_note(void) {
   return browser_core::ArchiveNoteShown();
 }
 
 void bc_dismiss_archive_note(void) {
   browser_core::DismissArchiveNote();
-}
-
-bool bc_warn_before_quitting(void) {
-  return browser_core::UserSettings().warn_before_quitting;
-}
-
-void bc_set_warn_before_quitting(bool warn) {
-  browser_core::UserSettings().warn_before_quitting = warn;
-  browser_core::SessionChanged();
-}
-
-bool bc_restore_windows(void) {
-  return browser_core::UserSettings().restore_windows;
-}
-
-void bc_set_restore_windows(bool restore) {
-  browser_core::UserSettings().restore_windows = restore;
-  browser_core::SessionChanged();
-}
-
-bool bc_warn_moving_profiles(void) {
-  return browser_core::UserSettings().warn_moving_profiles;
-}
-
-void bc_set_warn_moving_profiles(bool warn) {
-  browser_core::UserSettings().warn_moving_profiles = warn;
-  browser_core::SessionChanged();
-}
-
-bool bc_unload_idle_tabs(void) {
-  return browser_core::UserSettings().unload_idle_tabs;
-}
-
-void bc_set_unload_idle_tabs(bool unload) {
-  browser_core::UserSettings().unload_idle_tabs = unload;
-  browser_core::SessionChanged();
-  browser_core::UnloadIdleTabsSoon();
 }
 
 void bc_age_tabs_for_testing(double seconds) {
@@ -254,93 +245,6 @@ void bc_set_battery_saver_enabled(bool enabled) {
 
 void bc_battery_for_testing(int percent, bool plugged) {
   browser_core::SetBatteryForTesting(percent, plugged);
-}
-
-bool bc_ask_where_to_save(void) {
-  return browser_core::UserSettings().ask_where_to_save;
-}
-
-void bc_set_ask_where_to_save(bool ask) {
-  browser_core::UserSettings().ask_where_to_save = ask;
-  browser_core::ApplyEveryday(browser_core::Everyday::kAskWhereToSave);
-  browser_core::SessionChanged();
-}
-
-double bc_page_zoom(void) {
-  return browser_core::UserSettings().page_zoom;
-}
-
-void bc_set_page_zoom(double factor) {
-  if (!(factor > 0)) {
-    return;
-  }
-  browser_core::UserSettings().page_zoom = factor;
-  browser_core::ApplyEveryday(browser_core::Everyday::kPageZoom);
-  browser_core::SessionChanged();
-}
-
-bool bc_notification_prompts(void) {
-  return browser_core::UserSettings().notification_prompts;
-}
-
-void bc_set_notification_prompts(bool on) {
-  browser_core::UserSettings().notification_prompts = on;
-  browser_core::ApplyEveryday(browser_core::Everyday::kNotificationPrompts);
-  browser_core::SessionChanged();
-}
-
-bool bc_block_third_party_cookies(void) {
-  return browser_core::UserSettings().values.block_third_party_cookies;
-}
-
-void bc_set_block_third_party_cookies(bool block) {
-  browser_core::UserSettings().values.block_third_party_cookies = block;
-  browser_core::ApplyEveryday(browser_core::Everyday::kThirdPartyCookies);
-  browser_core::SessionChanged();
-}
-
-bool bc_spell_check(void) {
-  return browser_core::UserSettings().values.spell_check;
-}
-
-void bc_set_spell_check(bool on) {
-  browser_core::UserSettings().values.spell_check = on;
-  browser_core::ApplyEveryday(browser_core::Everyday::kSpellCheck);
-  browser_core::SessionChanged();
-}
-
-size_t bc_languages(char* languages, size_t capacity) {
-  return CopyString(browser_core::EverydayLanguages(), languages, capacity);
-}
-
-bool bc_set_languages(const char* languages) {
-  std::optional<std::string> list =
-      browser_core::settings_values::Languages(languages ? languages : "");
-  if (!list || !browser_core::ChromiumTakesLanguages(*list)) {
-    return false;
-  }
-  browser_core::UserSettings().values.languages = std::move(list);
-  browser_core::ApplyEveryday(browser_core::Everyday::kLanguages);
-  browser_core::SessionChanged();
-  return true;
-}
-
-bool bc_ad_blocking(void) {
-  return browser_core::UserSettings().ad_blocking;
-}
-
-void bc_set_ad_blocking(bool on) {
-  browser_core::UserSettings().ad_blocking = on;
-  browser_core::ApplyAdBlocking();
-  browser_core::SessionChanged();
-}
-
-bool bc_cookie_notices_hidden(void) {
-  return browser_core::UserSettings().cookie_notices_hidden;
-}
-
-void bc_set_cookie_notices_hidden(bool on) {
-  browser_core::SetCookieNoticesHidden(on);
 }
 
 size_t bc_ad_block_lists(char* lists, size_t capacity) {
@@ -374,36 +278,8 @@ void bc_set_ad_block_filters(const char* filters) {
   browser_core::SetAdBlockFilters(filters ? filters : "");
 }
 
-bool bc_relay_calls(void) {
-  return browser_core::UserSettings().relay_calls;
-}
-
-void bc_set_relay_calls(bool on) {
-  browser_core::UserSettings().relay_calls = on;
-  browser_core::ApplyWebRtc();
-  browser_core::SessionChanged();
-}
-
-bool bc_auto_picture_in_picture(void) {
-  return browser_core::UserSettings().auto_picture_in_picture;
-}
-
-void bc_set_auto_picture_in_picture(bool on) {
-  browser_core::UserSettings().auto_picture_in_picture = on;
-  browser_core::ApplyAutoPictureInPicture();
-  browser_core::SessionChanged();
-}
-
 size_t bc_crash_reports_collector(char* host, size_t capacity) {
   return CopyString(browser_core::crash_reports::CollectorHost(), host, capacity);
-}
-
-bool bc_send_crash_reports(void) {
-  return browser_core::crash_reports::Sending();
-}
-
-void bc_set_send_crash_reports(bool send) {
-  browser_core::crash_reports::SetSending(send);
 }
 
 void bc_answer_crash_report(bool send) {

@@ -296,25 +296,3 @@ pub(crate) unsafe extern "C" fn archive_changed(
     log!("browser: archive {count} tabs");
     update_shells(|shell, cx| shell.set_archive(archive.clone(), cx));
 }
-
-pub(crate) unsafe extern "C" fn sidebar_backups_changed(
-    _: *mut c_void,
-    profile: bc::bc_id,
-    backups: *const bc::bc_sidebar_backup,
-    count: usize,
-) {
-    let backups = match backups.is_null() {
-        true => &[][..],
-        false => unsafe { std::slice::from_raw_parts(backups, count) },
-    };
-    let backups: Vec<_> = (backups.iter())
-        .map(|backup| shell::SidebarBackup {
-            time: backup.time as u64,
-            label: unsafe { CStr::from_ptr(backup.label) }
-                .to_string_lossy()
-                .into_owned()
-                .into(),
-        })
-        .collect();
-    update_shells(|shell, cx| shell.set_sidebar_backups(profile, backups.clone(), cx));
-}

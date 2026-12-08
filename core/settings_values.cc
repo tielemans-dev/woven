@@ -11,8 +11,6 @@
 namespace browser_core::settings_values {
 namespace {
 
-constexpr char kAgentTabsCloseAfter[] = "agent_tabs_close_after";
-
 bool IsTag(std::string_view tag) {
   const std::vector<std::string_view> parts =
       base::SplitStringPiece(tag, "-", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
@@ -50,29 +48,6 @@ std::optional<std::string> Languages(std::string_view text) {
     return std::nullopt;
   }
   return base::JoinString(tags, ",");
-}
-
-void Write(const Values& values, base::DictValue& settings) {
-  settings.Set(kBlockThirdPartyCookies, values.block_third_party_cookies);
-  settings.Set(kSpellCheck, values.spell_check);
-  if (values.languages) {
-    settings.Set(kLanguages, *values.languages);
-  }
-  settings.Set(kAgentTabsCloseAfter, values.agent_tabs_close_after);
-}
-
-Values Read(const base::DictValue& settings) {
-  Values values;
-  values.block_third_party_cookies =
-      settings.FindBool(kBlockThirdPartyCookies).value_or(values.block_third_party_cookies);
-  values.spell_check = settings.FindBool(kSpellCheck).value_or(values.spell_check);
-  if (const std::string* languages = settings.FindString(kLanguages)) {
-    values.languages = Languages(*languages);
-  }
-  if (std::optional<double> after = settings.FindDouble(kAgentTabsCloseAfter)) {
-    values.agent_tabs_close_after = agent_tabs_close_rule::Choice(*after);
-  }
-  return values;
 }
 
 void ToEntities(const Values& values, std::map<std::string, sync_settings_pb::SettingEntity>& all) {

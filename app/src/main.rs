@@ -128,6 +128,7 @@ mod reduce_motion;
 #[path = "../platform/linux/reveal_window.rs"]
 mod reveal_window;
 mod safe_start_host;
+mod session_host;
 mod settings;
 #[cfg(target_os = "linux")]
 #[path = "../platform/linux/shadows.rs"]
@@ -688,7 +689,7 @@ unsafe extern "C" fn started(_: *mut c_void) {
 extern "C" fn finished_launching() {
     unsafe { platform::host_add_dock_items(dock_little, dock_chosen) };
     scripting_host::answer_scripts();
-    if little_in_menu_bar() && bc_safe::little_windows() {
+    if little_in_menu_bar() && browser::user_settings::get(|it| it.little_windows) {
         unsafe { platform::host_set_little_status_item(Some(status_item_clicked)) };
     }
     if !FINISHED_LAUNCHING.replace(true)
@@ -1025,6 +1026,8 @@ fn ask_to_try_again(title: &str, message: &str) -> bool {
 }
 
 fn switches_and_host(given: Vec<String>) -> (Vec<CString>, bc::bc_host) {
+    browser::user_settings::load();
+    browser::saved_session::start_reading();
     browser::palette::set_window_material(unsafe { platform::host_has_window_material() });
     #[cfg(target_os = "macos")]
     browser::glass::set_host(|window, plate| {
@@ -1166,7 +1169,9 @@ fn switches_and_host(given: Vec<String>) -> (Vec<CString>, bc::bc_host) {
         download_icon: Some(download_icon),
         window_show_downloads: Some(window_show_downloads),
         extensions_changed: Some(extensions_changed),
-        sidebar_backups_changed: Some(sidebar_backups_changed),
+        session_load: Some(session_host::session_load),
+        session_changed: Some(session_host::session_changed),
+        session_write: Some(session_host::session_write),
         window_extension_popup: Some(window_extension_popup),
         window_extension_actions: Some(window_extension_actions),
         window_extension_question: Some(window_extension_question),
@@ -1232,7 +1237,7 @@ fn switches_and_host(given: Vec<String>) -> (Vec<CString>, bc::bc_host) {
         sync_changed: Some(sync_changed),
         sync_pairing_asked: Some(sync_pairing_asked),
         sync_devices_changed: Some(sync_devices_changed),
-        settings_synced: Some(settings_synced),
+        settings_changed: Some(settings_changed),
         tab_text: Some(tab_text),
         tab_language: Some(tab_language),
         tab_translate_texts: Some(tab_translate_texts),

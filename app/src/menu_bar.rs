@@ -53,5 +53,5 @@ pub(crate) fn appearance_code(appearance: Appearance) -> i32 {
 pub(crate) fn give_host_appearance(appearance: Appearance) {
     let code = appearance_code(appearance);
     unsafe { platform::host_set_app_appearance(code) };
-    bc_safe::set_appearance(code);
+    browser::user_settings::change(|it| it.appearance = code);
 }
