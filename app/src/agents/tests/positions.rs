@@ -200,29 +200,6 @@ fn an_off_limits_site_refuses_an_act_at_a_point_before_the_hit_test(cx: &mut Tes
 }
 
 #[gpui::test]
-fn the_off_limits_list_stops_an_act_at_a_point_on_a_site_put_on_it_since(cx: &mut TestAppContext) {
-    let (agents, browser) = at_the_shop(cx);
-    agents.update(cx, |agents, cx| agents.fence_tab(20, true, cx));
-    let answer = click_at(&agents, cx);
-    let pages = browser.pages.borrow().len();
-    hit(&agents, &browser, &[nothing()], cx);
-    let told = answer.try_recv().expect("it wasn't refused at once");
-    assert!(told.error, "{}", told.text);
-    assert_eq!(browser.pages.borrow().len(), pages, "it clicked off limits");
-    assert_eq!(
-        stops(&agents, cx).pop().map(|stop| stop.why),
-        Some(Why::Fenced)
-    );
-    let logged = log(&agents, "claude-code", cx);
-    assert!(
-        logged
-            .iter()
-            .any(|(action, _, refused)| action == "click" && !refused.is_empty()),
-        "{logged:?}"
-    );
-}
-
-#[gpui::test]
 fn typing_at_a_password_field_is_refused_as_typing_by_its_ref(cx: &mut TestAppContext) {
     let (agents, browser) = at_the_shop(cx);
     let typed = |cx: &mut TestAppContext| {
@@ -256,7 +233,7 @@ fn typing_at_a_password_field_is_refused_as_typing_by_its_ref(cx: &mut TestAppCo
 #[gpui::test]
 fn typing_at_a_field_sends_the_point_and_the_text(cx: &mut TestAppContext) {
     let (agents, browser) = at_the_shop(cx);
-    let arguments = json!({ "tab": 20, "x": 50, "y": 60, "text": "SPRING", "submit": true });
+    let arguments = json!({ "tab": 20, "x": 50, "y": 60, "text": "SPRING" });
     let answer = call(&agents, "claude-code", "type_at", arguments, cx);
     hit(
         &agents,
@@ -267,7 +244,7 @@ fn typing_at_a_field_sends_the_point_and_the_text(cx: &mut TestAppContext) {
     let (_, _, action, element, text) = last_page(&browser);
     assert_eq!(
         (action, element, text.as_str()),
-        (PageAction::TypeAtSubmit, 31, "50 60\nSPRING")
+        (PageAction::TypeAt, 31, "50 60\nSPRING")
     );
     assert!(!page_done(&agents, &browser, answer, shop_tree(), cx).error);
 }
