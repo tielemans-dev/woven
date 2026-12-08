@@ -1,6 +1,6 @@
 use gpui::App;
 
-use crate::bc;
+use browser::bc_safe;
 
 pub(super) trait Front {
     fn selected(&self, cx: &App) -> u64;
@@ -11,7 +11,7 @@ pub(super) trait Front {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Stepped {
-    window: bc::bc_id,
+    window: bc_safe::Id,
     tab: u64,
     was: u64,
 }
@@ -20,7 +20,13 @@ struct Stepped {
 pub(super) struct Steps(Vec<Stepped>);
 
 impl Steps {
-    pub(super) fn step_in(&mut self, window: bc::bc_id, tab: u64, front: &dyn Front, cx: &mut App) {
+    pub(super) fn step_in(
+        &mut self,
+        window: bc_safe::Id,
+        tab: u64,
+        front: &dyn Front,
+        cx: &mut App,
+    ) {
         let was = front.selected(cx);
         if was != tab {
             self.0
@@ -36,7 +42,7 @@ impl Steps {
 
     pub(super) fn hand_back(
         &mut self,
-        window: bc::bc_id,
+        window: bc_safe::Id,
         tab: u64,
         front: &dyn Front,
         cx: &mut App,
@@ -50,7 +56,7 @@ impl Steps {
         Some(was)
     }
 
-    pub(super) fn closed(&mut self, window: bc::bc_id) {
+    pub(super) fn closed(&mut self, window: bc_safe::Id) {
         self.0.retain(|step| step.window != window);
     }
 }

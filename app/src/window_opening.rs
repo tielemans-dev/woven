@@ -1,4 +1,5 @@
 use super::*;
+use browser::bc_safe;
 
 pub(crate) const WINDOW_SIZE: (f64, f64) = (1280., 800.);
 
@@ -7,8 +8,8 @@ pub(crate) fn open_browser_window(
     after: Option<*mut c_void>,
     own: Option<Own>,
     saved: Option<usize>,
-    at: Option<bc::bc_rect>,
-) -> Option<bc::bc_id> {
+    at: Option<bc_safe::Rect>,
+) -> Option<bc_safe::Id> {
     let frames = if after.is_none() || saved.is_some() {
         saved_frames()
     } else {
@@ -28,7 +29,7 @@ pub(crate) fn open_browser_window(
             },
             None => (x, y) = platform::centered(width, height),
         }
-        bc::bc_rect {
+        bc_safe::Rect {
             x,
             y,
             width,
@@ -36,50 +37,34 @@ pub(crate) fn open_browser_window(
         }
     });
     let window = match (own, saved) {
-        (Some(Own::Private(profile)), _) => unsafe {
-            bc::bc_window_open_private(bounds, ui_view, profile)
-        },
-        (Some(Own::Little { profile, .. }), _) => unsafe {
-            bc::bc_window_open_little(bounds, ui_view, profile)
-        },
-        (Some(Own::Blank(profile) | Own::SignIn(profile)), _) => unsafe {
-            bc::bc_window_open_blank(bounds, ui_view, profile)
-        },
-        (None, Some(index)) => unsafe { bc::bc_window_open_saved(index, bounds, ui_view) },
-        (None, None) => unsafe { bc::bc_window_open(bounds, ui_view) },
+        (Some(Own::Private(profile)), _) => bc_safe::window_open_private(bounds, ui_view, profile),
+        (Some(Own::Little { profile, .. }), _) => {
+            bc_safe::window_open_little(bounds, ui_view, profile)
+        }
+        (Some(Own::Blank(profile) | Own::SignIn(profile)), _) => {
+            bc_safe::window_open_blank(bounds, ui_view, profile)
+        }
+        (None, Some(index)) => bc_safe::window_open_saved(index, bounds, ui_view),
+        (None, None) => bc_safe::window_open(bounds, ui_view),
     };
     (window != 0).then_some(window)
 }
 
 #[allow(unused_variables)]
-fn maximize(id: bc::bc_id, ui_view: *mut c_void) {
+fn maximize(id: bc_safe::Id, ui_view: *mut c_void) {
     #[cfg(target_os = "windows")]
     unsafe {
         platform::host_maximize_window(ui_view)
     };
     #[cfg(target_os = "linux")]
-    unsafe {
-        bc::bc_window_toggle_maximized(id)
-    };
+    bc_safe::window_toggle_maximized(id);
 }
 
-pub(crate) fn saved_frames() -> Vec<bc::bc_rect> {
-    let count = unsafe { bc::bc_saved_window_frames(std::ptr::null_mut(), 0) };
-    let mut frames = vec![
-        bc::bc_rect {
-            x: 0.,
-            y: 0.,
-            width: 0.,
-            height: 0.,
-        };
-        count
-    ];
-    let count = unsafe { bc::bc_saved_window_frames(frames.as_mut_ptr(), frames.len()) };
-    frames.truncate(count);
-    frames
+pub(crate) fn saved_frames() -> Vec<bc_safe::Rect> {
+    bc_safe::saved_window_frames()
 }
 
-pub(crate) fn placed(saved: bc::bc_rect) -> Option<bc::bc_rect> {
+pub(crate) fn placed(saved: bc_safe::Rect) -> Option<bc_safe::Rect> {
     let saved = Frame {
         x: saved.x,
         y: saved.y,
@@ -87,7 +72,7 @@ pub(crate) fn placed(saved: bc::bc_rect) -> Option<bc::bc_rect> {
         height: saved.height,
     };
     let frame = window_frames::place(saved, &screens())?;
-    Some(bc::bc_rect {
+    Some(bc_safe::Rect {
         x: frame.x,
         y: frame.y,
         width: frame.width,
@@ -110,18 +95,18 @@ pub(crate) fn screens() -> Vec<Frame> {
         .collect()
 }
 
-pub(crate) fn log_frame(id: bc::bc_id, ui_view: *mut c_void) {
+pub(crate) fn log_frame(id: bc_safe::Id, ui_view: *mut c_void) {
     let (mut x, mut y, mut width, mut height) = (0., 0., 0., 0.);
     if unsafe { platform::host_window_frame(ui_view, &mut x, &mut y, &mut width, &mut height) } {
         log!("browser: window {id} frame {x:.0} {y:.0} {width:.0} {height:.0}");
     }
 }
 
-pub(crate) fn open_window_after(id: bc::bc_id, cx: &mut App) -> Option<bc::bc_id> {
+pub(crate) fn open_window_after(id: bc_safe::Id, cx: &mut App) -> Option<bc_safe::Id> {
     let from = WINDOWS.with_borrow(|windows| windows.iter().find(|w| w.id == id).cloned())?;
     let private = from
         .private
-        .then(|| unsafe { bc::bc_space_profile(bc::bc_window_space(id)) });
+        .then(|| bc_safe::space_profile(bc_safe::window_space(id)));
     if private == Some(0) {
         return None;
     }
@@ -140,15 +125,15 @@ pub(crate) fn open_window(
     from: Option<BrowserWindow>,
     own: Option<Own>,
     cx: &mut App,
-) -> Option<bc::bc_id> {
+) -> Option<bc_safe::Id> {
     open_window_as(from, own, None, None, cx)
 }
 
 pub(crate) fn open_window_at(
     from: Option<BrowserWindow>,
-    at: Option<bc::bc_rect>,
+    at: Option<bc_safe::Rect>,
     cx: &mut App,
-) -> Option<bc::bc_id> {
+) -> Option<bc_safe::Id> {
     open_window_as(from, None, None, at, cx)
 }
 
@@ -156,9 +141,9 @@ pub(crate) fn open_window_as(
     from: Option<BrowserWindow>,
     own: Option<Own>,
     saved: Option<usize>,
-    at: Option<bc::bc_rect>,
+    at: Option<bc_safe::Rect>,
     cx: &mut App,
-) -> Option<bc::bc_id> {
+) -> Option<bc_safe::Id> {
     #[cfg(not(target_os = "linux"))]
     let ui_view = unsafe { platform::host_ui_view() };
     #[cfg(target_os = "linux")]
@@ -167,14 +152,13 @@ pub(crate) fn open_window_as(
     let id = open_browser_window(ui_view, after, own, saved, at)?;
     if let Some(index) =
         window_frames::saved_at(from.is_none(), own.is_none() && at.is_none(), saved)
-        && unsafe { bc::bc_saved_window_maximized(index) }
+        && bc_safe::saved_window_maximized(index)
     {
         maximize(id, ui_view);
     }
     #[cfg(target_os = "linux")]
     let (ui_view, wayland_size) = {
-        let (mut width, mut height) = (0., 0.);
-        let surface = unsafe { bc::bc_window_wayland_surface(id, &mut width, &mut height) };
+        let (surface, width, height) = bc_safe::window_wayland_surface(id);
         match surface.is_null() {
             true => (ui_view, None),
             false => (surface, Some(size(px(width as f32), px(height as f32)))),
@@ -187,10 +171,10 @@ pub(crate) fn open_window_as(
     #[cfg(target_os = "linux")]
     crate::drive::window_made(id, ui_view);
     let from_shell = from.as_ref().and_then(|from| from.shell.upgrade());
-    let own_space = own.map(|own| (unsafe { bc::bc_window_space(id) }, own));
+    let own_space = own.map(|own| (bc_safe::window_space(id), own));
     if let Some(from) = from.as_ref().filter(|_| saved.is_none()) {
-        let width = unsafe { bc::bc_window_sidebar_width(from.id) };
-        unsafe { bc::bc_window_set_sidebar_width(id, width) };
+        let width = bc_safe::window_sidebar_width(from.id);
+        bc_safe::window_set_sidebar_width(id, width);
     }
     #[cfg(target_os = "macos")]
     gpui_macos::open_next_window_in(ui_view);
@@ -267,7 +251,7 @@ pub(crate) fn open_window_as(
             }
         });
         window.focus(&shell.focus_handle(cx), cx);
-        let little = unsafe { crate::bc::bc_little_windows() };
+        let little = bc_safe::little_windows();
         shell.update(cx, |shell, cx| shell.set_little_windows(little, cx));
         CX.set(Some(cx.to_async()));
         if let Some(state) = SYNC_STATE.with_borrow_mut(Option::take) {
@@ -301,7 +285,7 @@ pub(crate) fn open_window_as(
             )
         });
         if from_shell.is_none() {
-            unsafe { bc::bc_extensions_report() };
+            bc_safe::extensions_report();
         }
         let battery = BATTERY_SAVER.get();
         shell.update(cx, |shell, cx| shell.set_battery_saver(battery, cx));
@@ -314,7 +298,7 @@ pub(crate) fn open_window_as(
             if from.is_none() {
                 quit_because("the first window didn't open");
             } else {
-                unsafe { bc::bc_window_close(id) };
+                bc_safe::window_close(id);
             }
             return None;
         }
@@ -327,10 +311,10 @@ pub(crate) fn open_window_as(
         .ok();
     if let Some(from) = from.as_ref().filter(|_| own.is_none()) {
         let space = if saved.is_some() {
-            unsafe { bc::bc_window_space(id) }
+            bc_safe::window_space(id)
         } else {
-            let space = unsafe { bc::bc_window_space(from.id) };
-            unsafe { bc::bc_window_show_space_empty(id, space) };
+            let space = bc_safe::window_space(from.id);
+            bc_safe::window_show_space_empty(id, space);
             space
         };
         window
@@ -345,11 +329,11 @@ pub(crate) fn open_window_as(
     }
     #[cfg(target_os = "linux")]
     let full_screen_later =
-        restored && wayland_size.is_some() && unsafe { bc::bc_window_is_full_screen(id) };
+        restored && wayland_size.is_some() && bc_safe::window_is_full_screen(id);
     #[cfg(not(target_os = "linux"))]
     let full_screen_later = false;
     if full_screen_later {
-        unsafe { bc::bc_window_toggle_full_screen(id) };
+        bc_safe::window_toggle_full_screen(id);
         log!("browser: window back windowed until its UI shows");
     }
     if let Some(Own::Little { .. }) = own {
@@ -400,8 +384,8 @@ pub(crate) fn open_window_as(
                 log_always!("browser: UI shown at {:.1} ms", unsafe {
                     platform::host_since_launch()
                 });
-                if full_screen_later && !unsafe { bc::bc_window_is_full_screen(id) } {
-                    unsafe { bc::bc_window_toggle_full_screen(id) };
+                if full_screen_later && !bc_safe::window_is_full_screen(id) {
+                    bc_safe::window_toggle_full_screen(id);
                 }
                 cx.update(overlays_now);
                 cx.update(bring_onboarding_to_front);
@@ -462,25 +446,25 @@ pub(crate) fn keeps_running_without_window() -> bool {
 
 pub(crate) fn reopen_window(from: &str, cx: &mut App) {
     let open = WINDOWS.with_borrow(|windows| windows.iter().any(BrowserWindow::regular));
-    if open || !keeps_running_without_window() || !LAUNCHED.get() || unsafe { bc::bc_quitting() } {
+    if open || !keeps_running_without_window() || !LAUNCHED.get() || bc_safe::quitting() {
         return;
     }
     log!("browser: no window left, so {from} opens one with the Spaces as they were");
     open_window(None, None, cx);
 }
 
-fn reopen_spaces(window: bc::bc_id) {
-    if unsafe { bc::bc_window_restore(window) } {
+fn reopen_spaces(window: bc_safe::Id) {
+    if bc_safe::window_restore(window) {
         leave_agent_space(window);
         log!("browser: window {window} reopened with the Spaces as they were");
         return;
     }
     log!("browser: window {window} reopened with no Spaces kept");
-    let home = ids(bc::bc_spaces)
+    let home = bc_safe::spaces()
         .into_iter()
-        .find(|&space| name(bc::bc_space_agent, space).is_empty());
+        .find(|&space| bc_safe::space_agent(space).is_empty());
     let space = home.unwrap_or_else(|| create_space("Space 1", 0));
-    unsafe { bc::bc_window_show_space(window, space) };
+    bc_safe::window_show_space(window, space);
 }
 
 pub(crate) fn overlays_now(cx: &mut App) {
@@ -501,7 +485,7 @@ pub(crate) fn with_overlays(show: impl FnOnce(&mut App) + 'static, cx: &mut App)
 }
 
 fn engine(
-    id: bc::bc_id,
+    id: bc_safe::Id,
     ui_view: *mut c_void,
     window: WindowHandle<Shell>,
     cx: &mut App,
@@ -516,7 +500,7 @@ fn engine(
 }
 
 pub(crate) fn finish_opening(
-    id: bc::bc_id,
+    id: bc_safe::Id,
     ui_view: *mut c_void,
     window: WindowHandle<Shell>,
     seeded: bool,
@@ -816,7 +800,7 @@ pub(crate) fn elevate(overlay: c_int, level: Level) {
     };
 }
 
-pub(crate) unsafe extern "C" fn window_closed(_: *mut c_void, id: bc::bc_id) {
+pub(crate) unsafe extern "C" fn window_closed(_: *mut c_void, id: bc_safe::Id) {
     let (window, left) = WINDOWS.with_borrow_mut(|windows| {
         let index = windows.iter().position(|window| window.id == id);
         (index.map(|index| windows.remove(index)), windows.len())
@@ -824,7 +808,7 @@ pub(crate) unsafe extern "C" fn window_closed(_: *mut c_void, id: bc::bc_id) {
     let own = window.as_ref().is_some_and(|window| !window.regular());
     let regular = WINDOWS.with_borrow(|windows| windows.iter().any(BrowserWindow::regular));
     if let Some(window) = window {
-        if !own && !regular && !unsafe { bc::bc_quitting() } {
+        if !own && !regular && !bc_safe::quitting() {
             save_launch_frame(window.ui_view);
         }
         let popup = crate::little_ilo::popup_window_closed(id);
@@ -877,8 +861,7 @@ pub(crate) fn bring_onboarding_to_front(cx: &mut App) {
 }
 
 pub(crate) fn onboarding_ended(cx: &mut App) {
-    if unsafe { bc::bc_quitting() } || WINDOWS.with_borrow(|w| w.iter().any(BrowserWindow::regular))
-    {
+    if bc_safe::quitting() || WINDOWS.with_borrow(|w| w.iter().any(BrowserWindow::regular)) {
         return;
     }
     let left = WINDOWS.with_borrow(|windows| windows.first().map(|window| window.id));
@@ -896,7 +879,7 @@ pub(crate) fn bring_browser_to_front(space: Option<u64>, cx: &mut App) {
         return;
     };
     if let Some(space) = space {
-        unsafe { bc::bc_window_show_space(front.id, space) };
+        bc_safe::window_show_space(front.id, space);
     }
     unsafe { platform::host_activate(front.ui_view) };
     front

@@ -1,8 +1,9 @@
-use std::ffi::{CString, c_char};
+use std::ffi::{CString, c_char, c_void};
 
 use crate::bc;
 
 pub use bc::bc_id as Id;
+pub use bc::bc_rect as Rect;
 pub use bc::bc_sync_activity as SyncActivity;
 
 type CopyText = unsafe extern "C" fn(*mut c_char, usize) -> usize;
@@ -416,6 +417,146 @@ pub fn crash_reports_collector() -> String {
     text(bc::bc_crash_reports_collector)
 }
 
+pub const SITE_ALLOW: i32 = bc::BC_SITE_ALLOW as i32;
+pub const SITE_BLOCK: i32 = bc::BC_SITE_BLOCK as i32;
+pub const SITE_ASK: i32 = bc::BC_SITE_ASK as i32;
+
+pub fn quitting() -> bool {
+    unsafe { bc::bc_quitting() }
+}
+
+pub fn little_windows() -> bool {
+    unsafe { bc::bc_little_windows() }
+}
+
+pub fn extensions_report() {
+    unsafe { bc::bc_extensions_report() }
+}
+
+pub fn window_open(bounds: Rect, ui_view: *mut c_void) -> Id {
+    unsafe { bc::bc_window_open(bounds, ui_view) }
+}
+
+pub fn window_open_private(bounds: Rect, ui_view: *mut c_void, profile: Id) -> Id {
+    unsafe { bc::bc_window_open_private(bounds, ui_view, profile) }
+}
+
+pub fn window_open_little(bounds: Rect, ui_view: *mut c_void, profile: Id) -> Id {
+    unsafe { bc::bc_window_open_little(bounds, ui_view, profile) }
+}
+
+pub fn window_open_blank(bounds: Rect, ui_view: *mut c_void, profile: Id) -> Id {
+    unsafe { bc::bc_window_open_blank(bounds, ui_view, profile) }
+}
+
+pub fn window_open_saved(index: usize, bounds: Rect, ui_view: *mut c_void) -> Id {
+    unsafe { bc::bc_window_open_saved(index, bounds, ui_view) }
+}
+
+pub fn window_close(window: Id) {
+    unsafe { bc::bc_window_close(window) }
+}
+
+pub fn window_restore(window: Id) -> bool {
+    unsafe { bc::bc_window_restore(window) }
+}
+
+pub fn window_space(window: Id) -> Id {
+    unsafe { bc::bc_window_space(window) }
+}
+
+pub fn window_show_space(window: Id, space: Id) {
+    unsafe { bc::bc_window_show_space(window, space) }
+}
+
+pub fn window_show_space_empty(window: Id, space: Id) {
+    unsafe { bc::bc_window_show_space_empty(window, space) }
+}
+
+pub fn window_sidebar_width(window: Id) -> f64 {
+    unsafe { bc::bc_window_sidebar_width(window) }
+}
+
+pub fn window_set_sidebar_width(window: Id, width: f64) {
+    unsafe { bc::bc_window_set_sidebar_width(window, width) }
+}
+
+pub fn window_focus_page(window: Id) {
+    unsafe { bc::bc_window_focus_page(window) }
+}
+
+pub fn window_is_full_screen(window: Id) -> bool {
+    unsafe { bc::bc_window_is_full_screen(window) }
+}
+
+pub fn window_toggle_full_screen(window: Id) {
+    unsafe { bc::bc_window_toggle_full_screen(window) }
+}
+
+pub fn window_toggle_maximized(window: Id) {
+    unsafe { bc::bc_window_toggle_maximized(window) }
+}
+
+pub fn window_wayland_surface(window: Id) -> (*mut c_void, f64, f64) {
+    let (mut width, mut height) = (0., 0.);
+    let surface = unsafe { bc::bc_window_wayland_surface(window, &mut width, &mut height) };
+    (surface, width, height)
+}
+
+pub fn saved_window_frames() -> Vec<Rect> {
+    let count = unsafe { bc::bc_saved_window_frames(std::ptr::null_mut(), 0) };
+    let mut frames = vec![
+        Rect {
+            x: 0.,
+            y: 0.,
+            width: 0.,
+            height: 0.
+        };
+        count
+    ];
+    let count = unsafe { bc::bc_saved_window_frames(frames.as_mut_ptr(), frames.len()) };
+    frames.truncate(count);
+    frames
+}
+
+pub fn saved_window_maximized(index: usize) -> bool {
+    unsafe { bc::bc_saved_window_maximized(index) }
+}
+
+pub fn profile_download_folder(profile: Id) -> String {
+    text_of(bc::bc_profile_download_folder, profile)
+}
+
+pub fn tab_find(tab: Id, text: &str, forward: bool) -> Option<()> {
+    let text = c_text(text)?;
+    unsafe { bc::bc_tab_find(tab, text.as_ptr(), forward) };
+    Some(())
+}
+
+pub fn tab_find_open(tab: Id) {
+    unsafe { bc::bc_tab_find_open(tab, std::ptr::null_mut(), 0) };
+}
+
+pub fn tab_find_close(tab: Id) {
+    unsafe { bc::bc_tab_find_close(tab) }
+}
+
+pub fn tab_zoom(tab: Id, step: i32) -> i32 {
+    unsafe { bc::bc_tab_zoom(tab, step) }
+}
+
+pub fn tab_set_site_permission(tab: Id, kind: i32, value: i32) {
+    unsafe { bc::bc_tab_set_site_permission(tab, kind, value) }
+}
+
+pub fn tab_site_controls(tab: Id) {
+    unsafe { bc::bc_tab_site_controls(tab) }
+}
+
+pub fn site_controls_close() {
+    unsafe { bc::bc_site_controls_close() }
+}
+
 macro_rules! prefs {
     ($($get:ident = $c_get:ident, $set:ident = $c_set:ident: $kind:ty;)*) => {$(
         pub fn $get() -> $kind {
@@ -558,6 +699,18 @@ mod tests {
         assert_eq!(nul_ended(b"apple pear\0\0junk"), "apple pear");
         assert_eq!(nul_ended(b"no ending"), "no ending");
         assert_eq!(nul_ended(b"\0"), "");
+    }
+
+    #[test]
+    fn site_values_are_the_cores_numbers() {
+        assert_eq!(
+            [SITE_ALLOW, SITE_BLOCK, SITE_ASK],
+            [
+                bc::BC_SITE_ALLOW as i32,
+                bc::BC_SITE_BLOCK as i32,
+                bc::BC_SITE_ASK as i32
+            ]
+        );
     }
 
     #[test]

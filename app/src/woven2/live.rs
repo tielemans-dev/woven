@@ -313,7 +313,7 @@ pub(super) fn act(shell: &Entity<Shell>, engine: &Engine, action: SheetAction, c
             let window = engine.window;
             cx.defer(move |cx| super::modal::stage(window, cx));
         }
-        SheetAction::FocusPage => unsafe { crate::bc::bc_window_focus_page(engine.window) },
+        SheetAction::FocusPage => browser::bc_safe::window_focus_page(engine.window),
         SheetAction::ToggleFolder(folder) => {
             let open =
                 (shell.read(cx).folders().folders.get(&folder)).is_some_and(|(_, open)| *open);
@@ -373,10 +373,10 @@ fn run_on(shell: &Entity<Shell>, tab: u64, command: Command, cx: &mut App) {
 
 pub(super) fn open_downloads_folder(shell: &Entity<Shell>, cx: &mut App) {
     let space = shell.read(cx).space();
-    let profile = unsafe { crate::bc::bc_space_profile(space) };
-    let folder = crate::name(crate::bc::bc_profile_download_folder, profile);
+    let profile = browser::bc_safe::space_profile(space);
+    let folder = browser::bc_safe::profile_download_folder(profile);
     if !folder.is_empty() {
-        cx.open_with_system(std::path::Path::new(folder.as_ref()));
+        cx.open_with_system(std::path::Path::new(&folder));
     }
 }
 

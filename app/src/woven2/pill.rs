@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::{CString, c_void};
+use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -26,7 +26,8 @@ use woven_ui::tokens::{size as sizes, space};
 use woven_ui::{PageState, Snapshot};
 
 use crate::engine::Engine;
-use crate::{bc, ns_view, platform};
+use crate::{ns_view, platform};
+use browser::bc_safe;
 
 pub(super) const SHADOW: f32 = 24.;
 pub(super) const DEEP_SHADOW: f32 = woven_ui::glass::DEEP_DROP + woven_ui::glass::DEEP_BLUR;
@@ -204,12 +205,11 @@ fn site_value(value: crate::site_controls::Value) -> SiteValue {
 }
 
 fn bc_site_value(value: SiteValue) -> i32 {
-    let value = match value {
-        SiteValue::Allowed => bc::BC_SITE_ALLOW,
-        SiteValue::Blocked => bc::BC_SITE_BLOCK,
-        SiteValue::Ask => bc::BC_SITE_ASK,
-    };
-    value as i32
+    match value {
+        SiteValue::Allowed => bc_safe::SITE_ALLOW,
+        SiteValue::Blocked => bc_safe::SITE_BLOCK,
+        SiteValue::Ask => bc_safe::SITE_ASK,
+    }
 }
 
 const UNPROBED: TopBarProbe = TopBarProbe {
@@ -253,7 +253,7 @@ pub(super) fn frame(
 }
 
 struct PillHost {
-    window: bc::bc_id,
+    window: bc_safe::Id,
     ui_view: *mut c_void,
     shell: WeakEntity<Shell>,
     engine: Rc<Engine>,
@@ -279,10 +279,8 @@ impl PillHost {
 }
 
 fn find_in(tab: u64, query: &str, forward: bool) {
-    if let Ok(text) = CString::new(query)
-        && tab != 0
-    {
-        unsafe { bc::bc_tab_find(tab, text.as_ptr(), forward) };
+    if tab != 0 {
+        _ = bc_safe::tab_find(tab, query, forward);
     }
 }
 
@@ -312,29 +310,33 @@ impl CapsuleHost for PillHost {
             CapsuleAction::FindStep(FindStep::Close) => {
                 self.query.borrow_mut().clear();
                 let ui_view = self.ui_view;
+                bc_safe::tab_find_close(tab);
                 unsafe {
-                    bc::bc_tab_find_close(tab);
                     #[cfg(target_os = "macos")]
                     platform::host_release_find_bar_keyboard(ui_view);
                     platform::host_show_find_bar(ui_view, false);
-                    if tab != 0 {
-                        bc::bc_window_focus_page(self.window);
-                        #[cfg(target_os = "macos")]
-                        platform::host_focus_page_view(ui_view);
-                    }
+                }
+                if tab != 0 {
+                    bc_safe::window_focus_page(self.window);
+                    #[cfg(target_os = "macos")]
+                    unsafe {
+                        platform::host_focus_page_view(ui_view)
+                    };
                 }
                 let window = self.window;
                 if tab != 0 {
-                    cx.defer(move |_| unsafe {
-                        bc::bc_window_focus_page(window);
+                    cx.defer(move |_| {
+                        bc_safe::window_focus_page(window);
                         #[cfg(target_os = "macos")]
-                        platform::host_focus_page_view(ui_view);
+                        unsafe {
+                            platform::host_focus_page_view(ui_view)
+                        };
                     });
                 }
             }
             CapsuleAction::Mute(muted) => self.engine.set_muted(tab, muted, cx),
             CapsuleAction::Zoom(step) if tab != 0 => {
-                let percent = unsafe { bc::bc_tab_zoom(tab, zoom_step(step)) };
+                let percent = bc_safe::tab_zoom(tab, zoom_step(step));
                 log!("browser: ui2 zoom {tab} {percent}%");
                 let window = self.window;
                 cx.defer(move |cx| _ = zoomed(window, tab, percent, cx));
@@ -386,7 +388,7 @@ impl CapsuleHost for PillHost {
                 }
                 log!("browser: ui2 site {permission:?} {value:?} on {tab}");
                 for kind in kinds {
-                    unsafe { bc::bc_tab_set_site_permission(tab, kind, bc_site_value(value)) };
+                    bc_safe::tab_set_site_permission(tab, kind, bc_site_value(value));
                 }
                 cx.defer(move |cx| {
                     if let Some(pill) = pill_of(window) {
@@ -488,8 +490,8 @@ impl Pill {
             return;
         }
         match want {
-            Some(tab) => unsafe { bc::bc_tab_site_controls(tab) },
-            None => unsafe { bc::bc_site_controls_close() },
+            Some(tab) => bc_safe::tab_site_controls(tab),
+            None => bc_safe::site_controls_close(),
         }
         self.reading = want;
     }
@@ -578,10 +580,10 @@ impl Render for Pill {
 }
 
 thread_local! {
-    static PILLS: RefCell<Vec<(bc::bc_id, WindowHandle<Pill>)>> = const { RefCell::new(Vec::new()) };
+    static PILLS: RefCell<Vec<(bc_safe::Id, WindowHandle<Pill>)>> = const { RefCell::new(Vec::new()) };
 }
 
-fn pill_of(window: bc::bc_id) -> Option<WindowHandle<Pill>> {
+fn pill_of(window: bc_safe::Id) -> Option<WindowHandle<Pill>> {
     PILLS.with_borrow(|all| {
         (all.iter())
             .find(|(id, _)| *id == window)
@@ -590,7 +592,7 @@ fn pill_of(window: bc::bc_id) -> Option<WindowHandle<Pill>> {
 }
 
 pub(crate) fn open_pill(
-    window: bc::bc_id,
+    window: bc_safe::Id,
     ui_view: *mut c_void,
     shell: Entity<Shell>,
     engine: Rc<Engine>,
@@ -688,7 +690,7 @@ pub(crate) fn open_pill(
     Some(pill.into())
 }
 
-pub(super) fn feed(window: bc::bc_id, fed: &Fed, cx: &mut App) {
+pub(super) fn feed(window: bc_safe::Id, fed: &Fed, cx: &mut App) {
     if let Some(pill) = pill_of(window) {
         _ = pill.update(cx, |pill, window, cx| {
             pill.feed(fed, cx);
@@ -697,7 +699,7 @@ pub(super) fn feed(window: bc::bc_id, fed: &Fed, cx: &mut App) {
     }
 }
 
-pub(crate) fn find(window: bc::bc_id, tab: u64, cx: &mut App) {
+pub(crate) fn find(window: bc_safe::Id, tab: u64, cx: &mut App) {
     let Some(pill) = pill_of(window) else {
         return;
     };
@@ -709,7 +711,7 @@ pub(crate) fn find(window: bc::bc_id, tab: u64, cx: &mut App) {
     });
 }
 
-pub(crate) fn open_site_controls(window: bc::bc_id, tab: u64, cx: &mut App) -> bool {
+pub(crate) fn open_site_controls(window: bc_safe::Id, tab: u64, cx: &mut App) -> bool {
     let Some(pill) = pill_of(window) else {
         return false;
     };
@@ -719,30 +721,32 @@ pub(crate) fn open_site_controls(window: bc::bc_id, tab: u64, cx: &mut App) -> b
             .update(cx, |capsule, cx| capsule.toggle(Popover::SiteControls, cx));
         pill.place(window_of, cx);
         let open = pill.capsule.read(cx).capsule().popover() == Some(Popover::SiteControls);
-        unsafe {
-            match open {
-                true => platform::host_show_find_bar(pill.ui_view, true),
-                false => {
-                    #[cfg(target_os = "macos")]
-                    platform::host_release_find_bar_keyboard(pill.ui_view);
-                    bc::bc_window_focus_page(window);
-                    #[cfg(target_os = "macos")]
-                    platform::host_focus_page_view(pill.ui_view);
-                }
+        match open {
+            true => unsafe { platform::host_show_find_bar(pill.ui_view, true) },
+            false => {
+                #[cfg(target_os = "macos")]
+                unsafe {
+                    platform::host_release_find_bar_keyboard(pill.ui_view)
+                };
+                bc_safe::window_focus_page(window);
+                #[cfg(target_os = "macos")]
+                unsafe {
+                    platform::host_focus_page_view(pill.ui_view)
+                };
             }
         }
     });
     true
 }
 
-pub(crate) fn find_next(window: bc::bc_id, tab: u64, forward: bool, cx: &mut App) {
+pub(crate) fn find_next(window: bc_safe::Id, tab: u64, forward: bool, cx: &mut App) {
     let query = pill_of(window)
         .and_then(|pill| pill.read(cx).ok())
         .map(|pill| pill.query.borrow().clone())
         .unwrap_or_default();
     match query.is_empty() {
         true => {
-            unsafe { bc::bc_tab_find_open(tab, std::ptr::null_mut(), 0) };
+            bc_safe::tab_find_open(tab);
             find(window, tab, cx);
         }
         false => find_in(tab, &query, forward),
@@ -773,7 +777,7 @@ pub(crate) fn found(tab: u64, find: &Find, cx: &mut App) {
     }
 }
 
-pub(super) fn peek(window: bc::bc_id, shown: Option<Peek>, host: Rc<dyn PeekHost>, cx: &mut App) {
+pub(super) fn peek(window: bc_safe::Id, shown: Option<Peek>, host: Rc<dyn PeekHost>, cx: &mut App) {
     let Some(pill) = pill_of(window) else {
         return;
     };
@@ -794,7 +798,7 @@ pub(super) fn peek(window: bc::bc_id, shown: Option<Peek>, host: Rc<dyn PeekHost
     });
 }
 
-pub(super) fn peek_note(window: bc::bc_id, note: Option<gpui::SharedString>, cx: &mut App) {
+pub(super) fn peek_note(window: bc_safe::Id, note: Option<gpui::SharedString>, cx: &mut App) {
     let Some(pill) = pill_of(window) else {
         return;
     };
@@ -820,7 +824,7 @@ pub(super) fn top_bar_changed(tab: u64, probe: TopBarProbe, cx: &mut App) {
     }
 }
 
-pub(super) fn zoomed(window: bc::bc_id, tab: u64, percent: i32, cx: &mut App) -> bool {
+pub(super) fn zoomed(window: bc_safe::Id, tab: u64, percent: i32, cx: &mut App) -> bool {
     keep_zoom(tab, percent);
     let Some(pill) = pill_of(window) else {
         return false;
@@ -856,7 +860,7 @@ pub(super) fn site_read(tab: u64, read: SiteRead, cx: &mut App) {
     }
 }
 
-pub(super) fn set_hidden(window: bc::bc_id, hidden: bool, cx: &mut App) {
+pub(super) fn set_hidden(window: bc_safe::Id, hidden: bool, cx: &mut App) {
     if let Some(pill) = pill_of(window) {
         _ = pill.update(cx, |pill, window, cx| {
             if pill.hidden != hidden {
@@ -874,7 +878,7 @@ pub(super) fn set_hidden(window: bc::bc_id, hidden: bool, cx: &mut App) {
     }
 }
 
-pub(super) fn closed(window: bc::bc_id) {
+pub(super) fn closed(window: bc_safe::Id) {
     PILLS.with_borrow_mut(|all| all.retain(|(id, _)| *id != window));
 }
 
@@ -1002,7 +1006,7 @@ mod tests {
         let quiet = SiteRead::of(8, &[]);
         assert!(quiet.kinds(SitePermission::Camera).is_empty());
         assert_eq!(quiet.onto(PageState::default()), PageState::default());
-        assert_eq!(bc_site_value(SiteValue::Blocked), bc::BC_SITE_BLOCK as i32);
+        assert_eq!(bc_site_value(SiteValue::Blocked), bc_safe::SITE_BLOCK);
     }
 
     #[test]

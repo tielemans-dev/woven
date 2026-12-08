@@ -27,12 +27,13 @@ use woven_ui::{
 };
 
 use crate::engine::Engine;
-use crate::{bc, ns_view, platform};
+use crate::{ns_view, platform};
+use browser::bc_safe;
 
 pub(crate) use modal::{open_modal, split_field, suggested};
 pub(crate) use peek::peeked_later;
 
-pub(crate) fn peek_note(window: bc::bc_id, note: Option<gpui::SharedString>, cx: &mut App) {
+pub(crate) fn peek_note(window: bc_safe::Id, note: Option<gpui::SharedString>, cx: &mut App) {
     if active(window) {
         pill::peek_note(window, note, cx);
     }
@@ -40,7 +41,7 @@ pub(crate) fn peek_note(window: bc::bc_id, note: Option<gpui::SharedString>, cx:
 pub(crate) use pill::{find, find_next, found, open_site_controls};
 
 struct Live {
-    window: bc::bc_id,
+    window: bc_safe::Id,
     ui_view: *mut c_void,
     shell: WeakEntity<Shell>,
     engine: Rc<Engine>,
@@ -54,14 +55,14 @@ thread_local! {
     static STEPS: RefCell<Steps> = RefCell::new(Steps::default());
 }
 
-fn live(window: bc::bc_id) -> Option<(Entity<Shell>, Rc<Engine>, *mut c_void)> {
+fn live(window: bc_safe::Id) -> Option<(Entity<Shell>, Rc<Engine>, *mut c_void)> {
     LIVE.with_borrow(|all| {
         let live = all.iter().find(|live| live.window == window)?;
         Some((live.shell.upgrade()?, live.engine.clone(), live.ui_view))
     })
 }
 
-fn woven_of(window: bc::bc_id) -> Option<Entity<WovenShell>> {
+fn woven_of(window: bc_safe::Id) -> Option<Entity<WovenShell>> {
     LIVE.with_borrow(|all| {
         (all.iter().find(|live| live.window == window))?
             .woven
@@ -69,20 +70,20 @@ fn woven_of(window: bc::bc_id) -> Option<Entity<WovenShell>> {
     })
 }
 
-fn snapshot_of(window: bc::bc_id, cx: &App) -> Option<Snapshot> {
+fn snapshot_of(window: bc_safe::Id, cx: &App) -> Option<Snapshot> {
     let woven = woven_of(window)?;
     Some(woven.read(cx).snapshot().clone())
 }
 
-pub(crate) fn active(window: bc::bc_id) -> bool {
+pub(crate) fn active(window: bc_safe::Id) -> bool {
     live(window).is_some()
 }
 
-pub(crate) fn sidebar_visible(window: bc::bc_id, cx: &App) -> bool {
+pub(crate) fn sidebar_visible(window: bc_safe::Id, cx: &App) -> bool {
     woven_of(window).is_some_and(|woven| woven.read(cx).expanded())
 }
 
-pub(crate) fn open_downloads(window: bc::bc_id, cx: &mut App) -> bool {
+pub(crate) fn open_downloads(window: bc_safe::Id, cx: &mut App) -> bool {
     let Some(woven) = woven_of(window) else {
         return false;
     };
@@ -94,7 +95,7 @@ pub(crate) fn open_downloads(window: bc::bc_id, cx: &mut App) -> bool {
 }
 
 pub(crate) fn field(
-    window: bc::bc_id,
+    window: bc_safe::Id,
     editing: Option<(u64, gpui::SharedString)>,
     cx: &mut App,
 ) -> bool {
@@ -102,7 +103,7 @@ pub(crate) fn field(
 }
 
 pub(crate) fn field_in(
-    window: bc::bc_id,
+    window: bc_safe::Id,
     editing: Option<(u64, gpui::SharedString)>,
     mode: woven_ui::field::FieldMode,
     cx: &mut App,
@@ -121,7 +122,7 @@ fn front_window_key() {
     }
 }
 
-pub(crate) fn toggle_sidebar(window: bc::bc_id, cx: &mut App) -> bool {
+pub(crate) fn toggle_sidebar(window: bc_safe::Id, cx: &mut App) -> bool {
     let Some(woven) = woven_of(window) else {
         return false;
     };
@@ -138,7 +139,7 @@ pub(crate) fn tab_closed(tab: u64) {
     pill::forget_zoom(tab);
 }
 
-pub(crate) fn zoomed(window: bc::bc_id, tab: u64, percent: i32, cx: &mut App) -> bool {
+pub(crate) fn zoomed(window: bc_safe::Id, tab: u64, percent: i32, cx: &mut App) -> bool {
     pill::zoomed(window, tab, percent, cx)
 }
 
@@ -163,7 +164,7 @@ fn pin_to(sidebar: Sidebar, kept: Option<Sidebar>, pinned: bool) -> bool {
     kept != Some(sidebar) && pinned != (sidebar == Sidebar::Pinned)
 }
 
-fn follow_prefs(window: bc::bc_id, woven: &mut WovenShell, cx: &mut gpui::Context<WovenShell>) {
+fn follow_prefs(window: bc_safe::Id, woven: &mut WovenShell, cx: &mut gpui::Context<WovenShell>) {
     let sidebar = prefs(cx).sidebar;
     let kept = LIVE.with_borrow_mut(|all| {
         let live = all.iter_mut().find(|live| live.window == window)?;
@@ -175,18 +176,18 @@ fn follow_prefs(window: bc::bc_id, woven: &mut WovenShell, cx: &mut gpui::Contex
     refresh(window, woven, cx);
 }
 
-pub(crate) fn stage(window: bc::bc_id, cx: &mut App) {
+pub(crate) fn stage(window: bc_safe::Id, cx: &mut App) {
     modal::stage(window, cx);
 }
 
-pub(crate) fn closed(window: bc::bc_id) {
+pub(crate) fn closed(window: bc_safe::Id) {
     LIVE.with_borrow_mut(|all| all.retain(|live| live.window != window));
     STEPS.with_borrow_mut(|steps| steps.closed(window));
     pill::closed(window);
 }
 
 struct Glue {
-    window: bc::bc_id,
+    window: bc_safe::Id,
     shell: WeakEntity<Shell>,
     engine: Rc<Engine>,
     ui_view: *mut c_void,
@@ -280,7 +281,7 @@ fn with_agents(cx: &mut App, change: impl FnOnce(&mut Agents, &mut gpui::Context
     }
 }
 
-struct InWindow(bc::bc_id);
+struct InWindow(bc_safe::Id);
 
 impl Front for InWindow {
     fn selected(&self, cx: &App) -> u64 {
@@ -298,18 +299,18 @@ impl Front for InWindow {
     }
 
     fn focus_page(&self, _: &mut App) {
-        unsafe { bc::bc_window_focus_page(self.0) };
+        bc_safe::window_focus_page(self.0);
     }
 }
 
-fn step_in(window: bc::bc_id, tab: u64, cx: &mut App) {
+fn step_in(window: bc_safe::Id, tab: u64, cx: &mut App) {
     log!("browser: ui2 step in tab {tab}");
     let mut steps = STEPS.take();
     steps.step_in(window, tab, &InWindow(window), cx);
     STEPS.set(steps);
 }
 
-fn press_page(window: bc::bc_id, (x, y): (f32, f32)) {
+fn press_page(window: bc_safe::Id, (x, y): (f32, f32)) {
     if x < woven_ui::thread::docked_width() {
         return;
     }
@@ -319,14 +320,14 @@ fn press_page(window: bc::bc_id, (x, y): (f32, f32)) {
     }
 }
 
-fn handed_back(window: bc::bc_id, tab: u64, cx: &mut App) {
+fn handed_back(window: bc_safe::Id, tab: u64, cx: &mut App) {
     let mut steps = STEPS.take();
     let back = steps.hand_back(window, tab, &InWindow(window), cx);
     STEPS.set(steps);
     log!("browser: ui2 handed back tab {tab} to {back:?}");
 }
 
-fn thread_moved(window: bc::bc_id, moved: Vec<(u64, Move)>, cx: &mut App) {
+fn thread_moved(window: bc_safe::Id, moved: Vec<(u64, Move)>, cx: &mut App) {
     for (tab, step) in moved {
         match step {
             Move::StepIn => step_in(window, tab, cx),
@@ -336,12 +337,12 @@ fn thread_moved(window: bc::bc_id, moved: Vec<(u64, Move)>, cx: &mut App) {
     }
 }
 
-pub(crate) fn open_thread(window: bc::bc_id, agent: &str, cx: &mut App) -> bool {
+pub(crate) fn open_thread(window: bc_safe::Id, agent: &str, cx: &mut App) -> bool {
     show_task(agent, cx);
     modal::thread(window, agent, cx)
 }
 
-fn thread_closed(window: bc::bc_id, cx: &mut App) {
+fn thread_closed(window: bc_safe::Id, cx: &mut App) {
     if let Some(woven) = woven_of(window) {
         woven.update(cx, |woven, cx| woven.close_workspace(cx));
     }
@@ -507,7 +508,7 @@ fn place_rail(ui_view: *mut c_void, shell: &Entity<Shell>, width: f32, cx: &mut 
     shell.update(cx, |shell, cx| shell.set_rail_width(width, cx));
 }
 
-fn follow_fullscreen(window: bc::bc_id, shell: &Entity<Shell>, width: f32, cx: &mut App) {
+fn follow_fullscreen(window: bc_safe::Id, shell: &Entity<Shell>, width: f32, cx: &mut App) {
     let now = shell.read(cx).page_fullscreen();
     let ui_view = LIVE.with_borrow_mut(|all| {
         let live = all.iter_mut().find(|live| live.window == window)?;
@@ -518,7 +519,7 @@ fn follow_fullscreen(window: bc::bc_id, shell: &Entity<Shell>, width: f32, cx: &
     }
 }
 
-fn refresh(window: bc::bc_id, woven: &mut WovenShell, cx: &mut gpui::Context<WovenShell>) {
+fn refresh(window: bc_safe::Id, woven: &mut WovenShell, cx: &mut gpui::Context<WovenShell>) {
     let Some((shell, engine, _)) = live(window) else {
         return;
     };
@@ -581,7 +582,7 @@ fn tell_glass(window: &gpui::Window, plate: woven_ui::glass::Plate) -> bool {
 }
 
 pub fn open(
-    window: bc::bc_id,
+    window: bc_safe::Id,
     shell: Entity<Shell>,
     engine: Rc<Engine>,
     ui_view: *mut c_void,

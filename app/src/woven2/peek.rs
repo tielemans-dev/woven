@@ -7,10 +7,10 @@ use gpui::{App, SharedString};
 use woven_ui::peek::{Peek, PeekAction, PeekHost, PeekKind};
 
 use super::live::host_of;
-use crate::bc;
+use browser::bc_safe;
 
 pub(super) struct PeekGlue {
-    pub(super) window: bc::bc_id,
+    pub(super) window: bc_safe::Id,
 }
 
 pub(super) fn link(url: &str) -> Peek {
@@ -46,7 +46,7 @@ impl PeekHost for PeekGlue {
     }
 }
 
-pub(crate) fn peeked_later(window: bc::bc_id, url: Option<SharedString>, cx: &mut App) {
+pub(crate) fn peeked_later(window: bc_safe::Id, url: Option<SharedString>, cx: &mut App) {
     later(cx, move |cx| peeked(window, url, cx));
 }
 
@@ -54,7 +54,7 @@ fn later(cx: &mut App, run: impl FnOnce(&mut App) + 'static) {
     cx.defer(run);
 }
 
-fn peeked(window: bc::bc_id, url: Option<SharedString>, cx: &mut App) {
+fn peeked(window: bc_safe::Id, url: Option<SharedString>, cx: &mut App) {
     if super::live(window).is_none() {
         return;
     }
@@ -63,7 +63,7 @@ fn peeked(window: bc::bc_id, url: Option<SharedString>, cx: &mut App) {
     super::pill::peek(window, shown, glue, cx);
 }
 
-pub(super) fn oauth(window: bc::bc_id, host: &str, title: SharedString, cx: &mut App) {
+pub(super) fn oauth(window: bc_safe::Id, host: &str, title: SharedString, cx: &mut App) {
     log!("browser: ui2 oauth card {}", title.len());
     let shown = Peek {
         kind: PeekKind::OAuth,

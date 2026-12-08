@@ -25,28 +25,29 @@ use woven_ui::thread::{TileFocusState, docked_width};
 use woven_ui::tokens::{size as sizes, space};
 use woven_ui::{AgentSummary, Snapshot};
 
-use crate::{Bar, COMMAND_BAR, bc, ns_view, platform, update_app};
+use crate::{Bar, COMMAND_BAR, ns_view, platform, update_app};
+use browser::bc_safe;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Shown {
     Field {
-        window: bc::bc_id,
+        window: bc_safe::Id,
         placement: Placement,
         tab: u64,
         split_with: Option<u64>,
     },
     Stage {
-        window: bc::bc_id,
+        window: bc_safe::Id,
     },
     Thread {
-        window: bc::bc_id,
+        window: bc_safe::Id,
     },
 }
 
 const BAR_OVERLAY: &str = "command-bar";
 
 impl Shown {
-    fn window(self) -> bc::bc_id {
+    fn window(self) -> bc_safe::Id {
         match self {
             Shown::Field { window, .. } | Shown::Stage { window } | Shown::Thread { window } => {
                 window
@@ -224,7 +225,7 @@ pub(super) fn thread_rect(viewport: (f32, f32), sidebar: f32, folded: bool, dock
     }
 }
 
-fn sidebar_edge(window: bc::bc_id, cx: &App) -> f32 {
+fn sidebar_edge(window: bc_safe::Id, cx: &App) -> f32 {
     super::woven_of(window).map_or(0., |woven| woven.read(cx).panel_width())
 }
 
@@ -358,23 +359,23 @@ impl Modal {
                 }
             );
         let ui_view = self.ui_view;
-        unsafe {
-            platform::host_hide_overlay(COMMAND_BAR);
-            if page {
-                bc::bc_window_focus_page(window);
-                #[cfg(target_os = "macos")]
-                platform::host_focus_page_view(ui_view);
-            }
+        unsafe { platform::host_hide_overlay(COMMAND_BAR) };
+        if page {
+            bc_safe::window_focus_page(window);
+            #[cfg(target_os = "macos")]
+            unsafe {
+                platform::host_focus_page_view(ui_view)
+            };
         }
         cx.defer(move |cx| {
             super::pill::set_hidden(window, false, cx);
             set_empty_hidden(window, false, cx);
             if page {
+                bc_safe::window_focus_page(window);
+                #[cfg(target_os = "macos")]
                 unsafe {
-                    bc::bc_window_focus_page(window);
-                    #[cfg(target_os = "macos")]
-                    platform::host_focus_page_view(ui_view);
-                }
+                    platform::host_focus_page_view(ui_view)
+                };
             }
         });
         cx.notify();
@@ -551,7 +552,7 @@ impl FieldHost for FieldGlue {
 }
 
 struct StageGlue {
-    window: bc::bc_id,
+    window: bc_safe::Id,
 }
 
 impl StageHost for StageGlue {
@@ -572,7 +573,7 @@ impl StageHost for StageGlue {
             }
             StageCommand::CreateSpace(name) => {
                 let space = shell.read(cx).space();
-                let profile = unsafe { bc::bc_space_profile(space) };
+                let profile = bc_safe::space_profile(space);
                 let created = engine.create_space(&name, profile, space, cx);
                 if created != 0 {
                     Navigator::select_space(engine.as_ref(), created, cx);
@@ -722,7 +723,7 @@ fn place(ui_view: *mut c_void, shown: Rect, keyboard: bool) {
     }
 }
 
-fn viewport(snapshot: &Snapshot, cx: &App, window: bc::bc_id) -> (f32, f32) {
+fn viewport(snapshot: &Snapshot, cx: &App, window: bc_safe::Id) -> (f32, f32) {
     match super::live(window) {
         Some((shell, ..)) => {
             let size = shell.read(cx).at_page_corner(0., 0., 0.).1;
@@ -740,16 +741,16 @@ fn viewport(snapshot: &Snapshot, cx: &App, window: bc::bc_id) -> (f32, f32) {
     }
 }
 
-pub(crate) fn field(window: bc::bc_id, editing: Option<(u64, SharedString)>, cx: &mut App) {
+pub(crate) fn field(window: bc_safe::Id, editing: Option<(u64, SharedString)>, cx: &mut App) {
     field_in(window, editing, FieldMode::Search, cx);
 }
 
-pub(crate) fn split_field(window: bc::bc_id, with: u64, cx: &mut App) {
+pub(crate) fn split_field(window: bc_safe::Id, with: u64, cx: &mut App) {
     cx.defer(move |cx| field_with(window, None, FieldMode::Search, Some(with), cx));
 }
 
 pub(crate) fn field_in(
-    window: bc::bc_id,
+    window: bc_safe::Id,
     editing: Option<(u64, SharedString)>,
     mode: FieldMode,
     cx: &mut App,
@@ -758,7 +759,7 @@ pub(crate) fn field_in(
 }
 
 fn field_with(
-    window: bc::bc_id,
+    window: bc_safe::Id,
     editing: Option<(u64, SharedString)>,
     mode: FieldMode,
     split_with: Option<u64>,
@@ -820,7 +821,7 @@ fn field_with(
     set_empty_hidden(window, placement == Placement::EmptySpace, cx);
 }
 
-fn set_empty_hidden(window: bc::bc_id, hidden: bool, cx: &mut App) {
+fn set_empty_hidden(window: bc_safe::Id, hidden: bool, cx: &mut App) {
     if let Some((shell, _, _)) = super::live(window) {
         shell.update(cx, |shell, cx| shell.set_empty_field_hidden(hidden, cx));
     }
@@ -843,7 +844,7 @@ pub(crate) fn suggested(text: String, rows: Vec<Row>, cx: &mut App) {
     });
 }
 
-pub(super) fn stage(window: bc::bc_id, cx: &mut App) {
+pub(super) fn stage(window: bc_safe::Id, cx: &mut App) {
     let (Some(modal), Some((_, _, ui_view)), Some(snapshot)) =
         (modal(), super::live(window), super::snapshot_of(window, cx))
     else {
@@ -887,13 +888,13 @@ fn full(viewport: (f32, f32)) -> Rect {
     }
 }
 
-fn showing(modal: &Modal, window: bc::bc_id, agent: &str, cx: &App) -> bool {
+fn showing(modal: &Modal, window: bc_safe::Id, agent: &str, cx: &App) -> bool {
     modal.shown == Some(Shown::Thread { window })
         && (modal.thread.as_ref())
             .is_some_and(|(thread, _)| thread.read(cx).live().thread.agent.id.as_ref() == agent)
 }
 
-pub(super) fn thread(window: bc::bc_id, agent: &str, cx: &mut App) -> bool {
+pub(super) fn thread(window: bc_safe::Id, agent: &str, cx: &mut App) -> bool {
     let (Some(modal), Some((shell, _, ui_view)), Some(snapshot)) =
         (modal(), super::live(window), super::snapshot_of(window, cx))
     else {
@@ -963,7 +964,7 @@ pub(super) fn thread(window: bc::bc_id, agent: &str, cx: &mut App) -> bool {
     shown
 }
 
-pub(super) fn close_thread(window: bc::bc_id, cx: &mut App) {
+pub(super) fn close_thread(window: bc_safe::Id, cx: &mut App) {
     if let Some(modal) = modal() {
         _ = modal.update(cx, |modal, window_of, cx| {
             if modal.shown == Some(Shown::Thread { window }) && !modal.dock_thread(window_of, cx) {
@@ -974,7 +975,7 @@ pub(super) fn close_thread(window: bc::bc_id, cx: &mut App) {
 }
 
 pub(super) fn feed(
-    window: bc::bc_id,
+    window: bc_safe::Id,
     spaces: Vec<woven_ui::SpaceSummary>,
     agents: Vec<woven_ui::AgentSummary>,
     cx: &mut App,
