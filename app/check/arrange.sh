@@ -457,6 +457,8 @@ send release $(slot 3)
 send key escape
 expect "^browser: arrange $tab off\$" "escape didn't end the mode"
 expect "browser: tab $tab arrange off\$" "the core didn't end the mode"
+shows 'c,a,b,w side s,n hidden - float -' \
+  "the page's title didn't come back with nothing floated after the press on Wide (#3909)"
 kept_column=$(said | sed 's/^col \([^ ]*\) .*/\1/')
 
 send key r cmd
