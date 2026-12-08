@@ -511,9 +511,14 @@ const show = (what, field) => {
 };
 </script>
 EOF
-  whole=$("$out/windows" "$pid" | awk '$1 == 0 { print $2, $3; exit }')
-  [ -n "$whole" ] || fail "the browser window isn't on screen"
-  others() { "$out/windows" "$pid" | awk -v whole="$whole" '$2 " " $3 != whole' | sort | tr '\n' ','; }
+  standing=$("$out/windows" "$pid" | sort)
+  [ -n "$standing" ] || fail "the browser window isn't on screen"
+  others() {
+    "$out/windows" "$pid" | sort | STANDING="$standing" awk '
+      BEGIN { n = split(ENVIRON["STANDING"], line, "\n"); for (i = 1; i <= n; i++) held[line[i]]++ }
+      held[$0] > 0 { held[$0]--; next }
+      { print }' | tr '\n' ','
+  }
   rest() {
     send move $page_point
     for _ in $(seq 60); do
