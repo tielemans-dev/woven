@@ -12,6 +12,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "a test's made-up pages' background colours",
     ),
     (
+        "import/ardia.rs",
+        "=> 0x",
+        "Ardia's own profile colours, read as an imported Space's theme",
+    ),
+    (
         "shell/extensions.rs",
         "FontWeight::BOLD",
         "the badge's count, a pictogram inside its pill",

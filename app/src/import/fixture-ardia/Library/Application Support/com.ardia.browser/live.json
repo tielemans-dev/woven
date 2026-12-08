@@ -1,0 +1,7 @@
+{
+  "version": 2,
+  "folders": {
+    "live-1": { "id": "live-1", "name": "Pull requests", "source": "github", "showNewRepos": true, "shownRepos": [] },
+    "live-2": { "id": "live-2", "name": "Calendar", "source": "calendar", "showNewRepos": true, "shownRepos": [] }
+  }
+}

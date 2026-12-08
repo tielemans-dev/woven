@@ -1,0 +1,112 @@
+{
+  "version": 11,
+  "profiles": {
+    "default": {
+      "id": "default",
+      "name": "Desk",
+      "color": "purple",
+      "icon": "🐧",
+      "createdAt": 1764000000000
+    }
+  },
+  "profileOrder": [
+    "default"
+  ],
+  "windows": {
+    "lw1": {
+      "id": "lw1",
+      "profileId": "default",
+      "tabIds": [
+        "lt1",
+        "lt2",
+        "lt3"
+      ],
+      "activeTabIds": {
+        "default": "lt1"
+      },
+      "frame": [
+        80,
+        60,
+        1280,
+        820
+      ],
+      "createdAt": 1764000000000,
+      "incognito": false,
+      "sidebarOpen": true
+    }
+  },
+  "windowOrder": [
+    "lw1"
+  ],
+  "tabs": [
+    {
+      "id": "lt1",
+      "windowId": "lw1",
+      "profileId": "default",
+      "url": "https://tux.example.org/",
+      "title": "https://tux.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "tile"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://tux.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "lk-tux"
+    },
+    {
+      "id": "lt2",
+      "windowId": "lw1",
+      "profileId": "default",
+      "url": "https://kernel.example.org/",
+      "title": "https://kernel.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "row"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": "Kernel",
+      "customIcon": null,
+      "pinnedUrl": "https://kernel.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "lk-kernel"
+    },
+    {
+      "id": "lt3",
+      "windowId": "lw1",
+      "profileId": "default",
+      "url": "https://forum.example.org/",
+      "title": "https://forum.example.org/",
+      "favicon": null,
+      "pin": null,
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": null,
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000
+    }
+  ],
+  "groups": [],
+  "splits": [],
+  "parkedPins": {}
+}

@@ -1,0 +1,1120 @@
+{
+  "version": 11,
+  "profiles": {
+    "default": {
+      "id": "default",
+      "name": "Home",
+      "color": "blue",
+      "icon": "🏠",
+      "createdAt": 1764000000000,
+      "theme": {
+        "stops": [
+          {
+            "color": {
+              "r": 0.2,
+              "g": 0.4,
+              "b": 0.9,
+              "a": 1
+            },
+            "x": 0.3,
+            "y": 0.4
+          },
+          {
+            "color": {
+              "r": 0.9,
+              "g": 0.5,
+              "b": 0.2,
+              "a": 1
+            },
+            "x": 0.7,
+            "y": 0.6
+          }
+        ],
+        "intensity": 0.7,
+        "grain": 0.3,
+        "texture": "sand",
+        "translucency": 0.8,
+        "angle": 120,
+        "mode": "auto",
+        "dark": {
+          "stops": [
+            {
+              "color": {
+                "r": 0.1,
+                "g": 0.1,
+                "b": 0.3,
+                "a": 1
+              },
+              "x": 0.5,
+              "y": 0.5
+            }
+          ],
+          "intensity": 0.5,
+          "grain": 0,
+          "texture": "grain",
+          "translucency": 1
+        }
+      }
+    },
+    "p-work": {
+      "id": "p-work",
+      "name": "Work",
+      "color": "orange",
+      "icon": "symbol:briefcase.fill",
+      "createdAt": 1764000000000,
+      "theme": null
+    },
+    "p-side": {
+      "id": "p-side",
+      "name": "Side",
+      "color": "green",
+      "icon": "symbol:book.fill",
+      "createdAt": 1764000000000,
+      "dataId": "p-work",
+      "theme": {
+        "stops": [
+          {
+            "color": {
+              "r": 0.1,
+              "g": 0.7,
+              "b": 0.3,
+              "a": 1
+            },
+            "x": 0.2,
+            "y": 0.2
+          },
+          {
+            "color": {
+              "r": 0.1,
+              "g": 0.5,
+              "b": 0.7,
+              "a": 1
+            },
+            "x": 0.5,
+            "y": 0.8
+          },
+          {
+            "color": {
+              "r": 0.8,
+              "g": 0.8,
+              "b": 0.1,
+              "a": 1
+            },
+            "x": 0.8,
+            "y": 0.3
+          }
+        ],
+        "intensity": 0.4,
+        "grain": 0,
+        "texture": "denim",
+        "translucency": 1,
+        "mode": "dark"
+      }
+    },
+    "p-parked": {
+      "id": "p-parked",
+      "name": "Reading",
+      "color": "neutral",
+      "icon": null,
+      "createdAt": 1764000000000
+    },
+    "incognito:w3@default": {
+      "id": "incognito:w3@default",
+      "name": "Private",
+      "color": "neutral",
+      "icon": null,
+      "createdAt": 1764000000000
+    }
+  },
+  "profileOrder": [
+    "default",
+    "p-work",
+    "p-side",
+    "incognito:w3@default",
+    "p-parked"
+  ],
+  "windows": [
+    {
+      "id": "w1",
+      "profileId": "default",
+      "tabIds": [
+        "t1",
+        "t2",
+        "t3",
+        "t4",
+        "t5",
+        "t6",
+        "t7",
+        "t8",
+        "t9",
+        "t10",
+        "t11",
+        "t12",
+        "t13",
+        "t30",
+        "t31",
+        "t20",
+        "t21",
+        "t32"
+      ],
+      "activeTabIds": {
+        "default": "t1"
+      },
+      "frame": [
+        80,
+        60,
+        1280,
+        820
+      ],
+      "createdAt": 1764000000000,
+      "incognito": false,
+      "sidebarOpen": true
+    },
+    {
+      "id": "w2",
+      "profileId": "p-work",
+      "tabIds": [
+        "t40",
+        "t41",
+        "t42",
+        "t43",
+        "t44",
+        "t50",
+        "t51",
+        "t52"
+      ],
+      "activeTabIds": {
+        "p-work": "t40"
+      },
+      "frame": [
+        80,
+        60,
+        1280,
+        820
+      ],
+      "createdAt": 1764000000000,
+      "incognito": false,
+      "sidebarOpen": true
+    },
+    {
+      "id": "w3",
+      "profileId": "incognito:w3@default",
+      "tabIds": [
+        "t60"
+      ],
+      "activeTabIds": {
+        "incognito:w3@default": "t60"
+      },
+      "frame": [
+        80,
+        60,
+        1280,
+        820
+      ],
+      "createdAt": 1764000000000,
+      "incognito": true,
+      "sidebarOpen": true,
+      "kind": "private"
+    }
+  ],
+  "windowOrder": [
+    "w2",
+    "w1",
+    "w3"
+  ],
+  "focusedWindowId": "w2",
+  "tabs": [
+    {
+      "id": "t1",
+      "windowId": "w1",
+      "profileId": "default",
+      "url": "https://mail.example.org/",
+      "title": "https://mail.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "tile"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://mail.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "k-mail"
+    },
+    {
+      "id": "t2",
+      "windowId": "w1",
+      "profileId": "default",
+      "url": "https://tools.example.org/a",
+      "title": "https://tools.example.org/a",
+      "favicon": null,
+      "pin": {
+        "as": "tile",
+        "folder": {
+          "id": "tf-1",
+          "name": "Tools"
+        }
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://tools.example.org/a",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "k-ta"
+    },
+    {
+      "id": "t3",
+      "windowId": "w1",
+      "profileId": "default",
+      "url": "https://tools.example.org/b",
+      "title": "https://tools.example.org/b",
+      "favicon": null,
+      "pin": {
+        "as": "tile",
+        "folder": {
+          "id": "tf-1",
+          "name": "Tools"
+        }
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://tools.example.org/b",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "k-tb"
+    },
+    {
+      "id": "t4",
+      "windowId": "w1",
+      "profileId": "default",
+      "url": "https://news.example.org/today/article",
+      "title": "https://news.example.org/today/article",
+      "favicon": null,
+      "pin": {
+        "as": "row"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": "Morning news",
+      "customIcon": null,
+      "pinnedUrl": "https://news.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "k-news"
+    },
+    {
+      "id": "t5",
+      "windowId": "w1",
+      "profileId": "default",
+      "url": "https://read.example.org/1",
+      "title": "https://read.example.org/1",
+      "favicon": null,
+      "pin": {
+        "as": "row"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://read.example.org/1",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "k-r1"
+    },
+    {
+      "id": "t6",
+      "windowId": "w1",
+      "profileId": "default",
+      "url": "https://read.example.org/2",
+      "title": "https://read.example.org/2",
+      "favicon": null,
+      "pin": {
+        "as": "row"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": "  Later read  ",
+      "customIcon": null,
+      "pinnedUrl": "https://read.example.org/2",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "k-r2"
+    },
+    {
+      "id": "t7",
+      "windowId": "w1",
+      "profileId": "default",
+      "url": "https://read.example.org/3",
+      "title": "https://read.example.org/3",
+      "favicon": null,
+      "pin": {
+        "as": "row"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://read.example.org/3",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "k-r3"
+    },
+    {
+      "id": "t8",
+      "windowId": "w1",
+      "profileId": "default",
+      "url": "https://left.example.org/",
+      "title": "https://left.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "row"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://left.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "k-l"
+    },
+    {
+      "id": "t9",
+      "windowId": "w1",
+      "profileId": "default",
+      "url": "https://right.example.org/",
+      "title": "https://right.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "row"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://right.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "k-r"
+    },
+    {
+      "id": "t10",
+      "windowId": "w1",
+      "profileId": "default",
+      "url": "https://top.example.org/",
+      "title": "https://top.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "row"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://top.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "k-top"
+    },
+    {
+      "id": "t11",
+      "windowId": "w1",
+      "profileId": "default",
+      "url": "https://middle.example.org/",
+      "title": "https://middle.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "row"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://middle.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "k-mid"
+    },
+    {
+      "id": "t12",
+      "windowId": "w1",
+      "profileId": "default",
+      "url": "https://bottom.example.org/",
+      "title": "https://bottom.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "row"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://bottom.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "k-bot"
+    },
+    {
+      "id": "t13",
+      "windowId": "w1",
+      "profileId": "default",
+      "url": "chrome://settings/",
+      "title": "chrome://settings/",
+      "favicon": null,
+      "pin": {
+        "as": "row"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "chrome://settings/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "k-set"
+    },
+    {
+      "id": "t30",
+      "windowId": "w1",
+      "profileId": "p-work",
+      "url": "https://calendar.example.org/",
+      "title": "https://calendar.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "tile"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://calendar.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "kw-cal"
+    },
+    {
+      "id": "t31",
+      "windowId": "w1",
+      "profileId": "p-work",
+      "url": "https://tracker.example.org/",
+      "title": "https://tracker.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "row"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": "Tracker",
+      "customIcon": null,
+      "pinnedUrl": "https://tracker.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "kw-track"
+    },
+    {
+      "id": "t20",
+      "windowId": "w1",
+      "profileId": "default",
+      "url": "https://today.example.org/",
+      "title": "Today",
+      "favicon": null,
+      "pin": null,
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": null,
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000
+    },
+    {
+      "id": "t21",
+      "windowId": "w1",
+      "profileId": "default",
+      "url": "about:blank",
+      "title": "about:blank",
+      "favicon": null,
+      "pin": null,
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": null,
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000
+    },
+    {
+      "id": "t32",
+      "windowId": "w1",
+      "profileId": "p-work",
+      "url": "https://work-today.example.org/",
+      "title": "https://work-today.example.org/",
+      "favicon": null,
+      "pin": null,
+      "muted": false,
+      "zoom": 1,
+      "customTitle": "Standup",
+      "customIcon": null,
+      "pinnedUrl": null,
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000
+    },
+    {
+      "id": "t40",
+      "windowId": "w2",
+      "profileId": "p-work",
+      "url": "https://calendar.example.org/",
+      "title": "https://calendar.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "tile"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://calendar.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "kw-cal"
+    },
+    {
+      "id": "t41",
+      "windowId": "w2",
+      "profileId": "p-work",
+      "url": "https://tracker.example.org/",
+      "title": "https://tracker.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "row"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": "Tracker",
+      "customIcon": null,
+      "pinnedUrl": "https://tracker.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "kw-track"
+    },
+    {
+      "id": "t42",
+      "windowId": "w2",
+      "profileId": "p-work",
+      "url": "https://docs.example.org/",
+      "title": "https://docs.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "row"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://docs.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "kw-docs"
+    },
+    {
+      "id": "t43",
+      "windowId": "w2",
+      "profileId": "p-work",
+      "url": "https://sheet.example.org/",
+      "title": "https://sheet.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "row"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://sheet.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "kw-sheet"
+    },
+    {
+      "id": "t44",
+      "windowId": "w2",
+      "profileId": "p-work",
+      "url": "https://chat.example.org/",
+      "title": "https://chat.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "row"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://chat.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "kw-chat"
+    },
+    {
+      "id": "t50",
+      "windowId": "w2",
+      "profileId": "p-side",
+      "url": "https://calendar.example.org/",
+      "title": "https://calendar.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "tile"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://calendar.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "ks-cal"
+    },
+    {
+      "id": "t51",
+      "windowId": "w2",
+      "profileId": "p-side",
+      "url": "https://notes.example.org/",
+      "title": "https://notes.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "tile"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://notes.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "ks-notes"
+    },
+    {
+      "id": "t52",
+      "windowId": "w2",
+      "profileId": "p-side",
+      "url": "https://side.example.org/",
+      "title": "https://side.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "row"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://side.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000,
+      "pinKey": "ks-side"
+    },
+    {
+      "id": "t60",
+      "windowId": "w3",
+      "profileId": "incognito:w3@default",
+      "url": "https://secret.example.org/",
+      "title": "https://secret.example.org/",
+      "favicon": null,
+      "pin": {
+        "as": "row"
+      },
+      "muted": false,
+      "zoom": 1,
+      "customTitle": null,
+      "customIcon": null,
+      "pinnedUrl": "https://secret.example.org/",
+      "page": {
+        "kind": "idle"
+      },
+      "openerId": null,
+      "createdAt": 1764000000000,
+      "lastActiveAt": 1764000000000
+    }
+  ],
+  "groups": [
+    {
+      "id": "g1",
+      "windowId": "w1",
+      "profileId": "default",
+      "name": "Reading",
+      "icon": null,
+      "color": "blue",
+      "collapsed": false,
+      "pinned": true,
+      "tabIds": [
+        "t5",
+        "t7"
+      ],
+      "createdAt": 1764000000000
+    },
+    {
+      "id": "g2",
+      "windowId": "w1",
+      "profileId": "default",
+      "name": "Later",
+      "icon": null,
+      "color": "blue",
+      "collapsed": false,
+      "pinned": true,
+      "tabIds": [
+        "t6"
+      ],
+      "createdAt": 1764000000000,
+      "parentId": "g1"
+    },
+    {
+      "id": "g3",
+      "windowId": "w1",
+      "profileId": "default",
+      "name": "Loose",
+      "icon": null,
+      "color": "blue",
+      "collapsed": false,
+      "pinned": false,
+      "tabIds": [
+        "t20"
+      ],
+      "createdAt": 1764000000000
+    }
+  ],
+  "splits": [
+    {
+      "id": "s1",
+      "windowId": "w1",
+      "orientation": "horizontal",
+      "slots": [
+        {
+          "size": 0.5,
+          "tabId": "t8"
+        },
+        {
+          "size": 0.5,
+          "tabId": "t9"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "windowId": "w1",
+      "orientation": "vertical",
+      "slots": [
+        {
+          "size": 0.34,
+          "tabId": "t10"
+        },
+        {
+          "size": 0.33,
+          "tabId": "t11"
+        },
+        {
+          "size": 0.33,
+          "tabId": "t12"
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "windowId": "w2",
+      "orientation": "horizontal",
+      "slots": [
+        {
+          "size": 0.5,
+          "tabId": "t42"
+        },
+        {
+          "size": 0.5,
+          "stack": [
+            "t43",
+            "t44"
+          ],
+          "stackSizes": [
+            0.5,
+            0.5
+          ]
+        }
+      ]
+    }
+  ],
+  "parkedPins": {
+    "p-parked": {
+      "tabs": [
+        {
+          "id": "pp1",
+          "profileId": "p-parked",
+          "url": "https://paper.example.org/1",
+          "title": "https://paper.example.org/1",
+          "favicon": null,
+          "pin": {
+            "as": "row"
+          },
+          "muted": false,
+          "zoom": 1,
+          "customTitle": null,
+          "customIcon": null,
+          "pinnedUrl": "https://paper.example.org/1",
+          "page": {
+            "kind": "idle"
+          },
+          "openerId": null,
+          "createdAt": 1764000000000,
+          "lastActiveAt": 1764000000000,
+          "groupId": "pg1"
+        },
+        {
+          "id": "pp2",
+          "profileId": "p-parked",
+          "url": "https://journal.example.org/",
+          "title": "https://journal.example.org/",
+          "favicon": null,
+          "pin": {
+            "as": "row"
+          },
+          "muted": false,
+          "zoom": 1,
+          "customTitle": "Journal",
+          "customIcon": null,
+          "pinnedUrl": "https://journal.example.org/",
+          "page": {
+            "kind": "idle"
+          },
+          "openerId": null,
+          "createdAt": 1764000000000,
+          "lastActiveAt": 1764000000000,
+          "groupId": null
+        },
+        {
+          "id": "pp3",
+          "profileId": "p-parked",
+          "url": "https://library.example.org/",
+          "title": "https://library.example.org/",
+          "favicon": null,
+          "pin": {
+            "as": "tile"
+          },
+          "muted": false,
+          "zoom": 1,
+          "customTitle": null,
+          "customIcon": null,
+          "pinnedUrl": "https://library.example.org/",
+          "page": {
+            "kind": "idle"
+          },
+          "openerId": null,
+          "createdAt": 1764000000000,
+          "lastActiveAt": 1764000000000,
+          "groupId": null
+        },
+        {
+          "id": "pp4",
+          "profileId": "p-parked",
+          "url": "https://above.example.org/",
+          "title": "https://above.example.org/",
+          "favicon": null,
+          "pin": {
+            "as": "row"
+          },
+          "muted": false,
+          "zoom": 1,
+          "customTitle": null,
+          "customIcon": null,
+          "pinnedUrl": "https://above.example.org/",
+          "page": {
+            "kind": "idle"
+          },
+          "openerId": null,
+          "createdAt": 1764000000000,
+          "lastActiveAt": 1764000000000,
+          "groupId": null
+        },
+        {
+          "id": "pp5",
+          "profileId": "p-parked",
+          "url": "https://below.example.org/",
+          "title": "https://below.example.org/",
+          "favicon": null,
+          "pin": {
+            "as": "row"
+          },
+          "muted": false,
+          "zoom": 1,
+          "customTitle": null,
+          "customIcon": null,
+          "pinnedUrl": "https://below.example.org/",
+          "page": {
+            "kind": "idle"
+          },
+          "openerId": null,
+          "createdAt": 1764000000000,
+          "lastActiveAt": 1764000000000,
+          "groupId": null
+        }
+      ],
+      "groups": [
+        {
+          "id": "pg1",
+          "name": "Papers",
+          "icon": null,
+          "color": "none",
+          "collapsed": true
+        }
+      ],
+      "splits": [
+        {
+          "orientation": "vertical",
+          "slots": [
+            {
+              "size": 0.5,
+              "tabId": "pp4"
+            },
+            {
+              "size": 0.5,
+              "tabId": "pp5"
+            }
+          ]
+        }
+      ]
+    },
+    "incognito:w3@default": {
+      "tabs": [
+        {
+          "id": "pp9",
+          "profileId": "incognito:w3@default",
+          "url": "https://secret.example.org/parked",
+          "title": "https://secret.example.org/parked",
+          "favicon": null,
+          "pin": {
+            "as": "row"
+          },
+          "muted": false,
+          "zoom": 1,
+          "customTitle": null,
+          "customIcon": null,
+          "pinnedUrl": "https://secret.example.org/parked",
+          "page": {
+            "kind": "idle"
+          },
+          "openerId": null,
+          "createdAt": 1764000000000,
+          "lastActiveAt": 1764000000000,
+          "groupId": null
+        }
+      ],
+      "groups": []
+    }
+  },
+  "closedTabs": [],
+  "closedWindows": []
+}

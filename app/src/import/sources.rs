@@ -89,6 +89,15 @@ pub const BROWSERS: &[Browser] = &[
         paths: &[(Mac, Support, "Dia/User Data")],
     },
     Browser {
+        name: "Ardia",
+        family: Chromium,
+        paths: &[
+            (Mac, Support, "com.ardia.browser/Chromium"),
+            (Windows, Local, "Ardia/User Data"),
+            (Linux, Config, "ardia"),
+        ],
+    },
+    Browser {
         name: "Edge",
         family: Chromium,
         paths: &[
@@ -307,6 +316,7 @@ impl Source {
                 "Arc" => mac("company.thebrowser.Browser"),
                 "Chrome" => mac("com.google.Chrome"),
                 "Dia" => mac("company.thebrowser.dia"),
+                "Ardia" => mac("com.ardia.browser"),
                 "Edge" => mac("com.microsoft.edgemac"),
                 "Brave" => mac("com.brave.Browser"),
                 "Vivaldi" => mac("com.vivaldi.Vivaldi"),
