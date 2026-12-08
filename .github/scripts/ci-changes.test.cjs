@@ -72,3 +72,8 @@ test("docs and the engine runners' own actions run nothing", () => {
   assert.deepEqual(started("docs/roadmap.md", "docs/x.txt"), []);
   assert.deepEqual(started(".github/actions/engine-windows-stage/action.yml"), []);
 });
+
+test("an app-only change never starts the core's jobs", () => {
+  const jobs = started("app/src/main.rs", "app/platform/linux/x.cc", "app/Cargo.toml");
+  for (const job of ["core_linux", "mac_syntax"]) assert.ok(!jobs.includes(job), job);
+});

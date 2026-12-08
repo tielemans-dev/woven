@@ -116,6 +116,10 @@ jobs:
             tools/engine-changes-test.sh
             tools/update-order.py
             tools/update-order-test.sh
+            tools/linux-install.sh
+            tools/linux-install-test.sh
+            app/platform/linux/flatpak/app.woven.browser.desktop
+            app/platform/linux/flatpak/app.woven.browser.svg
             app/platform/windows/package/version.sh
             engine/fetch.sh
             engine/core_syntax.py
@@ -130,6 +134,7 @@ jobs:
       - run: tools/engine-changes-test.sh
       - run: python3 engine/core_syntax_test.py
       - run: tools/update-order-test.sh
+      - run: tools/linux-install-test.sh
       - run: node --test .github/scripts/ci-changes.test.cjs
       - run: .github/scripts/ci-changes-test.sh
 

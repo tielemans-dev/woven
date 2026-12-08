@@ -137,3 +137,26 @@ git commit -q -am 'app names no windows'
 run_case "an app change that names no Windows code leaves UI on Windows out" \
   "app_linux,app_mac" "false" \
   EVENT_NAME=pull_request GITHUB_REF=refs/pull/4/merge BEFORE_SHA=""
+
+# An app-only branch that merges a main with core changes never starts the core's jobs (#3719).
+git checkout -q -b scratch/drain-app "$m0"
+printf 'app drain\n' > app/drain.rs
+git add app/drain.rs
+git commit -q -m 'app only'
+git merge -q --no-edit main
+none_core() {
+  if grep -qE '^(core_linux|mac_syntax)=true$' "$scratch/out"; then
+    echo "FAIL: $1 started a core job" >&2
+    exit 1
+  fi
+}
+run_case "a new app-only branch that merged main's core changes runs no core job" \
+  "app_linux,app_mac" "false" \
+  EVENT_NAME=push GITHUB_REF=refs/heads/scratch/drain-app BEFORE_SHA=0000000000000000000000000000000000000000
+none_core "the new branch"
+git checkout -q -b pr-app-merge "$m2"
+git merge -q --no-ff --no-edit scratch/drain-app
+run_case "a pull request of an app-only branch that merged main runs no core job" \
+  "app_linux,app_mac" "false" \
+  EVENT_NAME=pull_request GITHUB_REF=refs/pull/5/merge BEFORE_SHA=""
+none_core "the pull request"
