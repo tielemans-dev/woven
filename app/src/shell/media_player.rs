@@ -2,11 +2,12 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Instant;
 
-use gpui::{Bounds, Context, Pixels, Task, Window};
+use gpui::{App, Bounds, Context, Pixels, Task, Window};
 
 use super::{Shell, Space, TILE_RADIUS};
 use crate::tokens::shell::media::motion::{DRAWER, FOLD, OPEN};
 use crate::tokens::shell::{MEDIA_GAP, MEDIA_OPEN_GAP, MEDIA_PEEK, MEDIA_REST};
+use crate::woven2_settings::Ui2Prefs;
 
 const MOST: usize = 3;
 
@@ -62,8 +63,11 @@ impl Shell {
         }
     }
 
-    fn media_video(&self) -> Option<u64> {
-        if self.sidebar_hidden {
+    fn media_video(&self, cx: &App) -> Option<u64> {
+        let preview = cx
+            .try_global::<Ui2Prefs>()
+            .is_none_or(|p| p.hover_video_preview);
+        if self.sidebar_hidden || !preview {
             return None;
         }
         (self.media_players().into_iter()).find(|tab| self.page(*tab).media_video)
@@ -128,7 +132,7 @@ impl Shell {
 
     fn place_media_video(&mut self, settled: bool, cx: &mut Context<Self>) {
         let drawn = self.media_stack.video_drawn.get();
-        let want = (settled.then(|| self.media_video()).flatten()).zip(drawn);
+        let want = (settled.then(|| self.media_video(cx)).flatten()).zip(drawn);
         let shown = self.media_stack.video_shown;
         if want == shown {
             return;
@@ -155,6 +159,7 @@ mod tests {
     use gpui::{AppContext, Entity, TestAppContext};
 
     use crate::shell::{Folders, Page, Shell, recorder::Recorder};
+    use crate::woven2_settings::Ui2Prefs;
 
     fn space(shell: &mut Shell, tabs: Vec<u64>, cx: &mut gpui::Context<Shell>) {
         let space = (1, "Home".into(), None, 1, "".into(), "".into(), "".into());
@@ -180,6 +185,25 @@ mod tests {
             ..shell.page(tab).clone()
         };
         shell.set_page(tab, page, cx);
+    }
+
+    #[gpui::test]
+    fn hover_video_preview_off_hides_the_video_but_keeps_the_player(cx: &mut TestAppContext) {
+        let (shell, _host) = shell(cx);
+        shell.update(cx, |shell, cx| playing(shell, 2, true, cx));
+        shell.read_with(cx, |shell, cx| {
+            assert_eq!(shell.media_video(cx), Some(2));
+        });
+        cx.update(|cx| {
+            cx.set_global(Ui2Prefs {
+                hover_video_preview: false,
+                ..Ui2Prefs::default()
+            })
+        });
+        shell.read_with(cx, |shell, cx| {
+            assert_eq!(shell.media_video(cx), None);
+            assert_eq!(shell.media_players(), [2]);
+        });
     }
 
     #[gpui::test]

@@ -486,6 +486,7 @@ fn ui2_prefs_round_trip_through_text() {
         drag_to_split: false,
         show_full_url: true,
         hide_window_buttons: true,
+        hover_video_preview: false,
         thread_access: Tier::Look,
         mcp_access: Tier::Full,
         effort: Effort::High,
@@ -510,6 +511,21 @@ fn show_full_url_defaults_off_toggles_and_saves() {
     assert!(saved.show_full_url);
     assert!(Ui2Prefs::parse(&saved.to_text()).show_full_url);
     assert!(!Ui2Prefs::default().show_full_url);
+}
+
+#[test]
+fn hover_video_preview_defaults_on_toggles_off_and_saves() {
+    let mut state = build_settings_snapshot(&live());
+    assert!(state.shown(Pref::HoverVideoPreview));
+    assert!(state.prefs.hover_video_preview);
+    assert!(Ui2Prefs::default().hover_video_preview);
+    let change = state.toggle(Pref::HoverVideoPreview).unwrap();
+    let Effect::Ui2(saved) = changed(&state, change) else {
+        panic!("the preference is saved with the other UI preferences");
+    };
+    assert!(!saved.hover_video_preview);
+    assert!(!Ui2Prefs::parse(&saved.to_text()).hover_video_preview);
+    assert!(Ui2Prefs::parse("").hover_video_preview);
 }
 
 #[test]

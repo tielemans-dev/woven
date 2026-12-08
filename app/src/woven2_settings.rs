@@ -108,6 +108,7 @@ pub struct Ui2Prefs {
     pub drag_to_split: bool,
     pub show_full_url: bool,
     pub hide_window_buttons: bool,
+    pub hover_video_preview: bool,
     pub thread_access: Tier,
     pub mcp_access: Tier,
     pub effort: Effort,
@@ -124,6 +125,7 @@ impl Default for Ui2Prefs {
             drag_to_split: prefs.drag_to_split,
             show_full_url: prefs.show_full_url,
             hide_window_buttons: prefs.hide_window_buttons,
+            hover_video_preview: prefs.hover_video_preview,
             thread_access: prefs.thread_access,
             mcp_access: prefs.mcp_access,
             effort: prefs.effort,
@@ -143,6 +145,7 @@ impl Ui2Prefs {
             ("drag-to-split", on_off(self.drag_to_split)),
             ("show-full-url", on_off(self.show_full_url)),
             ("hide-window-buttons", on_off(self.hide_window_buttons)),
+            ("hover-video-preview", on_off(self.hover_video_preview)),
             ("thread-access", self.thread_access.id()),
             ("mcp-access", self.mcp_access.id()),
             ("effort", Choice::label(self.effort)),
@@ -166,6 +169,7 @@ impl Ui2Prefs {
                 "drag-to-split" => prefs.drag_to_split = value == "on",
                 "show-full-url" => prefs.show_full_url = value == "on",
                 "hide-window-buttons" => prefs.hide_window_buttons = value == "on",
+                "hover-video-preview" => prefs.hover_video_preview = value == "on",
                 "thread-access" => {
                     prefs.thread_access = Tier::from_id(value).unwrap_or(prefs.thread_access)
                 }
@@ -504,6 +508,7 @@ pub fn build_settings_snapshot(live: &Live) -> SettingsState {
         drag_to_split: ui2.drag_to_split,
         show_full_url: ui2.show_full_url,
         hide_window_buttons: ui2.hide_window_buttons,
+        hover_video_preview: ui2.hover_video_preview,
         sign_in_peek: live.sign_in_peek,
         auto_update: live.automatic_updates,
         release_track: match live.nightly {
@@ -638,6 +643,7 @@ fn ui2_of(state: &SettingsState) -> Ui2Prefs {
         drag_to_split: p.drag_to_split,
         show_full_url: p.show_full_url,
         hide_window_buttons: p.hide_window_buttons,
+        hover_video_preview: p.hover_video_preview,
         thread_access: p.thread_access,
         mcp_access: p.mcp_access,
         effort: p.effort,
@@ -701,6 +707,7 @@ fn pref_effect(pref: Pref, state: &SettingsState) -> Effect {
         | Pref::DragToSplit
         | Pref::ShowFullUrl
         | Pref::HideWindowButtons
+        | Pref::HoverVideoPreview
         | Pref::ThreadAccess
         | Pref::McpAccess
         | Pref::ReasoningEffort
