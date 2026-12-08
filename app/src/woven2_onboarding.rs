@@ -874,7 +874,10 @@ pub fn bring_to_front(cx: &mut App) -> bool {
             raised |= window
                 .update(cx, |view, window, cx| {
                     window.activate_window();
-                    window.focus(&view.focus_handle(cx), cx);
+                    let root = view.focus_handle(cx);
+                    if !root.contains_focused(window, cx) {
+                        window.focus(&root, cx);
+                    }
                 })
                 .is_ok();
         }

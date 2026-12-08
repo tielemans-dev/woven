@@ -344,6 +344,14 @@ if ! grep -q '^accessibility: skipped' "$tree"; then
   done
   heard="its buttons by name"
   if [ "$(uname)" = Linux ]; then
+    opened="$out/access-onboarding-focus.txt"
+    for _ in $(seq 50); do
+      read_tree "" > "$opened"
+      grep -q " $dialog \"$title\".* focused" "$opened" && break
+      sleep 0.1
+    done
+    grep -q " $dialog \"$title\".* focused" "$opened" ||
+      fail "with the onboarding in front, $screen_reader doesn't hear its dialog, $title, as focused: $opened"
     send key tab
     tabbed="$out/access-onboarding-tab.txt"
     for _ in $(seq 50); do
@@ -355,7 +363,7 @@ if ! grep -q '^accessibility: skipped' "$tree"; then
       fail "⇥ in the onboarding didn't give $screen_reader's focus to its first button, Sign in to sync: $tabbed"
     [ "$(grep -c ' focused\( \|$\)' "$tabbed")" = 1 ] ||
       fail "after ⇥ in the onboarding, $screen_reader hears more than one node as focused: $tabbed"
-    heard="$heard, and ⇥ focuses Sign in to sync. Tree after ⇥: $tabbed"
+    heard="$heard, focused as it opens, and ⇥ focuses Sign in to sync. Trees: $opened, $tabbed"
   fi
   exec 3>&-
   quit
