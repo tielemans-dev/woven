@@ -133,6 +133,107 @@ void ShowInactive(views::Widget* holder) {
   SetWindowLongPtr(hwnd, GWL_EXSTYLE, style);
 }
 
+namespace alt_taps {
+
+alt_tap_rule::AltTaps<HWND>& Taps() {
+  static alt_tap_rule::AltTaps<HWND> taps;
+  return taps;
+}
+
+bool Held(int key) {
+  return (GetKeyState(key) & 0x8000) != 0;
+}
+
+bool PointerPressed(UINT message) {
+  switch (message) {
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
+    case WM_RBUTTONDOWN:
+    case WM_RBUTTONDBLCLK:
+    case WM_MBUTTONDOWN:
+    case WM_MBUTTONDBLCLK:
+    case WM_XBUTTONDOWN:
+    case WM_XBUTTONDBLCLK:
+    case WM_NCLBUTTONDOWN:
+    case WM_NCRBUTTONDOWN:
+    case WM_NCMBUTTONDOWN:
+    case WM_NCXBUTTONDOWN:
+    case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL:
+    case WM_POINTERDOWN:
+      return true;
+  }
+  return false;
+}
+
+bool InUI(HWND root, HWND hwnd);
+
+void Tap(HWND root) {
+  if (!Host().window_option_tapped) {
+    return;
+  }
+  for (Window* window : Window::All()) {
+    if (window->widget() && views::HWNDForWidget(window->widget()) == root) {
+      base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE,
+          base::BindOnce([](bc_id id) { Host().window_option_tapped(Host().context, id); },
+                         window->id()));
+    }
+  }
+}
+
+void Take(const MSG& msg) {
+  const HWND root = msg.hwnd ? GetAncestor(msg.hwnd, GA_ROOT) : nullptr;
+  switch (msg.message) {
+    case WM_KEYDOWN:
+    case WM_SYSKEYDOWN:
+      Taps().KeyDown(root, msg.wParam == VK_MENU, (msg.lParam & (1 << 30)) != 0,
+                     Held(VK_CONTROL) || Held(VK_SHIFT) || Held(VK_LWIN) || Held(VK_RWIN));
+      break;
+    case WM_KEYUP:
+    case WM_SYSKEYUP:
+      if (msg.wParam == VK_MENU &&
+          Taps().KeyUp(root, true, InUI(root, msg.hwnd)) == alt_tap_rule::Up::kTap) {
+        Tap(root);
+      }
+      break;
+    default:
+      if (PointerPressed(msg.message)) {
+        Taps().Pointer();
+      }
+  }
+}
+
+LRESULT CALLBACK Heard(int code, WPARAM removed, LPARAM msg) {
+  if (code == HC_ACTION && removed == PM_REMOVE) {
+    Take(*reinterpret_cast<const MSG*>(msg));
+  }
+  return CallNextHookEx(nullptr, code, removed, msg);
+}
+
+void Watch() {
+  static HHOOK hook = SetWindowsHookExW(WH_GETMESSAGE, Heard, nullptr, GetCurrentThreadId());
+  (void)hook;
+}
+
+void Deactivated(HWND root) {
+  Taps().Deactivated(root);
+}
+
+bool KeyMenu(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param, LRESULT* result) {
+  if (message != WM_SYSCOMMAND || (w_param & 0xFFF0) != SC_KEYMENU || l_param != 0) {
+    return false;
+  }
+  const HWND root = GetAncestor(hwnd, GA_ROOT);
+  if (Taps().PageLeftAlt(root)) {
+    Tap(root);
+  }
+  *result = 0;
+  return true;
+}
+
+}
+
 class PaneKeyboard : public aura::client::FocusChangeObserver,
                      public ui::HWNDMessageFilter,
                      public views::WidgetObserver {
@@ -261,107 +362,6 @@ class PaneKeyboard : public aura::client::FocusChangeObserver,
   base::ScopedObservation<views::Widget, views::WidgetObserver> observation_{this};
   base::WeakPtrFactory<PaneKeyboard> weak_factory_{this};
 };
-
-namespace alt_taps {
-
-alt_tap_rule::AltTaps<HWND>& Taps() {
-  static alt_tap_rule::AltTaps<HWND> taps;
-  return taps;
-}
-
-bool Held(int key) {
-  return (GetKeyState(key) & 0x8000) != 0;
-}
-
-bool PointerPressed(UINT message) {
-  switch (message) {
-    case WM_LBUTTONDOWN:
-    case WM_LBUTTONDBLCLK:
-    case WM_RBUTTONDOWN:
-    case WM_RBUTTONDBLCLK:
-    case WM_MBUTTONDOWN:
-    case WM_MBUTTONDBLCLK:
-    case WM_XBUTTONDOWN:
-    case WM_XBUTTONDBLCLK:
-    case WM_NCLBUTTONDOWN:
-    case WM_NCRBUTTONDOWN:
-    case WM_NCMBUTTONDOWN:
-    case WM_NCXBUTTONDOWN:
-    case WM_MOUSEWHEEL:
-    case WM_MOUSEHWHEEL:
-    case WM_POINTERDOWN:
-      return true;
-  }
-  return false;
-}
-
-bool InUI(HWND root, HWND hwnd);
-
-void Tap(HWND root) {
-  if (!Host().window_option_tapped) {
-    return;
-  }
-  for (Window* window : Window::All()) {
-    if (window->widget() && views::HWNDForWidget(window->widget()) == root) {
-      base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
-          FROM_HERE,
-          base::BindOnce([](bc_id id) { Host().window_option_tapped(Host().context, id); },
-                         window->id()));
-    }
-  }
-}
-
-void Take(const MSG& msg) {
-  const HWND root = msg.hwnd ? GetAncestor(msg.hwnd, GA_ROOT) : nullptr;
-  switch (msg.message) {
-    case WM_KEYDOWN:
-    case WM_SYSKEYDOWN:
-      Taps().KeyDown(root, msg.wParam == VK_MENU, (msg.lParam & (1 << 30)) != 0,
-                     Held(VK_CONTROL) || Held(VK_SHIFT) || Held(VK_LWIN) || Held(VK_RWIN));
-      break;
-    case WM_KEYUP:
-    case WM_SYSKEYUP:
-      if (msg.wParam == VK_MENU &&
-          Taps().KeyUp(root, true, InUI(root, msg.hwnd)) == alt_tap_rule::Up::kTap) {
-        Tap(root);
-      }
-      break;
-    default:
-      if (PointerPressed(msg.message)) {
-        Taps().Pointer();
-      }
-  }
-}
-
-LRESULT CALLBACK Heard(int code, WPARAM removed, LPARAM msg) {
-  if (code == HC_ACTION && removed == PM_REMOVE) {
-    Take(*reinterpret_cast<const MSG*>(msg));
-  }
-  return CallNextHookEx(nullptr, code, removed, msg);
-}
-
-void Watch() {
-  static HHOOK hook = SetWindowsHookExW(WH_GETMESSAGE, Heard, nullptr, GetCurrentThreadId());
-  (void)hook;
-}
-
-void Deactivated(HWND root) {
-  Taps().Deactivated(root);
-}
-
-bool KeyMenu(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param, LRESULT* result) {
-  if (message != WM_SYSCOMMAND || (w_param & 0xFFF0) != SC_KEYMENU || l_param != 0) {
-    return false;
-  }
-  const HWND root = GetAncestor(hwnd, GA_ROOT);
-  if (Taps().PageLeftAlt(root)) {
-    Tap(root);
-  }
-  *result = 0;
-  return true;
-}
-
-}
 
 namespace presses {
 
