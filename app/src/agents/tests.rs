@@ -14635,6 +14635,85 @@ mod sessions {
         assert_eq!(shown[1].open, vec![(20, "example.com".into())]);
     }
 
+    fn opener_ended_beside_a_connection_acting_in_its_page(
+        cx: &mut TestAppContext,
+    ) -> (Entity<Agents>, String, String) {
+        let (agents, _browser) = at_work(cx);
+        answered(&agents, 2, cx);
+        let opener = cards(&agents, cx)[0].agent.to_string();
+        hello_on(&agents, "claude-code", 2, "claude-code", cx);
+        call_on(
+            &agents,
+            2,
+            3,
+            "read_page",
+            json!({ "tab": 20 }),
+            std::time::Instant::now(),
+            cx,
+        );
+        answered(&agents, 3, cx);
+        let shown = cards(&agents, cx);
+        assert_eq!(shown.len(), 2, "a card for each connection");
+        let other = shown
+            .iter()
+            .find(|card| card.agent != opener)
+            .expect("the second card")
+            .agent
+            .to_string();
+        let done = |agents: &Entity<Agents>, key: &str, cx: &mut TestAppContext| {
+            agents.update(cx, |agents, cx| agents.session_done(key, cx))
+        };
+        done(&agents, &opener, cx);
+        (agents, opener, other)
+    }
+
+    #[gpui::test]
+    fn an_ended_card_hides_a_page_another_connection_still_acts_in(cx: &mut TestAppContext) {
+        let (agents, opener, other) = opener_ended_beside_a_connection_acting_in_its_page(cx);
+        assert_eq!(card(&agents, &opener, cx).dot, Dot::Done);
+        assert_eq!(card(&agents, &other, cx).dot, Dot::Working);
+        assert!(
+            card(&agents, &opener, cx).open.is_empty(),
+            "{:?}",
+            card(&agents, &opener, cx).open
+        );
+        let opened = agents.update(cx, |agents, cx| agents.open_result(&opener, None, cx));
+        assert_eq!(opened, None);
+    }
+
+    #[gpui::test]
+    fn an_ended_card_offers_the_page_once_the_other_connection_ends_too(cx: &mut TestAppContext) {
+        let (agents, opener, other) = opener_ended_beside_a_connection_acting_in_its_page(cx);
+        agents.update(cx, |agents, cx| agents.session_done(&other, cx));
+        assert_eq!(
+            card(&agents, &opener, cx).open,
+            vec![(20, "example.com".into())]
+        );
+    }
+
+    #[gpui::test]
+    fn an_ended_card_offers_its_page_when_no_other_connection_acted_in_it(cx: &mut TestAppContext) {
+        let (agents, _browser) = at_work(cx);
+        answered(&agents, 2, cx);
+        hello_on(&agents, "claude-code", 2, "claude-code", cx);
+        call_on(
+            &agents,
+            2,
+            3,
+            "list_tabs",
+            json!({}),
+            std::time::Instant::now(),
+            cx,
+        );
+        answered(&agents, 3, cx);
+        let opener = cards(&agents, cx)[0].agent.to_string();
+        agents.update(cx, |agents, cx| agents.session_done(&opener, cx));
+        assert_eq!(
+            card(&agents, &opener, cx).open,
+            vec![(20, "example.com".into())]
+        );
+    }
+
     #[gpui::test]
     fn a_call_on_a_page_that_left_says_why(cx: &mut TestAppContext) {
         let (agents, browser) = at_work(cx);

@@ -470,6 +470,7 @@ pub struct Session {
     pub(super) joined: Vec<String>,
     pub connection: u64,
     pub tabs: Vec<u64>,
+    pub(super) acted: Vec<u64>,
     pub(super) orders: usize,
     pub(super) messages: usize,
     pub(super) calls: Vec<u64>,
@@ -1484,9 +1485,21 @@ impl Agents {
         };
         let own = self.browser.space_tab_ids(task.space, cx);
         let working = self.worked_in();
+        let others = |tab: u64| {
+            (self.tasks.tasks.iter()).any(|other| {
+                other.state == State::Working
+                    && other.agent != task.agent
+                    && (other.session.as_ref()).is_some_and(|session| {
+                        session.acted.contains(&tab)
+                            && (task.session.as_ref()).is_some_and(|ended| {
+                                ended.members().any(|member| session.has(member))
+                            })
+                    })
+            })
+        };
         (tabs
             .iter()
-            .filter(|tab| own.contains(tab) && !working.contains(tab)))
+            .filter(|tab| own.contains(tab) && !working.contains(tab) && !others(**tab)))
         .map(|&tab| (tab, site(&self.browser.tab(tab, cx).url).into()))
         .collect()
     }
@@ -3532,6 +3545,11 @@ impl Agents {
             session.tabs.push(tab);
             task.tier = task.tier.min(left.unwrap_or(task.tier));
         }
+        if let (Some(session), Some(tab)) = (&mut task.session, did.tab)
+            && !session.acted.contains(&tab)
+        {
+            session.acted.push(tab);
+        }
         let ended = matches!(did.tool.as_str(), "ask" | tools::MOVED_ON).then_some(at);
         let after = task.messages.len();
         task.trace.push(Traced {
@@ -4004,6 +4022,7 @@ impl Agents {
             joined: Vec::new(),
             connection: call.connection,
             tabs: Vec::new(),
+            acted: Vec::new(),
             orders: 0,
             messages: 0,
             calls: vec![call.id],
@@ -4483,7 +4502,7 @@ impl Agents {
         self.session_done(key, cx);
     }
 
-    fn session_done(&mut self, key: &str, cx: &mut Context<Self>) {
+    pub(super) fn session_done(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(task) = self.task(key) else { return };
         let Some(session) = &task.session else { return };
         if task.state != State::Working {
