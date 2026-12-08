@@ -213,7 +213,7 @@ mod staged {
         std::fs::write(build.join(format!("{ID}.desktop")), entry).unwrap();
         std::fs::write(build.join(format!("{ID}.svg")), "<svg>new</svg>").unwrap();
         let out = dir.join(TARBALL);
-        let packed = std::process::Command::new("tar")
+        let packed = crate::child::command("tar")
             .env("COPYFILE_DISABLE", "1")
             .arg("-cJf")
             .arg(&out)
@@ -241,12 +241,10 @@ mod staged {
         std::fs::set_permissions(app.join("chrome"), std::fs::Permissions::from_mode(0o755))
             .unwrap();
         std::fs::write(app.join("glibc"), "2.17\n").unwrap();
-        let applications = install.share.join("applications");
-        let icons = install.share.join("icons/hicolor/scalable/apps");
-        std::fs::create_dir_all(&applications).unwrap();
-        std::fs::create_dir_all(&icons).unwrap();
-        std::fs::write(applications.join(format!("{ID}.desktop")), "old").unwrap();
-        std::fs::write(icons.join(format!("{ID}.svg")), "old").unwrap();
+        for file in [install.desktop(), install.icon()] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "old").unwrap();
+        }
         install
     }
 
@@ -336,7 +334,7 @@ mod staged {
             "old",
             "the old build moves aside"
         );
-        let desktop = install.share.join(format!("applications/{ID}.desktop"));
+        let desktop = install.desktop();
         let command = install.bin.join(PRODUCT);
         assert_eq!(
             std::fs::read_to_string(desktop).unwrap(),
@@ -345,9 +343,7 @@ mod staged {
                 command.display()
             )
         );
-        let icon = install
-            .share
-            .join(format!("icons/hicolor/scalable/apps/{ID}.svg"));
+        let icon = install.icon();
         assert_eq!(std::fs::read_to_string(icon).unwrap(), "<svg>new</svg>");
         install.tidy();
         assert!(

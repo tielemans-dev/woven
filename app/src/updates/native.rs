@@ -53,6 +53,17 @@ impl Install {
         self.app().join("chrome")
     }
 
+    pub fn desktop(&self) -> PathBuf {
+        self.share
+            .join("applications")
+            .join(format!("{ID}.desktop"))
+    }
+
+    pub fn icon(&self) -> PathBuf {
+        let apps = self.share.join("icons").join("hicolor/scalable/apps");
+        apps.join(format!("{ID}.svg"))
+    }
+
     fn new(&self) -> PathBuf {
         self.share.join(NEW)
     }
@@ -152,10 +163,7 @@ pub fn glibc_runs(need: &str, have: &str) -> bool {
 
 pub fn host_glibc() -> Option<String> {
     let output = |program: &str, args: &[&str]| {
-        let output = std::process::Command::new(program)
-            .args(args)
-            .output()
-            .ok()?;
+        let output = crate::child::command(program).args(args).output().ok()?;
         output
             .status
             .success()
@@ -257,7 +265,7 @@ fn unpacked(
     }
     let new = install.new();
     std::fs::create_dir_all(&new).map_err(|error| error.to_string())?;
-    let untarred = std::process::Command::new("tar")
+    let untarred = crate::child::command("tar")
         .arg("-xJf")
         .arg(&tarball)
         .arg("-C")
@@ -315,10 +323,7 @@ pub fn swap(install: &Install) -> Result<(), String> {
 
 fn refresh_launcher(install: &Install) {
     let app = install.app();
-    let desktop = install.share.join(format!("applications/{ID}.desktop"));
-    let icon = install
-        .share
-        .join(format!("icons/hicolor/scalable/apps/{ID}.svg"));
+    let (desktop, icon) = (install.desktop(), install.icon());
     if desktop.exists()
         && let Ok(entry) = std::fs::read_to_string(app.join(format!("{ID}.desktop")))
     {
@@ -345,7 +350,7 @@ exec "$@""#;
 #[cfg(unix)]
 pub fn relaunch(install: &Install, lock: &Path) -> io::Result<()> {
     use std::os::unix::process::CommandExt;
-    std::process::Command::new("/bin/sh")
+    crate::child::command("/bin/sh")
         .args(["-c", RELAUNCH, "sh"])
         .arg(lock)
         .arg(install.chrome())
