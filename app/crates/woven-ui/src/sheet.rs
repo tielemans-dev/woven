@@ -110,6 +110,8 @@ pub fn header(snapshot: &Snapshot) -> Vec<HeaderPart> {
     parts
 }
 
+pub const CALL_MARK: &str = "●";
+
 pub fn listed(snapshot: &Snapshot) -> impl Iterator<Item = &TabInfo> {
     snapshot.space_pinned()
 }
@@ -190,6 +192,7 @@ pub enum MenuItem {
     Pin,
     Favorite,
     MoveTo,
+    MoveToWindow,
     Split,
     Duplicate,
     CopyUrl,
@@ -205,6 +208,7 @@ pub fn menu_items(snapshot: &Snapshot, tab: u64) -> Vec<Option<MenuItem>> {
         (!favorite).then_some(Some(MenuItem::Pin)),
         Some(Some(MenuItem::Favorite)),
         elsewhere.then_some(Some(MenuItem::MoveTo)),
+        (!snapshot.windows.is_empty()).then_some(Some(MenuItem::MoveToWindow)),
         Some(None),
         beside.then_some(Some(MenuItem::Split)),
         Some(Some(MenuItem::Duplicate)),
@@ -229,6 +233,7 @@ pub fn menu_label(
         MenuItem::Favorite if favorite => ("Remove from Favorites", None),
         MenuItem::Favorite => ("Add to Favorites", None),
         MenuItem::MoveTo => ("Move to Space ›", None),
+        MenuItem::MoveToWindow => ("Move to Window ›", None),
         MenuItem::Split => ("Open in Split View", None),
         MenuItem::Duplicate => ("Duplicate Tab", None),
         MenuItem::CopyUrl => ("Copy URL", Some("⇧⌘C")),
@@ -241,7 +246,7 @@ pub fn menu_action(item: MenuItem, tab: u64) -> Option<SheetAction> {
     match item {
         MenuItem::Pin => Some(SheetAction::PinTab(tab)),
         MenuItem::Favorite => Some(SheetAction::FavoriteTab(tab)),
-        MenuItem::MoveTo => None,
+        MenuItem::MoveTo | MenuItem::MoveToWindow => None,
         MenuItem::Split => Some(SheetAction::SplitTab(tab)),
         MenuItem::Duplicate => Some(SheetAction::DuplicateTab(tab)),
         MenuItem::CopyUrl => Some(SheetAction::CopyUrl(tab)),
@@ -264,6 +269,7 @@ pub fn menu_origin(viewport_height: f32, at: Pt, height: f32) -> Pt {
 enum Pick {
     Act(SheetAction),
     Spaces(bool),
+    Windows(bool),
 }
 
 struct MenuRow {
@@ -919,17 +925,22 @@ impl WovenShell {
             SharedString::from(tab.title.to_string()),
         )
         .look(look)
-        .reveal(morph.alpha())
-        .on_press(
-            cx.listener(move |shell, event: &gpui::MouseDownEvent, _, _| {
-                shell.press(
-                    id,
-                    Pt::new(event.position.x.into(), event.position.y.into()),
-                )
-            }),
-        )
-        .on_close(cx.listener(move |shell, _, _, cx| shell.act(SheetAction::CloseTab(id), cx)))
-        .on_click(self.select(tab.id));
+        .reveal(morph.alpha());
+        let cell = match self.snapshot().on_call(id) {
+            true => cell.cue(CALL_MARK, theme.signal),
+            false => cell,
+        };
+        let cell = cell
+            .on_press(
+                cx.listener(move |shell, event: &gpui::MouseDownEvent, _, _| {
+                    shell.press(
+                        id,
+                        Pt::new(event.position.x.into(), event.position.y.into()),
+                    )
+                }),
+            )
+            .on_close(cx.listener(move |shell, _, _, cx| shell.act(SheetAction::CloseTab(id), cx)))
+            .on_click(self.select(tab.id));
         let mark = split_mark(self.snapshot(), id).map(|mark| {
             div()
                 .absolute()
@@ -1839,11 +1850,34 @@ impl WovenShell {
             .chain(spaces)
             .collect();
         }
+        if menu.windows {
+            let windows = (snapshot.windows.iter()).map(|window| {
+                let pick = Pick::Act(SheetAction::MoveTabToWindow(tab, window.id));
+                let id = ("woven-menu-window", window.id).into();
+                row(id, window.space.to_string(), None, pick)
+            });
+            return [
+                row(
+                    "woven-menu-back".into(),
+                    "‹ Move to Window".into(),
+                    None,
+                    Pick::Windows(false),
+                ),
+                None,
+            ]
+            .into_iter()
+            .chain(windows)
+            .collect();
+        }
         (menu_items(snapshot, tab).into_iter().enumerate())
             .map(|(at, item)| {
                 let item = item?;
                 let (label, keys) = menu_label(item, pinned, favorite);
-                let pick = menu_action(item, tab).map_or(Pick::Spaces(true), Pick::Act);
+                let opens = match item {
+                    MenuItem::MoveToWindow => Pick::Windows(true),
+                    _ => Pick::Spaces(true),
+                };
+                let pick = menu_action(item, tab).map_or(opens, Pick::Act);
                 row(("woven-menu", at).into(), label.into(), keys, pick)
             })
             .collect()
@@ -1883,6 +1917,7 @@ impl WovenShell {
                         (shell.update(cx, |shell, cx| match pick {
                             Pick::Act(action) => shell.act(action, cx),
                             Pick::Spaces(spaces) => shell.menu_spaces(spaces, cx),
+                            Pick::Windows(windows) => shell.menu_windows(windows, cx),
                         }))
                         .ok();
                     });
@@ -2253,6 +2288,48 @@ mod tests {
         assert_eq!(grid, [1, 2, 3, 4, 5]);
         let ids: Vec<u64> = listed(&snapshot).map(|tab| tab.id).collect();
         assert_eq!(ids, [6, 7], "the fifth Favorite is not listed as a pin");
+    }
+
+    #[test]
+    fn the_tab_menu_lists_move_to_window_only_with_another_window_open() {
+        use crate::model::WindowSummary;
+        let mut snapshot = Snapshot {
+            tabs: vec![tab(1, "https://a.example", false)],
+            selected: 1,
+            space_id: 1,
+            spaces: vec![SpaceSummary::named(1, "Home")],
+            ..Default::default()
+        };
+        let has = |snapshot: &Snapshot| {
+            (menu_items(snapshot, 1).into_iter()).any(|item| item == Some(MenuItem::MoveToWindow))
+        };
+        assert!(!has(&snapshot), "one window has nowhere to move to");
+        snapshot.windows.push(WindowSummary {
+            id: 7,
+            space: "Work".into(),
+        });
+        assert!(has(&snapshot));
+        assert_eq!(
+            menu_label(MenuItem::MoveToWindow, false, false).0,
+            "Move to Window ›"
+        );
+        assert_eq!(
+            menu_action(MenuItem::MoveToWindow, 1),
+            None,
+            "it opens the list"
+        );
+    }
+
+    #[test]
+    fn a_folded_split_segment_carries_the_calls_mark_like_any_row() {
+        let snapshot = Snapshot {
+            splits: vec![vec![2, 3]],
+            calling: vec![3],
+            ..Default::default()
+        };
+        assert!(split_mark(&snapshot, 3).is_some(), "it is a split segment");
+        assert!(snapshot.on_call(3));
+        assert!(!snapshot.on_call(2));
     }
 
     #[test]

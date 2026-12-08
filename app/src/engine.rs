@@ -2244,6 +2244,59 @@ impl Browser for Engine {
         unsafe { bc::bc_tab_window(tab) }
     }
 
+    fn windows(&self) -> Vec<shell::OpenWindow> {
+        let ids: Vec<u64> = WINDOWS.with_borrow(|windows| {
+            (windows.iter())
+                .filter(|window| window.regular())
+                .map(|window| window.id)
+                .collect()
+        });
+        (ids.into_iter())
+            .map(|id| shell::OpenWindow {
+                id,
+                space: unsafe { bc::bc_window_space(id) },
+                selected: unsafe { bc::bc_window_selected(id) },
+            })
+            .collect()
+    }
+
+    fn move_tab_to_window(&self, tab: u64, window: u64, cx: &mut App) {
+        let from = self.window;
+        cx.defer(move |cx| {
+            if !WINDOWS.with_borrow(|windows| windows.iter().any(|w| w.id == window && w.regular()))
+            {
+                return;
+            }
+            unsafe {
+                bc::bc_window_select(window, tab);
+                bc::bc_window_activate(window);
+            }
+            log!("browser: window {window} took {tab} from window {from}");
+            update_window_in(window, cx, |shell, cx| {
+                shell.came_by_window_move(tab, from, cx)
+            });
+        });
+    }
+
+    fn close_window_by_id(&self, window: u64, cx: &mut App) {
+        cx.spawn(async move |_| {
+            if WINDOWS.with_borrow(|windows| windows.iter().any(|w| w.id == window && w.regular()))
+            {
+                unsafe { bc::bc_window_close(window) };
+            }
+        })
+        .detach();
+    }
+
+    fn show_window(&self, window: u64, cx: &mut App) {
+        cx.defer(move |_| {
+            if WINDOWS.with_borrow(|windows| windows.iter().any(|w| w.id == window && w.regular()))
+            {
+                unsafe { bc::bc_window_activate(window) };
+            }
+        });
+    }
+
     fn is_default_browser(&self) -> bool {
         unsafe { platform::host_is_default_browser() }
     }

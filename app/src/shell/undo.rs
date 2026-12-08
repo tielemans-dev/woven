@@ -38,6 +38,7 @@ impl What {
     pub const ADD_FAVORITE: What = What::quiet("Add to Favorites");
     pub const MOVE_TAB: What = What::quiet("Move Tab");
     pub const MOVE_TO_WINDOW: What = What::quiet("Move Tab to Window");
+    pub const MERGE_WINDOWS: What = What::quiet("Merge All Windows");
     pub const MOVE_FAVORITE: What = What::quiet("Move Favorite");
     pub const MOVE_TO_SPACE: What = What::said("Move to Space", "Tab Moved to Space");
     pub const MOVE_FOLDER_TO_SPACE: What = What::said("Move to Space", "Folder Moved to Space");
@@ -122,6 +123,8 @@ pub(super) enum Edit {
         window: u64,
         close: bool,
     },
+    Merge(Vec<u64>),
+    Unmerge(Vec<u64>),
     Put {
         tab: u64,
         spot: Spot,
@@ -294,7 +297,10 @@ impl Edit {
                 ids(tabs);
                 show.iter_mut().for_each(|each| id_of(each, from, to));
             }
-            Edit::Close(tabs) | Edit::Order { rows: tabs, .. } => ids(tabs),
+            Edit::Close(tabs)
+            | Edit::Merge(tabs)
+            | Edit::Unmerge(tabs)
+            | Edit::Order { rows: tabs, .. } => ids(tabs),
             Edit::Unsort {
                 made, joined, rows, ..
             } => {
@@ -522,6 +528,16 @@ impl Edit {
                     window: here,
                     close: false,
                 })
+            }
+            Edit::Merge(tabs) => shell.merge_tabs_here(tabs, cx).map(Edit::Unmerge),
+            Edit::Unmerge(tabs) => {
+                let tabs: Vec<u64> = tabs.into_iter().filter(|&tab| shell.has_tab(tab)).collect();
+                for &tab in &tabs {
+                    shell
+                        .browser
+                        .tab_to_new_window(tab, None, Default::default(), cx);
+                }
+                (!tabs.is_empty()).then_some(Edit::Merge(tabs))
             }
             Edit::Remove(tab) => {
                 let back = shell.repin_of(tab)?;
@@ -1335,7 +1351,7 @@ impl Shell {
         tabs.contains(&self.selected).then_some(self.selected)
     }
 
-    fn has_tab(&self, tab: u64) -> bool {
+    pub(super) fn has_tab(&self, tab: u64) -> bool {
         self.spot_of(tab).is_some()
     }
 

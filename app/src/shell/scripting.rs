@@ -108,6 +108,10 @@ impl Shell {
             Command::DuplicateTab => _ = self.browser.duplicate(tab, cx),
             Command::FavoriteTab => self.favorite_tab(tab, usize::MAX, cx),
             Command::MoveToSpace(to) => self.move_to_space(tab, to, false, cx),
+            Command::MoveTabToWindow(window) => {
+                self.move_tab_to_window(tab, window, cx);
+                return;
+            }
             Command::PinToSpace(to) => self.move_to_space(tab, to, true, cx),
             Command::TogglePin => {
                 let pinned = self.pinned().contains(&tab);

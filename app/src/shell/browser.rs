@@ -699,10 +699,23 @@ pub trait Browser {
     fn tab_window(&self, _tab: u64) -> u64 {
         0
     }
+    fn windows(&self) -> Vec<OpenWindow> {
+        Vec::new()
+    }
+    fn move_tab_to_window(&self, _tab: u64, _window: u64, _cx: &mut App) {}
+    fn close_window_by_id(&self, _window: u64, _cx: &mut App) {}
+    fn show_window(&self, _window: u64, _cx: &mut App) {}
     fn new_little_window(&self, home: u64, cx: &mut App);
     fn open_tab_in_little(&self, tab: u64, cx: &mut App);
     fn open_in_main_window(&self, tab: u64, space: u64, cx: &mut App);
     fn little_profile(&self, profile: u64, url: &str, cx: &mut App);
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct OpenWindow {
+    pub id: u64,
+    pub space: u64,
+    pub selected: u64,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

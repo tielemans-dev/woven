@@ -1,5 +1,5 @@
 pub(crate) use browser::menu_bar_items::{
-    CheckForUpdates, Hide, HideOthers, Minimize, ShowAll, menus,
+    BringAllToFront, CheckForUpdates, Hide, HideOthers, Minimize, ShowAll, Zoom, menus,
 };
 
 use super::*;

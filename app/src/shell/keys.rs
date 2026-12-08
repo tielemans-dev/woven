@@ -106,6 +106,8 @@ pub fn rebindable(command: Command) -> bool {
             | Command::RecentTab
             | Command::RecentTabBack
             | Command::MoveToSpace(_)
+            | Command::MoveTabToWindow(_)
+            | Command::ShowWindow(_)
             | Command::PinToSpace(_)
             | Command::OpenFolder(_)
             | Command::MoveToFolder(_)

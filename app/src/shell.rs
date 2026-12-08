@@ -171,13 +171,14 @@ mod translate;
 mod trouble;
 mod undo;
 mod update_banner;
+mod windows;
 
 pub use assets::Assets;
 pub use bar_usage::{HistoryDeleted, PICKS_FILE, history_deleted, move_old_picks, picked_in_bar};
 pub use battery::PAUSED;
 pub use broom::Broom;
 pub use browser::{
-    Browser, Folders, MediaAction, Page, Setting, Split, Trouble, Volume, WindowButton,
+    Browser, Folders, MediaAction, OpenWindow, Page, Setting, Split, Trouble, Volume, WindowButton,
     WindowButtonGeometry,
 };
 pub use cast::{Cast, CastDevice, CastState};

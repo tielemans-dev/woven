@@ -5844,6 +5844,12 @@ void host_press_window_button(void* ui_view, int button) {
       case 1:
         [window miniaturize:nil];
         break;
+      case 3:
+        [window zoom:nil];
+        break;
+      case 4:
+        [NSApp arrangeInFront:nil];
+        break;
       default:
         [window toggleFullScreen:nil];
     }

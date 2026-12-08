@@ -36,6 +36,9 @@ pub enum Command {
     NewPrivateWindow,
     NewLittleWindow,
     NewBlankWindow,
+    MoveTabToWindow(u64),
+    MergeAllWindows,
+    ShowWindow(u64),
     OpenInMainWindow,
     CloseWindow,
     EditUrl,
@@ -267,8 +270,6 @@ pub(super) const SHORTCUTS: &[(&str, Command, bool)] = &[
     ("ctrl-shift-@", Command::FocusPane(1), false),
     ("ctrl-shift-3", Command::FocusPane(2), false),
     ("ctrl-shift-#", Command::FocusPane(2), false),
-    ("ctrl-shift-4", Command::FocusPane(3), false),
-    ("ctrl-shift-$", Command::FocusPane(3), false),
     ("escape", Command::Stop, false),
     ("ctrl-1", Command::SelectSpace(0), false),
     ("ctrl-2", Command::SelectSpace(1), false),
@@ -352,6 +353,7 @@ pub(super) const BAR_COMMANDS: &[(&str, Command, &[&str])] = &[
     row(Command::NewPrivateWindow, &["private"]),
     row(Command::NewLittleWindow, &["little arc", "small window"]),
     row(Command::NewBlankWindow, &["empty window", "unsaved"]),
+    row(Command::MergeAllWindows, &["combine", "join", "windows"]),
     row(Command::OpenInMainWindow, &["little", "move"]),
     row(Command::CloseWindow, &[]),
     row(Command::ReopenClosedTab, &["reopen", "undo close"]),
@@ -839,6 +841,9 @@ impl Command {
             Command::NewPrivateWindow => "new-private-window",
             Command::NewLittleWindow => "new-little-window",
             Command::NewBlankWindow => "new-blank-window",
+            Command::MoveTabToWindow(_) => "move-tab-to-window",
+            Command::MergeAllWindows => "merge-all-windows",
+            Command::ShowWindow(_) => "show-window",
             Command::OpenInMainWindow => "open-in-main-window",
             Command::CloseWindow => "close-window",
             Command::EditUrl => "edit-url",
@@ -1238,6 +1243,11 @@ impl Shell {
             Command::NewLittleWindow if !self.little_windows => return,
             Command::NewNote | Command::NewNoteSplit if !self.new_note => return,
             Command::NewBlankWindow => return self.browser.new_blank_window(cx),
+            Command::MoveTabToWindow(window) => {
+                return self.move_tab_to_window(self.selected, window, cx);
+            }
+            Command::MergeAllWindows => return self.merge_all_windows(cx),
+            Command::ShowWindow(window) => return self.browser.show_window(window, cx),
             Command::NewLittleWindow => {
                 let home = self.little().unwrap_or(self.space);
                 return self.browser.new_little_window(home, cx);
@@ -1897,6 +1907,9 @@ impl Shell {
             Command::PreviousSpace => space.is_some_and(|index| index > 0),
             Command::NextTab | Command::PreviousTab => self.sidebar_rows().len() > 1,
             Command::OpenInMainWindow => self.little.is_some() && self.selected != 0,
+            Command::MoveTabToWindow(window) => self.offers_move_to_window(Some(window)),
+            Command::MergeAllWindows => self.offers_merge_windows(),
+            Command::ShowWindow(window) => self.other_windows().iter().any(|(id, _)| *id == window),
             Command::NewLittleWindow => self.little_windows,
             Command::NewNote => self.new_note,
             Command::NewNoteSplit => self.new_note && self.selected != 0,
@@ -2019,6 +2032,7 @@ impl Shell {
             return Vec::new();
         }
         let chosen = !self.chosen.is_empty();
+        let windows = self.window_rows();
         let tab = !chosen && self.selected != 0 && !self.favorites.contains(&self.selected);
         let for_chosen: Vec<u64> = match chosen {
             true => self
@@ -2028,7 +2042,7 @@ impl Shell {
                 .collect(),
             false => Vec::new(),
         };
-        let mut rows = Vec::new();
+        let mut rows = windows;
         for (index, space) in self.spaces.iter().enumerate() {
             if space.id == self.space {
                 continue;
@@ -2134,6 +2148,8 @@ pub(super) fn private_runs(command: Command) -> bool {
             | Command::NewBoard
             | Command::DuplicateBoard
             | Command::ViewBoards
+            | Command::MoveTabToWindow(_)
+            | Command::MergeAllWindows
     )
 }
 

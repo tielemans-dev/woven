@@ -35,6 +35,7 @@ pub enum SheetAction {
     RenameTab(u64),
     FavoriteTab(u64),
     MoveTab(u64, u64),
+    MoveTabToWindow(u64, u64),
     SplitTab(u64),
     NewTab,
     NewSpace,
@@ -99,6 +100,7 @@ pub struct TabMenu {
     pub tab: u64,
     pub at: Pt,
     pub spaces: bool,
+    pub windows: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -581,6 +583,7 @@ impl WovenShell {
             tab,
             at,
             spaces: false,
+            windows: false,
         });
         self.tray = None;
         self.clear_bloom();
@@ -591,6 +594,13 @@ impl WovenShell {
     pub fn menu_spaces(&mut self, spaces: bool, cx: &mut Context<Self>) {
         if let Some(menu) = self.menu.as_mut() {
             menu.spaces = spaces;
+            cx.notify();
+        }
+    }
+
+    pub fn menu_windows(&mut self, windows: bool, cx: &mut Context<Self>) {
+        if let Some(menu) = self.menu.as_mut() {
+            menu.windows = windows;
             cx.notify();
         }
     }

@@ -5,7 +5,10 @@ use crate::text_input::{Copy, Cut, Paste, PasteAndMatchStyle, Redo, SelectAll, U
 use crate::theme::Appearance;
 use crate::updates;
 
-actions!(browser, [Hide, HideOthers, ShowAll, Minimize]);
+actions!(
+    browser,
+    [Hide, HideOthers, ShowAll, Minimize, Zoom, BringAllToFront]
+);
 
 actions!(browser, [CheckForUpdates]);
 
@@ -253,6 +256,8 @@ pub fn menus(
             "Window",
             [
                 Some(MenuItem::action("Minimize Window", Minimize)),
+                cfg!(target_os = "macos").then(|| MenuItem::action("Zoom", Zoom)),
+                Some(named(Command::MergeAllWindows)),
                 Some(stay_on_top(bar.on_top)),
                 Some(MenuItem::separator()),
                 Some(named(Command::ViewLibrary)),
@@ -261,6 +266,9 @@ pub fn menus(
                 Some(named(Command::ViewBoards)),
                 bar.boosts.then(|| named(Command::ViewBoosts)),
                 Some(named(Command::ViewAgents)),
+                cfg!(target_os = "macos").then(MenuItem::separator),
+                cfg!(target_os = "macos")
+                    .then(|| MenuItem::action("Bring All to Front", BringAllToFront)),
             ]
             .into_iter()
             .flatten()

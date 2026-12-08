@@ -108,6 +108,12 @@ impl AgentSummary {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
+pub struct WindowSummary {
+    pub id: u64,
+    pub space: Arc<str>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SpaceSummary {
     pub id: u64,
     pub name: Arc<str>,
@@ -342,6 +348,8 @@ pub struct Snapshot {
     pub agents: Vec<AgentSummary>,
     pub space_id: u64,
     pub spaces: Vec<SpaceSummary>,
+    pub windows: Vec<WindowSummary>,
+    pub calling: Vec<u64>,
     pub folders: Vec<Folder>,
     pub page: PageState,
     pub downloads: Vec<Download>,
@@ -387,6 +395,10 @@ impl Snapshot {
             .collect();
         self.pinned()
             .filter(move |tab| !self.is_favorite(tab.id) && !filed.contains(&tab.id))
+    }
+
+    pub fn on_call(&self, tab: u64) -> bool {
+        self.calling.contains(&tab)
     }
 
     pub fn split_of(&self, tab: u64) -> Option<&[u64]> {

@@ -579,6 +579,10 @@ unsafe extern "C" fn started(_: *mut c_void) {
         cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
         cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
         cx.on_action(|_: &Minimize, _| unsafe { platform::host_press_window_button(front().1, 1) });
+        cx.on_action(|_: &Zoom, _| unsafe { platform::host_press_window_button(front().1, 3) });
+        cx.on_action(|_: &BringAllToFront, _| unsafe {
+            platform::host_press_window_button(front().1, 4)
+        });
         cx.on_action(|_: &CheckForUpdates, cx| check_for_updates(cx));
         cx.bind_keys([
             KeyBinding::new("cmd-h", Hide, Some(shell::KEY_CONTEXT)),

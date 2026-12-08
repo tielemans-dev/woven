@@ -72,6 +72,7 @@ pub(crate) struct Recorder {
     pub(super) moves: Cell<usize>,
     pub(super) drags_tabs: Cell<bool>,
     pub(super) tab_windows: RefCell<HashMap<u64, u64>>,
+    pub(super) open_windows: RefCell<Vec<super::OpenWindow>>,
     pub(super) default_browser: Cell<bool>,
     pub(super) os: Cell<Option<crate::default_browser::Os>>,
     pub(super) search_engines: RefCell<(Vec<(SharedString, SharedString)>, SharedString)>,
@@ -2103,6 +2104,22 @@ impl Browser for Recorder {
 
     fn screen_point(&self, at: Point<f32>) -> Option<Point<f32>> {
         Some(gpui::point(at.x + 100., at.y + 50.))
+    }
+
+    fn windows(&self) -> Vec<super::OpenWindow> {
+        self.open_windows.borrow().clone()
+    }
+
+    fn move_tab_to_window(&self, tab: u64, window: u64, _: &mut App) {
+        self.record(format!("move {tab} to window {window}"))
+    }
+
+    fn close_window_by_id(&self, window: u64, _: &mut App) {
+        self.record(format!("close window {window}"))
+    }
+
+    fn show_window(&self, window: u64, _: &mut App) {
+        self.record(format!("show window {window}"))
     }
 
     fn tab_window(&self, tab: u64) -> u64 {

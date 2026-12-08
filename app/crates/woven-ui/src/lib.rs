@@ -29,7 +29,7 @@ pub use chrome::Mode;
 pub use handoff::Move;
 pub use model::{
     ActivityEntry, AgentState, AgentSummary, Ask, Handover, PageState, SecurityVerdict, SiteGrant,
-    Snapshot, SpaceSummary, TabInfo, Tier,
+    Snapshot, SpaceSummary, TabInfo, Tier, WindowSummary,
 };
 pub use rail::WindowButton;
 pub use view::{Host, SheetAction, WovenShell};

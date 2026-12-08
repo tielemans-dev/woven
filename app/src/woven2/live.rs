@@ -190,6 +190,16 @@ pub(super) fn snapshot(
     let mut snapshot = Snapshot {
         space_id: tabs.space,
         spaces: spaces(&tabs, profile),
+        calling: (pages.iter())
+            .filter(|(_, _, page)| page.camera || page.microphone)
+            .map(|&(tab, ..)| tab)
+            .collect(),
+        windows: (shell.other_windows().into_iter())
+            .map(|(id, space)| woven_ui::WindowSummary {
+                id,
+                space: space.as_ref().into(),
+            })
+            .collect(),
         favorites: shell.script_favorites(tabs.space),
         splits: (shell.splits().into_iter())
             .map(|split| split.tabs)
@@ -262,6 +272,9 @@ pub(super) fn act(shell: &Entity<Shell>, engine: &Engine, action: SheetAction, c
             } else {
                 run_on(shell, tab, Command::MoveToSpace(space), cx);
             }
+        }
+        SheetAction::MoveTabToWindow(tab, window) => {
+            run_on(shell, tab, Command::MoveTabToWindow(window), cx)
         }
         SheetAction::SplitTab(tab) => {
             let with = shell.read(cx).selected();
