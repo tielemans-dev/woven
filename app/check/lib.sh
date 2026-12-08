@@ -816,7 +816,7 @@ resting_key() {
 }
 field_keyboard() {
   expect '^browser: ui2 field shown ' "$1"
-  expect '^browser: field Search or enter an address has the keyboard$' "$1"
+  expect '^browser: field Search or enter address has the keyboard$' "$1"
 }
 since() {
   sed -n "/^browser: drive ${1:-$step}: /,\$p" "$log"
@@ -1117,7 +1117,7 @@ go_from_bar() {
   send key l cmd
   event_within 10 ui overlay.shown command-bar placement=Address ||
     fail "⌘L didn't open One Field over the address: $event_missed"
-  expect '^browser: field Search or enter an address has the keyboard$' "⌘L didn't give One Field the keyboard"
+  expect '^browser: field Search or enter address has the keyboard$' "⌘L didn't give One Field the keyboard"
   send type "$1"
   send key return
   event_within 10 ui overlay.hidden command-bar || fail "going to $1 didn't close One Field: $event_missed"

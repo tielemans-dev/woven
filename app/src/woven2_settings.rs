@@ -1467,6 +1467,23 @@ pub fn settings_room(cx: &App) -> Option<SettingsRoom> {
     Some(open.window.read(cx).ok()?.state().room)
 }
 
+pub struct SettingsTyping {
+    pub text: String,
+    pub composing: bool,
+    pub results: Option<usize>,
+}
+
+pub fn settings_typing(cx: &App) -> Option<SettingsTyping> {
+    let open = cx.try_global::<SettingsWindow>()?;
+    let view = open.window.read(cx).ok()?;
+    let state = view.state();
+    Some(SettingsTyping {
+        text: state.typed().to_owned(),
+        composing: view.composing(cx),
+        results: state.results().map(|found| found.len()),
+    })
+}
+
 pub fn open_settings_window(services: Services, room: Option<SettingsRoom>, cx: &mut App) {
     if let Some(window) = cx.try_global::<SettingsWindow>().map(|open| open.window) {
         let services = cx.global::<SettingsWindow>().services.clone();

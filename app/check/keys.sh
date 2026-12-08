@@ -88,6 +88,54 @@ expect "^browser: loaded [0-9]* http://localhost:$port/two.html\$" "⇧⌘T didn
 send key , cmd
 expect '^browser: command settings via \(page\|ui\)$' "⌘, didn't run Settings"
 expect '^browser: ui2 settings opened$' "⌘, didn't open Settings"
+settings_ime="skip: composing in Settings' search. The driver's input method is Linux's here."
+if [ "$(uname)" = Linux ]; then
+  settings_typing() {
+    why=$1
+    shift
+    send state
+    typing=$(since | sed -n 's/^browser: ui2 state .*"settings_typing":\({[^}]*}\).*/\1/p' | tail -1)
+    [ -n "$typing" ] || fail "$why, and Settings didn't say what it types into"
+    for want in "$@"; do
+      case $typing in *"$want"*) ;; *) fail "$why: Settings' search is $typing" ;; esac
+    done
+  }
+  settings_typing "⌘, opened Settings with something typed" '"text":""' '"composing":false'
+  logged '"key_window":"settings"' || fail "⌘, didn't give Settings the keyboard: $(since | grep '^browser: ui2 state' | tail -1)"
+  send ime on
+  send type zoom
+  settings_typing "composing \"zoom\" didn't reach Settings' search" '"text":"zoom"' '"composing":true'
+  send key return
+  settings_typing "return didn't commit the composition to Settings' search" '"text":"zoom"' \
+    '"composing":false'
+  case $typing in *'"results":0'* | *'"results":null'*) fail "Settings found nothing for \"zoom\": $typing" ;; esac
+  none_since '^browser: ui2 settings Set' || fail "return while composing changed a setting"
+  send type xy
+  settings_typing "composing after the commit didn't add to it" '"text":"zoomxy"' '"composing":true'
+  send key escape
+  settings_typing "escape while composing didn't end only the composition" '"text":"zoom"' \
+    '"composing":false'
+  none_since '^browser: ui2 settings closed$' || fail "escape while composing closed Settings"
+  send ime off
+  send key escape
+  settings_typing "escape didn't clear Settings' search" '"text":""'
+  send key escape
+  expect '^browser: ui2 settings closed$' "escape on an empty search didn't close Settings"
+  send state
+  expect '"settings_typing":null' "Settings still says it types after it closed"
+  send key t cmd
+  field_keyboard "⌘T after Settings closed didn't give One Field the keyboard"
+  send ime on
+  send type ab
+  [ "$marked" = 0,2 ] || fail "after Settings closed, One Field didn't take the composition: marked $marked"
+  send key return
+  send ime off
+  send key escape
+  expect '^browser: ui2 modal hidden$' "escape didn't close One Field after Settings"
+  ! grep -q "input method isn't active" "$log" ||
+    fail "the driver's input method found no text input: $(grep "input method isn't active" "$log" | head -1)"
+  settings_ime="ok: Settings' search composes, commits, cancels and finds settings through the input method, and One Field composes after Settings closes."
+fi
 exec 3>&-
 quit
 switches=$(sed -n 's/^browser: selected [0-9]* in \([0-9.]*\) ms$/\1/p' "$log" | paste -sd' ' -)
@@ -95,3 +143,4 @@ echo "$launch_field"
 echo "ok: the page takes keys after a click; ⌘T opens One Field with the keyboard and escape gives" \
   "it back to the page untouched; ⌘L replaces the address in place; ⌘1 and ⌘2 switch tabs" \
   "(${switches:-no timing} ms); ⌘W closes, ⇧⌘T reopens; ⌘, opens Settings."
+echo "$settings_ime"

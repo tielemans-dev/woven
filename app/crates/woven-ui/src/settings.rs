@@ -1641,6 +1641,10 @@ impl SettingsView {
         &self.state
     }
 
+    pub fn composing(&self, cx: &App) -> bool {
+        (self.input.as_ref()).is_some_and(|input| input.read(cx).composing())
+    }
+
     pub fn update_state(
         &mut self,
         cx: &mut Context<Self>,
@@ -3920,6 +3924,7 @@ mod tests {
         compose(&input, "くら", cx);
         assert_eq!(query(&view, cx), "くら");
         assert!(input.read_with(cx, |input, _| input.composing()));
+        assert!(view.read_with(cx, |view, cx| view.composing(cx)));
         keys(cx, "escape");
         assert_eq!(
             query(&view, cx),
@@ -3931,6 +3936,7 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(query(&view, cx), "クラッシュ");
         assert!(!input.read_with(cx, |input, _| input.composing()));
+        assert!(!view.read_with(cx, |view, cx| view.composing(cx)));
         keys(cx, "escape");
         assert_eq!(query(&view, cx), "");
         assert_eq!(input.read_with(cx, |input, _| input.text().to_owned()), "");

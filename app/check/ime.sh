@@ -183,44 +183,6 @@ if [ "${1:-}" = --steps ]; then
     key $'\e'
   fi
 
-  if [ "$mode" = wayland ]; then
-    echo "skip (wayland): Settings' window takes no input method under Wayland, only the browser windows do" |
-      tee "$out/$mode.skipped" >&2
-    mv "$out/$mode.failed" "$out/$mode.passed"
-    exit 0
-  fi
-  at=$(mark); key '^,'
-  await "settings drew " "$at"
-  key '^f'
-  at=$(mark); compose pip
-  await 'settings search composing "pip"' "$at"
-  shot settings-preedit
-  ! tail -n "+$((at + 1))" "$LOG" | grep -q 'settings search "pip" finds' || fail "Settings searched for the composition"
-  at=$(mark); key $'\n'
-  await 'settings search "pip" finds Mini Player$' "$at"
-  shot settings-committed
-  at=$(mark); compose xyz
-  await 'settings search composing "pipxyz"' "$at"
-  at=$(mark); key $'\e'
-  await 'settings search "pip" finds Mini Player$' "$at"
-  ! tail -n "+$((at + 1))" "$LOG" | grep -q 'settings search cleared' || fail "Escape while composing ended the search"
-  at=$(mark); key $'\e'
-  await 'settings search cleared' "$at"
-
-  if [ -n "${HANGUL:-}" ]; then
-    key '^f'
-    key '^ '
-    at=$(mark); key gksr
-    await 'settings search composing "한ㄱ"' "$at"
-    at=$(mark); key mf
-    await 'settings search composing "한글"' "$at"
-    at=$(mark); key $'\b'
-    await 'settings search composing "한그"' "$at"
-    at=$(mark); key f1
-    await 'settings search "한글1" finds' "$at"
-    shot settings-korean
-    key '^ '
-  fi
   mv "$out/$mode.failed" "$out/$mode.passed"
   exit 0
 fi

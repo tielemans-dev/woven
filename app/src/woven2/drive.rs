@@ -154,6 +154,13 @@ fn state(cx: &mut App) -> bool {
     let rail_width = rail.map_or(0., |(_, width)| width);
     let (modal, field_mode, field_placement) = super::modal::shown_now(cx);
     let settings_room = browser::woven2_settings::settings_room(cx).map(|room| room.name());
+    let settings_typing = browser::woven2_settings::settings_typing(cx).map(|typing| {
+        json!({
+            "text": typing.text,
+            "composing": typing.composing,
+            "results": typing.results,
+        })
+    });
     let key_window = key_window(cx);
     let shell = shell.read(cx);
     let tabs: Vec<_> = (snapshot.tabs.iter())
@@ -184,6 +191,7 @@ fn state(cx: &mut App) -> bool {
         "field_mode": field_mode,
         "field_placement": field_placement,
         "settings_room": settings_room,
+        "settings_typing": settings_typing,
         "key_window": key_window,
     });
     log!("browser: ui2 state {state}");
