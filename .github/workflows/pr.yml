@@ -114,6 +114,9 @@ jobs:
             tools/engine-fetch-test.sh
             tools/engine-changes.sh
             tools/engine-changes-test.sh
+            tools/engine-changed.sh
+            tools/engine-push-paths-test.sh
+            .github/workflows/engine.yml
             tools/update-order.py
             tools/update-order-test.sh
             tools/linux-install.sh
@@ -132,6 +135,7 @@ jobs:
       - run: tools/nightly-release-test.sh
       - run: tools/engine-fetch-test.sh
       - run: tools/engine-changes-test.sh
+      - run: tools/engine-push-paths-test.sh
       - run: python3 engine/core_syntax_test.py
       - run: tools/update-order-test.sh
       - run: tools/linux-install-test.sh
@@ -770,7 +774,7 @@ jobs:
         name: Does this change GPUI's Linux code?
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.event.pull_request.base.sha || 'main' }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || 'main' }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           if ! compare=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" \
@@ -1172,7 +1176,7 @@ jobs:
         name: Does this change GPUI's Windows code?
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.event.pull_request.base.sha || 'main' }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || 'main' }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           if ! compare=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" \
