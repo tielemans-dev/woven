@@ -1457,15 +1457,9 @@ impl Agents {
     }
 
     pub(super) fn pages(&self, task: &Task, cx: &App) -> Vec<u64> {
-        let tabs = self.browser.space_tab_ids(task.space, cx);
         match &task.session {
-            Some(session) => session
-                .tabs
-                .iter()
-                .copied()
-                .filter(|tab| tabs.contains(tab))
-                .collect(),
-            None => tabs,
+            Some(session) => self.pages_of(session, task.space, cx),
+            None => self.browser.space_tab_ids(task.space, cx),
         }
     }
 
