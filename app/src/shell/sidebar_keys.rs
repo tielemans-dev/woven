@@ -117,6 +117,20 @@ mod tests {
     }
 
     #[gpui::test]
+    fn f6_keys_the_shown_row_and_tab_walks_out_to_the_page_and_back(cx: &mut TestAppContext) {
+        let (shell, cx, host) = window(cx);
+        shell.update(cx, |shell, cx| shell.focus_sidebar(cx));
+        assert_eq!(shell.read_with(cx, |shell, _| shell.keyed), Some(20));
+        shell.update(cx, |shell, cx| shell.key_tab(false, cx));
+        assert_eq!(shell.read_with(cx, |shell, _| shell.keyed), None);
+        assert!(host.take().contains(&"focus page first".to_string()));
+        assert!(shell.update(cx, |shell, cx| shell.tab_focus_leaving(20, true, cx)));
+        assert_eq!(shell.read_with(cx, |shell, _| shell.keyed), Some(20));
+        shell.update(cx, |shell, cx| shell.key_tab(true, cx));
+        assert!(host.take().contains(&"focus page last".to_string()));
+    }
+
+    #[gpui::test]
     fn close_tab_that_comes_as_a_tab_opens_closes_that_tab(cx: &mut TestAppContext) {
         let (shell, cx, host) = window(cx);
         let mut platform = cx.test_window(gpui::VisualContext::window_handle(cx));

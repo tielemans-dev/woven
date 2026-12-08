@@ -1699,6 +1699,33 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_f4_closes_the_tab_before_the_page_off_the_mac() {
+        let keys = UserKeys::default();
+        assert!(reserved(Command::CloseTab));
+        assert_eq!(keys.command_for("cmd-w", true), Some(Command::CloseTab));
+        assert!(pressed_off_the_mac("cmd-w").contains(&"ctrl-f4".to_string()));
+        assert!(chrome_twins_on("cmd-w", false).is_empty());
+    }
+
+    #[test]
+    fn f6_focuses_the_sidebar_and_shift_f10_is_left_to_the_context_menu() {
+        let keys = UserKeys::default();
+        for off_the_mac in [true, false] {
+            let bound = keys.bindings_on(off_the_mac);
+            assert!(bound.contains(&("f6", Command::FocusSidebar)));
+            assert!(bound.iter().all(|&(key, _)| key != "shift-f10"));
+            assert!(bound.iter().all(|&(key, _)| key != "shift-f6"));
+        }
+        assert_eq!(
+            keys.bindings_on(true)
+                .iter()
+                .filter(|&&(key, _)| key == "f10")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
     fn chromes_alt_keys_follow_ours_off_the_mac() {
         assert_eq!(chrome_twins_on("cmd-left", true), ["alt-left"]);
         assert_eq!(chrome_twins_on("cmd-right", true), ["alt-right"]);
