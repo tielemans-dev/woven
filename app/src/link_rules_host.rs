@@ -50,7 +50,7 @@ pub fn save() {
 }
 
 pub fn route(url: &str) -> u64 {
-    let little = bc_safe::little_windows();
+    let little = browser::user_settings::get(|it| it.little_windows);
     let (space, rule) = RULES.with_borrow(|rules| rules.route_with(url, &users_spaces(), little));
     if let Some(rule) = rule {
         let place = match space {
@@ -75,7 +75,7 @@ pub struct CoreLinkRules;
 
 impl Host for CoreLinkRules {
     fn little_windows(&self) -> bool {
-        bc_safe::little_windows()
+        browser::user_settings::get(|it| it.little_windows)
     }
 
     fn spaces(&self) -> Vec<(u64, SharedString)> {

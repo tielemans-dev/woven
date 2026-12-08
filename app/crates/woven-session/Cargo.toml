@@ -1,0 +1,9 @@
+[package]
+name = "woven-session"
+version.workspace = true
+edition.workspace = true
+publish = false
+license.workspace = true
+
+[dependencies]
+serde_json = "1"

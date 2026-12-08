@@ -98,11 +98,11 @@ impl AppHost for Glue {
     }
 
     fn cookie_notices_hidden(&self) -> Option<bool> {
-        crate::bc_api::hide_cookie_notices()
+        Some(browser::user_settings::get(|it| it.cookie_notices_hidden))
     }
 
     fn set_cookie_notices_hidden(&self, on: bool) {
-        crate::bc_api::set_hide_cookie_notices(on);
+        browser::user_settings::change(|it| it.cookie_notices_hidden = on);
     }
 
     fn ad_filters(&self) -> Vec<woven_ui::settings::ListedSite> {

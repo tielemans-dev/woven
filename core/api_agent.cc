@@ -22,7 +22,6 @@
 #include "browser_core/agent_session.h"
 #include "browser_core/agent_space_rule.h"
 #include "browser_core/agent_tabs_close.h"
-#include "browser_core/agent_tabs_close_rule.h"
 #include "browser_core/api_internal.h"
 #include "browser_core/arrange.h"
 #include "browser_core/arrange_rule.h"
@@ -38,7 +37,6 @@
 #include "browser_core/point.h"
 #include "browser_core/profiles.h"
 #include "browser_core/public/browser_core.h"
-#include "browser_core/session.h"
 #include "browser_core/tab.h"
 #include "browser_core/window.h"
 #include "build/build_config.h"
@@ -619,17 +617,6 @@ void bc_agent_request(const char* agent,
   browser_core::SendAgentRequest(*contents, tab, agent, request, method ? method : "",
                                  url ? url : "", headers ? headers : "",
                                  body && size ? std::string(body, size) : std::string());
-}
-
-double bc_agent_tabs_close_after(void) {
-  return browser_core::UserSettings().values.agent_tabs_close_after;
-}
-
-void bc_set_agent_tabs_close_after(double seconds) {
-  browser_core::UserSettings().values.agent_tabs_close_after =
-      browser_core::agent_tabs_close_rule::Choice(seconds);
-  browser_core::SessionChanged();
-  browser_core::ThreadTabsRearm();
 }
 
 void bc_agent_set_working(const char* agent, bool working) {

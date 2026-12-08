@@ -116,15 +116,14 @@ bool SavedWindowMaximized(size_t index);
 
 bool RestoreSavedWindow(Window& window, size_t index);
 
+// The app keeps the user's Settings and their file, and gives these through bc_set_settings; the
+// core keeps only favorites_scope in Spaces.json, as it says how that file holds favorites.
 struct Settings {
   base::TimeDelta archive_after = base::Hours(12);
   base::TimeDelta little_archive_after = base::Hours(6);
   bool little_windows = true;
-  bool haptics = true;
-  bool warn_before_quitting = true;
   bool archive_noted = false;
   bool restore_windows = true;
-  bool warn_moving_profiles = true;
   int favorites_scope = BC_FAVORITES_PROFILE;
   bool unload_idle_tabs = true;
   bool ad_blocking = true;
@@ -133,22 +132,25 @@ struct Settings {
   std::optional<std::string> ad_block_filters;
   bool send_crash_reports = false;
   bool relay_calls = false;
-  bool link_previews = true;
   bool system_engine = true;
   bool auto_picture_in_picture = true;
-  bool option_reveals_sidebar = true;
-  int hover_kinds = 15;
   double crash_report_offered = 0;
   bool widevine = false;
   bool ask_where_to_save = false;
   double page_zoom = 1;
   bool notification_prompts = true;
   int appearance = 0;
-  bool space_header = false;
   settings_values::Values values;
 };
 
 Settings& UserSettings();
+
+// Takes the app's Settings. Until the session is read they're only kept, as reading it applies
+// them all; after, the core acts on each that changed.
+void UseSettings(Settings next);
+
+// Tells the app and other devices of a change the core made to UserSettings() itself.
+void SettingsChanged();
 
 void ApplyAppearance();
 

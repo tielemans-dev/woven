@@ -316,7 +316,7 @@ void Offer(std::optional<Newest> report) {
     return;
   }
   UserSettings().crash_report_offered = report->created;
-  SessionChanged();
+  SettingsChanged();
   Offered() = report->uuid;
   fprintf(stderr, "browser: crash report offered\n");
   if (Host().crash_report_offered) {
@@ -405,7 +405,7 @@ void SetSending(bool send) {
     return;
   }
   UserSettings().send_crash_reports = send;
-  SessionChanged();
+  SettingsChanged();
   if (send) {
     SendNext();
     return;

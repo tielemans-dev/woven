@@ -763,6 +763,7 @@ void SetOn(bool on) {
     return;
   }
   UserSettings().system_engine = on;
+  SettingsChanged();
   std::set<std::pair<content::BrowserContext*, std::string>> returned;
   for (content::WebContents* each : Tab::Pages()) {
     platform::SystemPage* page = Tab::FromWebContents(each)->system_page();

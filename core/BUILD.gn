@@ -134,8 +134,8 @@ proto_library("sync_spaces_proto") {
   sources = [ "sync_spaces.proto" ]
 }
 
-proto_library("sync_settings_proto") {
-  sources = [ "sync_settings.proto" ]
+proto_library("sync_records_proto") {
+  sources = [ "sync_records.proto" ]
 }
 
 config("exports") {
@@ -375,7 +375,6 @@ source_set("settings_values") {
     "settings_values.cc",
     "settings_values.h",
   ]
-  deps = [ ":sync_settings_proto" ]
   public_deps = [
     ":agent_tabs_close_rule",
     "//base",
@@ -1267,8 +1266,8 @@ source_set("browser_core") {
     "sync_other_tabs.h",
     "sync_relay.cc",
     "sync_relay.h",
-    "sync_settings.cc",
-    "sync_settings.h",
+    "sync_records.cc",
+    "sync_records.h",
     "sync_spaces.cc",
     "sync_spaces.h",
     "sync_spaces_index.cc",
@@ -1533,7 +1532,7 @@ source_set("browser_core") {
     "//components/sync",
     "//components/sync/invalidations",
     "//components/sync/protocol",
-    ":sync_settings_proto",
+    ":sync_records_proto",
     ":sync_spaces_proto",
     "//components/sync_device_info",
     "//components/sync_sessions",
@@ -1856,7 +1855,6 @@ test("browser_core_unittests") {
     ":agent_close_rule",
     ":agent_tabs_close_rule",
     ":settings_values",
-    ":sync_settings_proto",
     ":page_in_field_rule",
     ":pages_to_forget",
     ":closed_pages",

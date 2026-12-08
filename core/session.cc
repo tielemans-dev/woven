@@ -33,21 +33,24 @@
 #include "base/time/time.h"
 #include "base/values.h"
 #include "browser_core/ad_block.h"
+#include "browser_core/agent_tabs_close.h"
 #include "browser_core/archive.h"
 #include "browser_core/auto_archive.h"
 #include "browser_core/closed_rule.h"
 #include "browser_core/closed_windows.h"
+#include "browser_core/crash_reports.h"
 #include "browser_core/favorites.h"
 #include "browser_core/handed.h"
 #include "browser_core/host.h"
+#include "browser_core/idle_unload.h"
 #include "browser_core/kept_rule.h"
 #include "browser_core/launch_space_rule.h"
 #include "browser_core/profiles.h"
 #include "browser_core/session_keep_rule.h"
 #include "browser_core/sidebar_backups.h"
 #include "browser_core/space.h"
-#include "browser_core/sync_settings.h"
 #include "browser_core/sync_spaces.h"
+#include "browser_core/system_engine.h"
 #include "browser_core/tab.h"
 #include "browser_core/webrtc.h"
 #include "browser_core/window.h"
@@ -95,10 +98,13 @@ struct Saved {
   std::vector<ArchivedTab> archive;
   std::vector<std::optional<ArchivedHistory>> archive_history;
   std::vector<ClosedWindow> closed_windows;
-  Settings settings;
+  int favorites_scope = BC_FAVORITES_PROFILE;
   std::string kept;
   bc_id last_id = 0;
 };
+
+// Until the session is read, the app's Settings are only kept: reading it applies them all.
+bool g_settings_applied = false;
 
 std::string& Kept() {
   static base::NoDestructor<std::string> kept;
@@ -428,7 +434,7 @@ Saved Collect() {
   Saved saved;
   std::vector<Window*> windows = Window::All();
   std::erase_if(windows, [](const Window* each) { return each->own_space(); });
-  saved.settings = UserSettings();
+  saved.favorites_scope = UserSettings().favorites_scope;
   saved.kept = Kept();
   saved.last_id = LastId();
   std::map<bc_id, int> spaces;
@@ -692,45 +698,10 @@ std::optional<std::string> ToJson(const Saved& saved) {
   }
   root.Set("closed_windows", std::move(closed_windows));
   root.Set("last_id", base::NumberToString(saved.last_id));
-  root.Set("settings", base::DictValue()
-                           .Set("archive_after", saved.settings.archive_after.InSecondsF())
-                           .Set("little_archive_after",
-                                saved.settings.little_archive_after.InSecondsF())
-                           .Set("little_windows", saved.settings.little_windows)
-                           .Set("haptics", saved.settings.haptics)
-                           .Set("warn_before_quitting", saved.settings.warn_before_quitting)
-                           .Set("archive_noted", saved.settings.archive_noted)
-                           .Set("restore_windows", saved.settings.restore_windows)
-                           .Set("warn_moving_profiles", saved.settings.warn_moving_profiles)
-                           .Set("favorites_scope", ScopeName(saved.settings.favorites_scope))
-                           .Set("unload_idle_tabs", saved.settings.unload_idle_tabs)
-                           .Set("ad_blocking", saved.settings.ad_blocking)
-                           .Set("cookie_notices_hidden", saved.settings.cookie_notices_hidden)
-                           .Set("send_crash_reports", saved.settings.send_crash_reports)
-                           .Set("relay_calls", saved.settings.relay_calls)
-                           .Set("link_previews", saved.settings.link_previews)
-                           .Set("system_engine", saved.settings.system_engine)
-                           .Set("auto_picture_in_picture",
-                                saved.settings.auto_picture_in_picture)
-                           .Set("option_reveals_sidebar", saved.settings.option_reveals_sidebar)
-                           .Set("hover_kinds", saved.settings.hover_kinds)
-                           .Set("crash_report_offered", saved.settings.crash_report_offered)
-                           .Set("widevine", saved.settings.widevine)
-                           .Set("ask_where_to_save", saved.settings.ask_where_to_save)
-                           .Set("page_zoom", saved.settings.page_zoom)
-                           .Set("notification_prompts", saved.settings.notification_prompts)
-                           .Set("appearance", saved.settings.appearance)
-                           .Set("space_header", saved.settings.space_header));
-  base::DictValue lists;
-  for (const auto& [key, on] : saved.settings.ad_block_lists) {
-    lists.Set(key, on);
-  }
-  base::DictValue& settings = *root.FindDict("settings");
-  settings.Set("ad_block_lists", std::move(lists));
-  if (saved.settings.ad_block_filters) {
-    settings.Set("ad_block_filters", *saved.settings.ad_block_filters);
-  }
-  settings_values::Write(saved.settings.values, settings);
+  // The app keeps the other Settings now, in a file of its own; this one says how this file
+  // holds favorites.
+  root.Set("settings",
+           base::DictValue().Set("favorites_scope", ScopeName(saved.favorites_scope)));
   return base::WriteJson(root);
 }
 
@@ -1013,61 +984,9 @@ std::optional<Saved> Read(const base::FilePath& path) {
     base::StringToUint64(*last_id, &saved.last_id);
   }
   if (const base::DictValue* settings = root->FindDict("settings")) {
-    const double archive_after = settings->FindDouble("archive_after").value_or(0);
-    if (archive_after > 0) {
-      saved.settings.archive_after = base::Seconds(archive_after);
-    }
-    const double little_archive_after = settings->FindDouble("little_archive_after").value_or(0);
-    if (little_archive_after > 0) {
-      saved.settings.little_archive_after = base::Seconds(little_archive_after);
-    }
-    saved.settings.little_windows = settings->FindBool("little_windows").value_or(true);
-    saved.settings.haptics = settings->FindBool("haptics").value_or(true);
-    saved.settings.warn_before_quitting =
-        settings->FindBool("warn_before_quitting").value_or(true);
-    saved.settings.archive_noted = settings->FindBool("archive_noted").value_or(false);
-    saved.settings.warn_moving_profiles =
-        settings->FindBool("warn_moving_profiles").value_or(true);
-    saved.settings.restore_windows = settings->FindBool("restore_windows").value_or(true);
     if (const std::string* scope = settings->FindString("favorites_scope")) {
-      saved.settings.favorites_scope = ScopeFromName(*scope);
+      saved.favorites_scope = ScopeFromName(*scope);
     }
-    saved.settings.unload_idle_tabs = settings->FindBool("unload_idle_tabs").value_or(true);
-    saved.settings.ad_blocking = settings->FindBool("ad_blocking").value_or(true);
-    saved.settings.cookie_notices_hidden =
-        settings->FindBool("cookie_notices_hidden").value_or(true);
-    if (const base::DictValue* lists = settings->FindDict("ad_block_lists")) {
-      for (const auto [key, on] : *lists) {
-        if (on.is_bool()) {
-          saved.settings.ad_block_lists[key] = on.GetBool();
-        }
-      }
-    }
-    if (const std::string* filters = settings->FindString("ad_block_filters")) {
-      saved.settings.ad_block_filters = *filters;
-    }
-    saved.settings.send_crash_reports =
-        settings->FindBool("send_crash_reports").value_or(false);
-    saved.settings.relay_calls = settings->FindBool("relay_calls").value_or(false);
-    saved.settings.link_previews = settings->FindBool("link_previews").value_or(true);
-    saved.settings.system_engine = settings->FindBool("system_engine").value_or(true);
-    saved.settings.auto_picture_in_picture =
-        settings->FindBool("auto_picture_in_picture").value_or(true);
-    saved.settings.option_reveals_sidebar =
-        settings->FindBool("option_reveals_sidebar").value_or(true);
-    saved.settings.hover_kinds = settings->FindInt("hover_kinds").value_or(15);
-    saved.settings.crash_report_offered =
-        settings->FindDouble("crash_report_offered").value_or(0);
-    saved.settings.widevine = settings->FindBool("widevine").value_or(false);
-    saved.settings.ask_where_to_save = settings->FindBool("ask_where_to_save").value_or(false);
-    const double page_zoom = settings->FindDouble("page_zoom").value_or(1);
-    saved.settings.page_zoom = page_zoom > 0 ? page_zoom : 1;
-    saved.settings.notification_prompts =
-        settings->FindBool("notification_prompts").value_or(true);
-    const int appearance = settings->FindInt("appearance").value_or(0);
-    saved.settings.appearance = appearance >= 0 && appearance <= 2 ? appearance : 0;
-    saved.settings.space_header = settings->FindBool("space_header").value_or(false);
-    saved.settings.values = settings_values::Read(*settings);
   }
   return saved;
 }
@@ -1423,7 +1342,7 @@ class Saver : public base::ImportantFileWriter::BackgroundDataSerializer {
         }
       }
       LoadClosedWindows(std::exchange(saved->closed_windows, {}));
-      UserSettings() = saved->settings;
+      UserSettings().favorites_scope = saved->favorites_scope;
       Kept() = std::move(saved->kept);
       UseFrames(std::exchange(saved->windows, {}));
     }
@@ -1432,7 +1351,7 @@ class Saver : public base::ImportantFileWriter::BackgroundDataSerializer {
     ApplyWebRtc();
     ApplyAppearance();
     ArchiveDefaultRead();
-    sync_settings::Read();
+    g_settings_applied = true;
     std::set<std::string> now;
     std::set<std::string> later;
     if (saved) {
@@ -1502,7 +1421,6 @@ void SessionChanged() {
     // come back with the next window: other devices are not told of that.
     sync_spaces::Changed();
   }
-  sync_settings::Changed();
 }
 
 void KeepSession() {
@@ -1537,6 +1455,70 @@ bool SessionKept() {
 Settings& UserSettings() {
   static Settings settings;
   return settings;
+}
+
+void UseSettings(Settings next) {
+  Settings& now = UserSettings();
+  next.favorites_scope = now.favorites_scope;
+  if (!g_settings_applied) {
+    now = std::move(next);
+    return;
+  }
+  if (next.values.languages != now.values.languages && next.values.languages &&
+      !ChromiumTakesLanguages(*next.values.languages)) {
+    next.values.languages = now.values.languages;
+  }
+  const Settings was = now;
+  // These act on their change themselves.
+  const bool sending = next.send_crash_reports;
+  const bool system_engine = next.system_engine;
+  const bool cookie_notices_hidden = next.cookie_notices_hidden;
+  next.send_crash_reports = was.send_crash_reports;
+  next.system_engine = was.system_engine;
+  next.cookie_notices_hidden = was.cookie_notices_hidden;
+  now = std::move(next);
+  crash_reports::SetSending(sending);
+  system_engine::SetOn(system_engine);
+  if (cookie_notices_hidden != was.cookie_notices_hidden) {
+    SetCookieNoticesHidden(cookie_notices_hidden);
+  }
+  if (now.archive_after != was.archive_after ||
+      now.little_archive_after != was.little_archive_after) {
+    ScheduleAutoArchive();
+  }
+  if (now.unload_idle_tabs != was.unload_idle_tabs) {
+    UnloadIdleTabsSoon();
+  }
+  if (now.ad_blocking != was.ad_blocking || now.ad_block_lists != was.ad_block_lists ||
+      now.ad_block_filters != was.ad_block_filters) {
+    ApplyAdBlocking();
+  }
+  if (now.relay_calls != was.relay_calls) {
+    ApplyWebRtc();
+  }
+  if (now.auto_picture_in_picture != was.auto_picture_in_picture) {
+    ApplyAutoPictureInPicture();
+  }
+  if (now.appearance != was.appearance) {
+    ApplyAppearance();
+  }
+  if (now.values.agent_tabs_close_after != was.values.agent_tabs_close_after) {
+    ThreadTabsRearm();
+  }
+  const std::pair<bool, Everyday> everyday[] = {
+      {now.ask_where_to_save != was.ask_where_to_save, Everyday::kAskWhereToSave},
+      {now.page_zoom != was.page_zoom, Everyday::kPageZoom},
+      {now.notification_prompts != was.notification_prompts, Everyday::kNotificationPrompts},
+      {now.values.block_third_party_cookies != was.values.block_third_party_cookies,
+       Everyday::kThirdPartyCookies},
+      {now.values.spell_check != was.values.spell_check, Everyday::kSpellCheck},
+      {now.values.languages != was.values.languages, Everyday::kLanguages},
+  };
+  for (const auto& [changed, which] : everyday) {
+    if (changed) {
+      ApplyEveryday(which);
+    }
+  }
 }
 
 void ApplyAppearance() {

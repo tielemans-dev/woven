@@ -51,7 +51,7 @@
 #include "browser_core/sync_guard.h"
 #include "browser_core/sync_other_tabs.h"
 #include "browser_core/sync_pairing.h"
-#include "browser_core/sync_settings.h"
+#include "browser_core/sync_records.h"
 #include "browser_core/sync_sign_in.h"
 #include "browser_core/sync_spaces.h"
 #include "browser_core/sync_trouble.h"
@@ -2223,7 +2223,7 @@ void Install() {
   g_browser_core_sync_controllers = [](Profile* profile, syncer::SyncService*) {
     std::vector<std::unique_ptr<syncer::DataTypeController>> controllers;
     controllers.push_back(sync_spaces::Controller(profile));
-    controllers.push_back(sync_settings::Controller(profile));
+    controllers.push_back(sync_records::Controller(profile, BC_SYNC_RECORDS_SETTINGS));
     return controllers;
   };
   g_browser_core_sync_tab = [](content::WebContents* contents) {

@@ -34,8 +34,6 @@ const bc_api* bc_get_api(uint32_t* size) {
       .profile_zoomed_sites = &browser_core::api::ZoomedSites,
       .profile_reset_zoom = &browser_core::api::ResetZoom,
       .tab_zoom_percent = &browser_core::api::TabZoomPercent,
-      .cookie_notices_hidden = &bc_cookie_notices_hidden,
-      .set_cookie_notices_hidden = &bc_set_cookie_notices_hidden,
   };
   if (size) {
     *size = sizeof(kApi);

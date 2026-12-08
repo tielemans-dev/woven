@@ -27,6 +27,7 @@ use crate::shell::Command;
 use crate::theme::Appearance as Look;
 use crate::tokens::settings::{MIN_HEIGHT, MIN_WIDTH};
 use crate::updates::{self, Action, Track};
+use crate::user_settings;
 use crate::{bc, bc_safe, build_info, daily_count, log, profile_dir, shell};
 
 pub const ACTIVITY_SHOWN: usize = 50;
@@ -1146,19 +1147,20 @@ pub fn gather(services: &Services, cx: &App) -> Live {
         appearance: shell::app_appearance(cx),
         ui2: ui2_prefs(cx),
         search_engine: live_search_engine(front_profile),
-        restore_windows: bc_safe::restore_windows(),
-        warn_before_quitting: bc_safe::warn_before_quitting(),
-        ask_where_to_save: bc_safe::ask_where_to_save(),
-        archive_after: bc_safe::archive_after(),
-        unload_idle_tabs: bc_safe::unload_idle_tabs(),
-        page_zoom: bc_safe::page_zoom(),
-        warn_moving_profiles: bc_safe::warn_moving_profiles(),
-        ad_blocking: bc_safe::ad_blocking(),
+        restore_windows: user_settings::get(|it| it.restore_windows),
+        warn_before_quitting: user_settings::get(|it| it.warn_before_quitting),
+        ask_where_to_save: user_settings::get(|it| it.ask_where_to_save),
+        archive_after: user_settings::get(|it| it.archive_after),
+        unload_idle_tabs: user_settings::get(|it| it.unload_idle_tabs),
+        page_zoom: user_settings::get(|it| it.page_zoom),
+        warn_moving_profiles: user_settings::get(|it| it.warn_moving_profiles),
+        ad_blocking: user_settings::get(|it| it.ad_blocking),
         hide_cookie_notices: services.app.cookie_notices_hidden(),
         clean_links: app.switch(AppSwitch::CleanLinks, cx),
-        notification_prompts: bc_safe::notification_prompts(),
-        link_previews: bc_safe::link_previews(),
-        crash_reports: bc_safe::send_crash_reports(),
+        notification_prompts: user_settings::get(|it| it.notification_prompts),
+        link_previews: user_settings::get(|it| it.link_previews),
+        crash_reports: (user_settings::get(|it| it.send_crash_reports)
+            && !bc_safe::crash_reports_collector().is_empty()),
         daily_counts: daily_count::on(std::path::Path::new(&profile_dir())),
         pinned_in_number_keys: app.switch(AppSwitch::PinnedInNumberKeys, cx),
         last_tab_on_nine: app.switch(AppSwitch::LastTabOnNine, cx),
@@ -1191,15 +1193,15 @@ pub fn gather(services: &Services, cx: &App) -> Live {
 
 fn set_core(switch: CoreSwitch, on: bool) {
     match switch {
-        CoreSwitch::RestoreWindows => bc_safe::set_restore_windows(on),
-        CoreSwitch::WarnBeforeQuitting => bc_safe::set_warn_before_quitting(on),
-        CoreSwitch::AskWhereToSave => bc_safe::set_ask_where_to_save(on),
-        CoreSwitch::UnloadIdleTabs => bc_safe::set_unload_idle_tabs(on),
-        CoreSwitch::WarnMovingProfiles => bc_safe::set_warn_moving_profiles(on),
-        CoreSwitch::AdBlocking => bc_safe::set_ad_blocking(on),
+        CoreSwitch::RestoreWindows => user_settings::change(|it| it.restore_windows = on),
+        CoreSwitch::WarnBeforeQuitting => user_settings::change(|it| it.warn_before_quitting = on),
+        CoreSwitch::AskWhereToSave => user_settings::change(|it| it.ask_where_to_save = on),
+        CoreSwitch::UnloadIdleTabs => user_settings::change(|it| it.unload_idle_tabs = on),
+        CoreSwitch::WarnMovingProfiles => user_settings::change(|it| it.warn_moving_profiles = on),
+        CoreSwitch::AdBlocking => user_settings::change(|it| it.ad_blocking = on),
         CoreSwitch::HideCookieNotices => {}
-        CoreSwitch::NotificationPrompts => bc_safe::set_notification_prompts(on),
-        CoreSwitch::LinkPreviews => bc_safe::set_link_previews(on),
+        CoreSwitch::NotificationPrompts => user_settings::change(|it| it.notification_prompts = on),
+        CoreSwitch::LinkPreviews => user_settings::change(|it| it.link_previews = on),
     }
 }
 
@@ -1256,10 +1258,10 @@ fn run(effect: Effect, services: &Services, cx: &mut App) {
             services.app.set_cookie_notices_hidden(on)
         }
         Effect::Core(switch, on) => set_core(switch, on),
-        Effect::ArchiveAfter(seconds) => bc_safe::set_archive_after(seconds),
-        Effect::PageZoom(factor) => bc_safe::set_page_zoom(factor),
+        Effect::ArchiveAfter(seconds) => user_settings::change(|it| it.archive_after = seconds),
+        Effect::PageZoom(factor) => user_settings::change(|it| it.page_zoom = factor),
         Effect::Appearance(code) => {
-            bc_safe::set_appearance(code);
+            user_settings::change(|it| it.appearance = code);
             services.app.appearance_changed(cx);
         }
         Effect::SearchEngine(profile, engine) => {
@@ -1277,7 +1279,9 @@ fn run(effect: Effect, services: &Services, cx: &mut App) {
                 bc_safe::profile_set_offers_to_save(id, saving_code(saving), on);
             }
         }
-        Effect::Telemetry(Telemetry::CrashReports, on) => bc_safe::set_send_crash_reports(on),
+        Effect::Telemetry(Telemetry::CrashReports, on) => {
+            user_settings::change(|it| it.send_crash_reports = on)
+        }
         Effect::Telemetry(Telemetry::DailyCount, on) => {
             let dir = profile_dir();
             if let Err(error) = daily_count::answer(std::path::Path::new(&dir), on) {

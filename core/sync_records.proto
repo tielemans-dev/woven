@@ -1,0 +1,11 @@
+syntax = "proto2";
+
+option optimize_for = LITE_RUNTIME;
+
+package browser_core.sync_records_pb;
+
+// All the core reads of a record the app keeps (see bc_sync_record): the app's own message has
+// the record's key as field 1, and the rest of it is the app's.
+message Record {
+  optional string key = 1;
+}

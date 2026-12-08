@@ -27,7 +27,8 @@ pub(crate) fn launching() {
 static BLOCKER: LazyLock<Arc<Blocker>> = LazyLock::new(|| Arc::new(Blocker::new()));
 
 pub(crate) fn blocking_engine() -> Option<Option<Arc<ad_block::Engine>>> {
-    let blocks = launch().engine == Engine::Native && bc_safe::ad_blocking();
+    let blocks =
+        launch().engine == Engine::Native && browser::user_settings::get(|it| it.ad_blocking);
     blocks.then(|| BLOCKER.loaded())
 }
 
