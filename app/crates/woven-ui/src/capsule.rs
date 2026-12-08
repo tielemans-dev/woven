@@ -1182,8 +1182,11 @@ impl CapsuleView {
                 crate::button::BUILT.with_borrow_mut(|built| built.push(label.to_string()));
             }
             let label = label.to_string();
+            let probed = crate::probe::track_id(&id, label.clone());
             div()
                 .id(id)
+                .relative()
+                .children(probed)
                 .flex_none()
                 .h(px(ROW))
                 .px(px(ROW_PAD))
@@ -1963,6 +1966,13 @@ mod tests {
         assert_eq!(SiteValue::Blocked.toggled(), SiteValue::Ask);
     }
 
+    fn hovered(view: &Entity<CapsuleView>, cx: &mut VisualTestContext) {
+        view.update(cx, |view, cx| view.hover(true, cx));
+        std::thread::sleep(PILL_MORPH * 2);
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    }
+
     fn click_mark(id: &str, cx: &mut VisualTestContext) {
         let mark = crate::probe::find(id).unwrap_or_else(|| panic!("no probe mark {id:?}"));
         let (x, y) = mark.center();
@@ -2014,6 +2024,11 @@ mod tests {
         );
         assert!(!drawn("Pop-up blocked", &view, cx));
         assert_eq!(view.read_with(cx, |view, _| view.capsule().popover()), None);
+        hovered(&view, cx);
+        assert!(
+            drawn("Notification request", &view, cx),
+            "and so does the open pill"
+        );
         click_mark("woven-capsule-mark-notifications", cx);
         assert_eq!(
             view.read_with(cx, |view, _| view.capsule().popover()),
@@ -2046,6 +2061,7 @@ mod tests {
         let (view, host, cx) = open(page, cx);
         assert!(drawn("Pop-up blocked", &view, cx));
         assert!(!drawn("Notification request", &view, cx));
+        hovered(&view, cx);
         click_mark("woven-capsule-mark-popups", cx);
         assert_eq!(
             view.read_with(cx, |view, _| view.capsule().popover()),
