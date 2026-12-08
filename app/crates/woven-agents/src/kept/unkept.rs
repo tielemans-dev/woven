@@ -6,6 +6,19 @@ struct Page {
     fresh: bool,
     url: Option<String>,
     loading: bool,
+    entered: Option<Vec<String>>,
+    user: bool,
+}
+
+pub struct Edits<'a> {
+    pub agent: Option<&'a [String]>,
+    pub user: bool,
+}
+
+impl Edits<'_> {
+    pub fn any(&self) -> bool {
+        self.agent.is_some() || self.user
+    }
 }
 
 #[derive(Default)]
@@ -18,6 +31,30 @@ impl Unkept {
         let page = self.pages.entry(tab).or_default();
         page.marked = true;
         page.fresh = false;
+    }
+
+    pub fn entered(&mut self, tab: u64, what: &str) {
+        let entered = self
+            .pages
+            .entry(tab)
+            .or_default()
+            .entered
+            .get_or_insert_default();
+        if !what.is_empty() && !entered.iter().any(|seen| seen == what) {
+            entered.push(what.into());
+        }
+    }
+
+    pub fn user_had(&mut self, tab: u64) {
+        self.pages.entry(tab).or_default().user = true;
+    }
+
+    pub fn edits(&self, tab: u64) -> Edits<'_> {
+        let page = self.pages.get(&tab);
+        Edits {
+            agent: page.and_then(|page| page.entered.as_deref()),
+            user: page.is_some_and(|page| page.user),
+        }
     }
 
     pub fn state(&mut self, tab: u64, url: &str, loading: bool, holding: bool) {
@@ -43,6 +80,8 @@ impl Unkept {
         };
         if page.fresh && !holding {
             page.marked = false;
+            page.entered = None;
+            page.user = false;
         }
         page.fresh = false;
     }
@@ -133,6 +172,40 @@ mod tests {
         unkept.state(TAB, "https://shop.example/basket", true, false);
         unkept.state(TAB, "https://shop.example/basket", false, false);
         assert!(unkept.marked(TAB));
+    }
+
+    #[test]
+    fn edits_end_with_the_document_they_were_made_in() {
+        let mut unkept = Unkept::default();
+        unkept.state(TAB, "https://shop.example/form", false, false);
+        assert!(!unkept.edits(TAB).any());
+        unkept.entered(TAB, "textbox Name");
+        unkept.entered(TAB, "textbox Name");
+        unkept.entered(TAB, "");
+        assert_eq!(
+            unkept.edits(TAB).agent,
+            Some(&["textbox Name".to_string()][..])
+        );
+        unkept.state(TAB, "https://shop.example/form", false, false);
+        assert!(unkept.edits(TAB).any(), "no new document");
+        unkept.state(TAB, "https://shop.example/paid", true, false);
+        unkept.loaded(TAB, false);
+        assert!(!unkept.edits(TAB).any());
+    }
+
+    #[test]
+    fn the_users_hold_is_kept_until_a_document_loads_after_it() {
+        let mut unkept = Unkept::default();
+        unkept.user_had(TAB);
+        assert!(unkept.edits(TAB).user);
+        unkept.state(TAB, "https://shop.example/a", false, true);
+        unkept.state(TAB, "https://shop.example/a", true, true);
+        unkept.loaded(TAB, true);
+        assert!(unkept.edits(TAB).user, "the held document's own load");
+        unkept.state(TAB, "https://shop.example/b", false, false);
+        unkept.state(TAB, "https://shop.example/c", true, false);
+        unkept.loaded(TAB, false);
+        assert!(!unkept.edits(TAB).user);
     }
 
     #[test]

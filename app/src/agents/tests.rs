@@ -5705,6 +5705,166 @@ fn opened_with_handler(agents: &Entity<Agents>, browser: &Made, cx: &mut TestApp
     browser.asks.borrow_mut().insert(30);
 }
 
+fn edited_in_30(
+    agents: &Entity<Agents>,
+    browser: &Made,
+    tool: &str,
+    arguments: Value,
+    cx: &mut TestAppContext,
+) {
+    let answer = call(agents, "claude-code", tool, arguments, cx);
+    assert!(!page_done(agents, browser, answer, shop_tree(), cx).error);
+}
+
+fn close_30(
+    agents: &Entity<Agents>,
+    browser: &Made,
+    discard: bool,
+    cx: &mut TestAppContext,
+) -> ToolResult {
+    let arguments = json!({ "tab": 30, "discard": discard });
+    let answer = call(agents, "claude-code", "close_tab", arguments, cx);
+    page_answers(agents, browser, 30, Closed::Asks, cx);
+    answer.recv().unwrap()
+}
+
+#[gpui::test]
+fn a_tab_the_agent_only_read_closes_at_the_first_call(cx: &mut TestAppContext) {
+    let (agents, browser, _) = connected(cx);
+    opened_with_handler(&agents, &browser, cx);
+    let answer = call(&agents, "claude-code", "snapshot", json!({ "tab": 30 }), cx);
+    assert!(!page_done(&agents, &browser, answer, shop_tree(), cx).error);
+    let answer = call(&agents, "claude-code", "scroll", json!({ "tab": 30 }), cx);
+    assert!(!page_done(&agents, &browser, answer, shop_tree(), cx).error);
+
+    let closed = close_30(&agents, &browser, false, cx);
+    assert!(!closed.error, "{}", closed.text);
+    assert_eq!(closed.text, "Closed tab 30.");
+    assert!(browser.tabs.borrow().iter().all(|tab| tab.0 != 30));
+    assert_eq!(*browser.closes.borrow(), [(30, false), (30, true)]);
+    let entry = log(&agents, "claude-code", cx).remove(0);
+    assert_eq!(
+        entry,
+        ("close_tab".into(), "docs.example".into(), "".into())
+    );
+}
+
+#[gpui::test]
+fn a_tab_the_agent_typed_in_stays_until_discarded(cx: &mut TestAppContext) {
+    let (agents, browser, _) = connected(cx);
+    opened_with_handler(&agents, &browser, cx);
+    edited_in_30(
+        &agents,
+        &browser,
+        "type",
+        json!({ "ref": "e1", "text": "SAVE10" }),
+        cx,
+    );
+    let kept = close_30(&agents, &browser, false, cx);
+    assert!(kept.error);
+    assert!(
+        kept.text.contains("typed or chose in “Coupon”"),
+        "{}",
+        kept.text
+    );
+    assert!(browser.tabs.borrow().iter().any(|tab| tab.0 == 30));
+    let closed = close_30(&agents, &browser, true, cx);
+    assert_eq!(closed.text, "Closed tab 30 without saving.");
+    assert!(browser.tabs.borrow().iter().all(|tab| tab.0 != 30));
+}
+
+#[gpui::test]
+fn a_tab_the_agent_chose_in_stays_until_discarded(cx: &mut TestAppContext) {
+    let (agents, browser, _) = connected(cx);
+    let form = json!({ "nodes": [
+        { "nodeId": "1", "role": { "value": "RootWebArea" }, "name": { "value": "Ticket" },
+          "childIds": ["2"] },
+        { "nodeId": "2", "role": { "value": "combobox" }, "name": { "value": "Status" },
+          "backendDOMNodeId": 61 },
+    ]})
+    .to_string();
+    let opened = call(
+        &agents,
+        "claude-code",
+        "open_tab",
+        json!({ "url": "docs.example" }),
+        cx,
+    );
+    _ = page_done(&agents, &browser, opened, form.clone(), cx);
+    browser.asks.borrow_mut().insert(30);
+    let choose = json!({ "ref": "e1", "option": "Closed" });
+    let answer = call(&agents, "claude-code", "select", choose, cx);
+    _ = page_done(&agents, &browser, answer, form, cx);
+    let kept = close_30(&agents, &browser, false, cx);
+    assert!(kept.error);
+    assert!(kept.text.contains("combobox “Status”"), "{}", kept.text);
+    let closed = close_30(&agents, &browser, true, cx);
+    assert_eq!(closed.text, "Closed tab 30 without saving.");
+}
+
+#[gpui::test]
+fn a_tab_the_agent_pressed_a_key_in_stays_until_discarded(cx: &mut TestAppContext) {
+    let (agents, browser, _) = connected(cx);
+    opened_with_handler(&agents, &browser, cx);
+    edited_in_30(&agents, &browser, "press_key", json!({ "key": "Tab" }), cx);
+    let kept = close_30(&agents, &browser, false, cx);
+    assert!(kept.error);
+    assert!(kept.text.contains("you pressed a key"), "{}", kept.text);
+    let closed = close_30(&agents, &browser, true, cx);
+    assert_eq!(closed.text, "Closed tab 30 without saving.");
+}
+
+#[gpui::test]
+fn a_tab_the_user_had_stays_until_discarded(cx: &mut TestAppContext) {
+    let (agents, browser, _) = connected(cx);
+    opened_with_handler(&agents, &browser, cx);
+    let reason = json!({ "tab": 30, "reason": "Sign in to docs.example" });
+    let handed = call(&agents, "claude-code", "hand_off", reason, cx);
+    agents.update(cx, |agents, cx| {
+        agents.let_go(30, held::Event::HandBack, cx)
+    });
+    assert!(
+        handed
+            .recv()
+            .unwrap()
+            .text
+            .starts_with("The user handed tab 30 back.")
+    );
+
+    let kept = close_30(&agents, &browser, false, cx);
+    assert!(kept.error);
+    assert!(
+        kept.text
+            .contains("the user had this tab, so what's unsaved may be theirs"),
+        "{}",
+        kept.text
+    );
+    let closed = close_30(&agents, &browser, true, cx);
+    assert_eq!(closed.text, "Closed tab 30 without saving.");
+}
+
+#[gpui::test]
+fn a_new_page_forgets_what_was_typed_before_it(cx: &mut TestAppContext) {
+    let (agents, browser, _) = connected(cx);
+    opened_with_handler(&agents, &browser, cx);
+    edited_in_30(
+        &agents,
+        &browser,
+        "type",
+        json!({ "ref": "e1", "text": "SAVE10" }),
+        cx,
+    );
+    agents.update(cx, |agents, cx| {
+        agents.tab_state(30, "https://docs.example/", false, true, cx);
+        agents.tab_state(30, "https://docs.example/", true, true, cx);
+        agents.tab_state(30, "https://docs.example/next", true, true, cx);
+        agents.tab_loaded(30, "https://docs.example/next", cx);
+    });
+    let closed = close_30(&agents, &browser, false, cx);
+    assert!(!closed.error, "{}", closed.text);
+    assert_eq!(closed.text, "Closed tab 30.");
+}
+
 fn page_dialog(
     agents: &Entity<Agents>,
     tab: u64,
@@ -6162,6 +6322,13 @@ fn another_spaces_dialog_says_nothing(cx: &mut TestAppContext) {
 fn an_agent_discards_only_a_page_it_opened(cx: &mut TestAppContext) {
     let (agents, browser, _) = connected(cx);
     opened_with_handler(&agents, &browser, cx);
+    edited_in_30(
+        &agents,
+        &browser,
+        "type",
+        json!({ "ref": "e1", "text": "SAVE10" }),
+        cx,
+    );
 
     let kept = call(
         &agents,
@@ -6182,8 +6349,9 @@ fn an_agent_discards_only_a_page_it_opened(cx: &mut TestAppContext) {
     assert!(kept.error);
     assert_eq!(
         kept.text,
-        "Tab 30 stays open: its page asks before it's left, as it may have unsaved changes. \
-         close_tab with discard: true closes it without saving."
+        "Tab 30 stays open: its page asks before it's left, as it may have unsaved changes; \
+         you typed or chose in “Coupon”. close_tab with discard: true closes it \
+         without saving."
     );
     assert!(
         browser.tabs.borrow().iter().any(|tab| tab.0 == 30),
@@ -6236,6 +6404,7 @@ fn a_page_that_doesnt_ask_closes_at_the_first_call(cx: &mut TestAppContext) {
 fn closes_while_the_page_is_asked_share_its_answer(cx: &mut TestAppContext) {
     let (agents, browser, _) = connected(cx);
     opened_with_handler(&agents, &browser, cx);
+    edited_in_30(&agents, &browser, "press_key", json!({ "key": "Tab" }), cx);
     let first = call(
         &agents,
         "claude-code",
@@ -10424,6 +10593,9 @@ mod tasks {
         let shop = (basket, space, "Shop", "https://shop.example/basket");
         browser.tabs.borrow_mut().push(shop);
         browser.asks.borrow_mut().insert(draft);
+        agents.update(cx, |agents, _| {
+            agents.unkept.entered(draft, "textbox Notes")
+        });
         let basket = json!({ "tab": basket });
         assert!(!traced(&agents, &browser, &agent, "close_tab", basket, None, cx).error);
         let mut asked = |arguments: Value, cx: &mut TestAppContext| {

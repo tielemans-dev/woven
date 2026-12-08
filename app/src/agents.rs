@@ -739,6 +739,20 @@ const REQUESTS: &str = "The page held still, with requests it made still open af
 const COLOR_SHUT: &str = "This color field can't be set by a click or by typing. If it has to be \
      set, hand the tab to the user with hand_off.";
 
+fn unsaved_words(edits: kept::unkept::Edits) -> String {
+    let mut why = String::from("its page asks before it's left, as it may have unsaved changes");
+    if let Some(entered) = edits.agent {
+        why.push_str(&match entered {
+            [] => "; you pressed a key in it".to_string(),
+            fields => format!("; you typed or chose in {}", fields.join(", ")),
+        });
+    }
+    if edits.user {
+        why.push_str("; the user had this tab, so what's unsaved may be theirs");
+    }
+    why
+}
+
 fn shut_line(field: &str) -> Option<&'static str> {
     match field {
         "select" => Some("A click doesn't open this list. Use select with the option's text."),
@@ -3155,6 +3169,7 @@ impl Agents {
 
     fn hold(&mut self, tab: u64, held: Held) {
         self.unkept.mark(tab);
+        self.unkept.user_had(tab);
         self.held.insert(tab, held);
     }
 
@@ -3758,6 +3773,7 @@ impl Agents {
                 }))
                 .flatten();
                 let into = element.as_ref().map_or(at_point.trim().to_string(), label);
+                self.unkept.entered(tab, &into);
                 risk = match pressing {
                     Some(pressing) => {
                         let control = label(&pressing.control);
@@ -3810,6 +3826,7 @@ impl Agents {
                 let message = outline.is_some_and(|outline| outline.sends_message(element.form));
                 risk = page::risk(&host, &element.name, message, sensitive)
                     .or_else(|| page::risk(&host, &option, message, sensitive));
+                self.unkept.entered(tab, &act.field);
                 self.unshown(&mut act, element, tab);
                 act.text = option;
             }
@@ -3824,6 +3841,7 @@ impl Agents {
                 }
                 act.action = "press_key";
                 act.page = PageAction::Key;
+                self.unkept.entered(tab, "");
                 sends = true;
                 act.note = format!("Pressed {key}.");
                 act.say(&host, |on| {
@@ -5575,7 +5593,13 @@ impl Agents {
             self.check(act, site, Some(UNSAVED), cx);
             return Closed::Pending;
         }
-        let closed = match discarded {
+        let nothing_unsaved = closed == Closed::Asks
+            && !discard
+            && self.opened.contains(&tab)
+            && !self.dialogs.contains_key(&tab)
+            && self.came_to(tab, cx).is_none()
+            && !self.unkept.edits(tab).any();
+        let closed = match discarded || nothing_unsaved {
             true => self.browser.close_tab(&agent, tab, true, cx),
             false => closed,
         };
@@ -5612,12 +5636,12 @@ impl Agents {
                     self.dialogs.contains_key(&tab),
                     self.came_to(tab, cx).is_some()
                 ) {
-                    (_, true) => fence::STAYS_OPEN,
+                    (_, true) => fence::STAYS_OPEN.to_string(),
                     (true, false) =>
                         "its page shows its own dialog, so it can't be asked whether it has \
-                             unsaved changes",
-                    (false, false) =>
-                        "its page asks before it's left, as it may have unsaved changes",
+                             unsaved changes"
+                            .to_string(),
+                    (false, false) => unsaved_words(self.unkept.edits(tab)),
                 },
                 if self.opened.contains(&tab) {
                     ""
