@@ -167,10 +167,36 @@ pub fn popover_width(popover: Popover) -> f32 {
     }
 }
 
-pub fn popover_height(popover: Popover, extensions: usize) -> f32 {
+pub const MARK: f32 = 12.;
+pub const NOTIFICATIONS_ASKING: &str = "Wants to ask · Allow";
+pub const POPUPS_BLOCKED: &str = "Blocked · Allow";
+
+pub fn marks(page: &PageState) -> Vec<(&'static str, Icon, &'static str)> {
+    let notifications = page.asking_quietly.then_some((
+        "woven-capsule-mark-notifications",
+        Icon::Bell,
+        "Notification request",
+    ));
+    let popups = (page.blocked_popups > 0).then_some((
+        "woven-capsule-mark-popups",
+        Icon::ExternalLink,
+        "Pop-up blocked",
+    ));
+    notifications.into_iter().chain(popups).collect()
+}
+
+pub fn popups_row(page: &PageState) -> bool {
+    page.blocked_popups > 0 || page.popups == SiteValue::Allowed
+}
+
+pub fn site_extra_rows(page: &PageState) -> usize {
+    usize::from(popups_row(page))
+}
+
+pub fn popover_height(popover: Popover, count: usize) -> f32 {
     let (head, rows, separators) = match popover {
-        Popover::SiteControls => (SITE_HEADER, 5, 1),
-        Popover::Extensions => (EXTENSIONS_HEADER, extensions + 1, 1),
+        Popover::SiteControls => (SITE_HEADER, 5 + count, 1),
+        Popover::Extensions => (EXTENSIONS_HEADER, count + 1, 1),
     };
     let children = 1 + rows + separators;
     2. * POPOVER_PAD
@@ -240,6 +266,7 @@ pub enum CapsuleAction {
 pub enum SitePermission {
     Camera,
     Notifications,
+    Popups,
 }
 
 pub trait CapsuleHost {
@@ -742,12 +769,14 @@ impl CapsuleView {
                 measure(window, PRIVATE, text::BADGE + 0.5, FontWeight::BOLD),
                 measure(window, PRIVATE_LINE, CHIP_TEXT, FontWeight::NORMAL),
             ),
-            Shape::Whisper { .. } => whisper_width(measure(
-                window,
-                &self.page.host,
-                WHISPER_TEXT,
-                FontWeight::MEDIUM,
-            )),
+            Shape::Whisper { .. } => {
+                whisper_width(measure(
+                    window,
+                    &self.page.host,
+                    WHISPER_TEXT,
+                    FontWeight::MEDIUM,
+                )) + marks(&self.page).len() as f32 * (MARK + space::PILL_GAP)
+            }
             Shape::Pill { .. } => self.open_width(window).min(MAX_WIDTH),
         }
     }
@@ -771,6 +800,7 @@ impl CapsuleView {
                 if !self.title.is_empty() {
                     widths.push(text(&self.title, PILL_TEXT, FontWeight::NORMAL) + 1.);
                 }
+                widths.extend(marks(&self.page).iter().map(|_| BUTTON));
                 if !self.page.extensions.is_empty() {
                     widths.push(BUTTON);
                 }
@@ -820,6 +850,23 @@ impl CapsuleView {
                     .truncate()
                     .child(SharedString::from(self.page.host.to_string())),
             )
+            .children(marks(&self.page).into_iter().map(|(id, shape, label)| {
+                #[cfg(test)]
+                crate::button::BUILT.with_borrow_mut(|built| built.push(label.to_string()));
+                let probed = crate::probe::track_id(&id.into(), label);
+                div()
+                    .id(id)
+                    .relative()
+                    .children(probed)
+                    .flex_none()
+                    .ml(px(space::PILL_GAP))
+                    .size(px(MARK))
+                    .child(icon(shape, MARK, theme.signal))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        cx.stop_propagation();
+                        view.toggle(Popover::SiteControls, cx)
+                    }))
+            }))
             .on_click(self.on(CapsuleAction::OpenField, cx))
     }
 
@@ -995,6 +1042,13 @@ impl CapsuleView {
                 .on_click(self.on(CapsuleAction::OpenField, cx))
                 .into_any_element(),
         );
+        for (id, shape, label) in marks(&self.page) {
+            row.push(
+                glyph_button(id, theme, shape, GLYPH, theme.signal, label)
+                    .on_click(cx.listener(controls))
+                    .into_any_element(),
+            );
+        }
         if !self.page.extensions.is_empty() {
             row.push(
                 glyph_button(
@@ -1186,7 +1240,7 @@ impl CapsuleView {
                         .text_color(rgba(theme.ink3))
                         .child(format!("Cookies · {cookies}"))
                 });
-                vec![
+                let mut rows = vec![
                     div()
                         .flex_none()
                         .h(px(SITE_HEADER))
@@ -1225,16 +1279,28 @@ impl CapsuleView {
                             cx,
                         ))
                         .into_any_element(),
-                    row("woven-site-notifications".into(), "Notifications")
-                        .child(value(page.notifications.label(), theme.ink3))
-                        .on_click(self.on(
-                            CapsuleAction::SitePermission(
-                                SitePermission::Notifications,
-                                page.notifications.toggled(),
-                            ),
-                            cx,
-                        ))
-                        .into_any_element(),
+                    match page.asking_quietly {
+                        true => row("woven-site-notifications".into(), "Notifications")
+                            .child(value(NOTIFICATIONS_ASKING, theme.signal))
+                            .on_click(self.on(
+                                CapsuleAction::SitePermission(
+                                    SitePermission::Notifications,
+                                    SiteValue::Allowed,
+                                ),
+                                cx,
+                            ))
+                            .into_any_element(),
+                        false => row("woven-site-notifications".into(), "Notifications")
+                            .child(value(page.notifications.label(), theme.ink3))
+                            .on_click(self.on(
+                                CapsuleAction::SitePermission(
+                                    SitePermission::Notifications,
+                                    page.notifications.toggled(),
+                                ),
+                                cx,
+                            ))
+                            .into_any_element(),
+                    },
                     separator(),
                     row("woven-site-agents".into(), AGENTS_ROW)
                         .child(value(agents_value(blocked), theme.ink2))
@@ -1247,7 +1313,32 @@ impl CapsuleView {
                     row("woven-site-clear".into(), CLEAR_SITE_DATA)
                         .on_click(self.on(CapsuleAction::ClearSiteData, cx))
                         .into_any_element(),
-                ]
+                ];
+                if popups_row(page) {
+                    let (words, color, to) = match page.blocked_popups {
+                        0 => (
+                            page.popups.label().to_string(),
+                            theme.ink3,
+                            SiteValue::Blocked,
+                        ),
+                        blocked => (
+                            format!("{POPUPS_BLOCKED} · {blocked}"),
+                            theme.signal,
+                            SiteValue::Allowed,
+                        ),
+                    };
+                    rows.insert(
+                        3,
+                        row("woven-site-popups".into(), "Pop-ups")
+                            .child(value(&words, color))
+                            .on_click(self.on(
+                                CapsuleAction::SitePermission(SitePermission::Popups, to),
+                                cx,
+                            ))
+                            .into_any_element(),
+                    );
+                }
+                rows
             }
             Popover::Extensions => {
                 let mut rows = vec![
@@ -1870,6 +1961,128 @@ mod tests {
         assert_eq!(SiteValue::Ask.toggled(), SiteValue::Allowed);
         assert_eq!(SiteValue::Allowed.toggled(), SiteValue::Blocked);
         assert_eq!(SiteValue::Blocked.toggled(), SiteValue::Ask);
+    }
+
+    fn click_mark(id: &str, cx: &mut VisualTestContext) {
+        let mark = crate::probe::find(id).unwrap_or_else(|| panic!("no probe mark {id:?}"));
+        let (x, y) = mark.center();
+        cx.simulate_click(gpui::point(px(x), px(y)), gpui::Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    #[test]
+    fn marks_show_only_for_a_quiet_ask_or_a_blocked_pop_up() {
+        assert!(marks(&secure()).is_empty());
+        let asking = PageState {
+            asking_quietly: true,
+            ..secure()
+        };
+        assert_eq!(marks(&asking).len(), 1);
+        assert_eq!(marks(&asking)[0].1, Icon::Bell);
+        let blocked = PageState {
+            blocked_popups: 2,
+            ..secure()
+        };
+        assert_eq!(marks(&blocked)[0].1, Icon::ExternalLink);
+        let both = PageState {
+            asking_quietly: true,
+            blocked_popups: 1,
+            ..secure()
+        };
+        assert_eq!(marks(&both).len(), 2);
+        assert!(!popups_row(&secure()));
+        assert!(popups_row(&blocked));
+        assert!(popups_row(&PageState {
+            popups: SiteValue::Allowed,
+            ..secure()
+        }));
+    }
+
+    #[gpui::test]
+    fn a_quiet_ask_is_a_mark_at_the_address_that_opens_site_controls_where_allow_answers_it(
+        cx: &mut TestAppContext,
+    ) {
+        crate::probe::enable();
+        let page = PageState {
+            asking_quietly: true,
+            ..secure()
+        };
+        let (view, host, cx) = open(page, cx);
+        assert!(
+            drawn("Notification request", &view, cx),
+            "the whisper has the mark"
+        );
+        assert!(!drawn("Pop-up blocked", &view, cx));
+        assert_eq!(view.read_with(cx, |view, _| view.capsule().popover()), None);
+        click_mark("woven-capsule-mark-notifications", cx);
+        assert_eq!(
+            view.read_with(cx, |view, _| view.capsule().popover()),
+            Some(Popover::SiteControls),
+            "the mark opens Site Controls"
+        );
+        assert!(
+            host.actions.borrow().is_empty(),
+            "the mark's click doesn't open the address field"
+        );
+        assert!(drawn("Notifications", &view, cx));
+        click_mark("woven-site-notifications", cx);
+        assert_eq!(
+            *host.actions.borrow(),
+            [CapsuleAction::SitePermission(
+                SitePermission::Notifications,
+                SiteValue::Allowed
+            )],
+            "the line's Allow answers the ask"
+        );
+    }
+
+    #[gpui::test]
+    fn a_blocked_pop_up_is_a_mark_whose_line_allows_pop_ups(cx: &mut TestAppContext) {
+        crate::probe::enable();
+        let page = PageState {
+            blocked_popups: 1,
+            ..secure()
+        };
+        let (view, host, cx) = open(page, cx);
+        assert!(drawn("Pop-up blocked", &view, cx));
+        assert!(!drawn("Notification request", &view, cx));
+        click_mark("woven-capsule-mark-popups", cx);
+        assert_eq!(
+            view.read_with(cx, |view, _| view.capsule().popover()),
+            Some(Popover::SiteControls)
+        );
+        assert!(drawn("Pop-ups", &view, cx));
+        click_mark("woven-site-popups", cx);
+        assert_eq!(
+            *host.actions.borrow(),
+            [CapsuleAction::SitePermission(
+                SitePermission::Popups,
+                SiteValue::Allowed
+            )]
+        );
+        view.update(cx, |view, cx| {
+            view.set_page("Nordic Bank".into(), secure(), SurfaceStyle::default(), cx)
+        });
+        assert!(
+            !drawn("Pop-up blocked", &view, cx),
+            "the mark clears once nothing is blocked"
+        );
+    }
+
+    #[gpui::test]
+    fn a_page_with_no_ask_and_nothing_blocked_has_no_mark_and_no_pop_up_line(
+        cx: &mut TestAppContext,
+    ) {
+        let (view, _, cx) = open(secure(), cx);
+        assert!(!drawn("Notification request", &view, cx));
+        assert!(!drawn("Pop-up blocked", &view, cx));
+        view.update(cx, |view, cx| view.toggle(Popover::SiteControls, cx));
+        assert!(drawn("Notifications", &view, cx));
+        assert!(!drawn("Pop-ups", &view, cx));
+        assert_eq!(
+            popover_height(Popover::SiteControls, site_extra_rows(&secure())),
+            popover_height(Popover::SiteControls, 0)
+        );
     }
 
     #[gpui::test]

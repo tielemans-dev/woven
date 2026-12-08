@@ -706,6 +706,13 @@ source_set("split_view") {
   ]
 }
 
+source_set("popup_marks") {
+  sources = [
+    "popup_marks.cc",
+    "popup_marks.h",
+  ]
+}
+
 source_set("popup_hold") {
   sources = [
     "popup_hold.cc",
@@ -1308,6 +1315,7 @@ source_set("browser_core") {
     ":agent_splash_rule",
     ":agent_reply_limit",
     ":popup_hold",
+    ":popup_marks",
     ":protected_move_rule",
     ":quit_stores_wait",
     ":search_default",
@@ -1712,6 +1720,7 @@ test("browser_core_unittests") {
     "other_tabs_unittest.cc",
     "overlay_lend_unittest.cc",
     "popup_hold_unittest.cc",
+    "popup_marks_unittest.cc",
     "protected_move_rule_unittest.cc",
     "search_default_unittest.cc",
     "select_choices_unittest.cc",
@@ -1817,6 +1826,7 @@ test("browser_core_unittests") {
     ":page_edge_strips",
     ":other_tabs",
     ":popup_hold",
+    ":popup_marks",
     ":protected_move_rule",
     ":search_default",
     ":select_choices",

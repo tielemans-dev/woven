@@ -654,6 +654,7 @@ pub fn open(
     };
     let saved = shell.read(cx).saved_rail_width();
     let page_fullscreen = shell.read(cx).page_fullscreen();
+    shell.update(cx, |shell, cx| shell.mark_quiet_at_address(cx));
     LIVE.with_borrow_mut(|all| {
         all.retain(|live| live.window != window && live.woven.upgrade().is_some());
         all.push(Live {

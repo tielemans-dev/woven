@@ -203,6 +203,9 @@ pub struct PageState {
     pub cookies: Option<u32>,
     pub camera: SiteValue,
     pub notifications: SiteValue,
+    pub popups: SiteValue,
+    pub asking_quietly: bool,
+    pub blocked_popups: usize,
     pub edge: Option<Edge>,
 }
 
@@ -223,6 +226,9 @@ impl Default for PageState {
             cookies: None,
             camera: SiteValue::Ask,
             notifications: SiteValue::Ask,
+            popups: SiteValue::Ask,
+            asking_quietly: false,
+            blocked_popups: 0,
             edge: None,
         }
     }

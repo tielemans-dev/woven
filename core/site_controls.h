@@ -31,6 +31,7 @@ class SiteControls : public PageInfoUI,
   static void PictureInPicture(bc_id tab);
   static void ShowCertificate(bc_id tab);
   static void PageChanged(bc_id tab);
+  static void PopupsChanged(content::WebContents* contents);
   static void LoginsChanged(Profile* profile);
 
   SiteControls(const SiteControls&) = delete;

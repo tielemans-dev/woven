@@ -18,6 +18,8 @@
 #include "browser_core/drm_request.h"
 #include "browser_core/host.h"
 #include "browser_core/native_ad_block.h"
+#include "browser_core/popup_marks.h"
+#include "components/blocked_content/popup_blocker_tab_helper.h"
 #include "browser_core/passwords.h"
 #include "browser_core/permission_question.h"
 #include "browser_core/system_engine.h"
@@ -114,7 +116,34 @@ bool Resettable(ChromePageInfoUiDelegate& ui_delegate, const PageInfo::Permissio
           ui_delegate.ShouldShowAsk(permission.type));
 }
 
+PopupMarks& TheMarks() {
+  static base::NoDestructor<PopupMarks> marks;
+  return *marks;
+}
+
+size_t PopupsBlockedIn(content::WebContents* contents) {
+  const blocked_content::PopupBlockerTabHelper* helper =
+      blocked_content::PopupBlockerTabHelper::FromWebContents(contents);
+  return helper ? helper->GetBlockedPopupsCount() : 0;
+}
+
+void OpenBlockedPopups(content::WebContents* contents) {
+  blocked_content::PopupBlockerTabHelper* helper =
+      blocked_content::PopupBlockerTabHelper::FromWebContents(contents);
+  if (!helper) {
+    return;
+  }
+  const blocked_content::PopupBlockerTabHelper::PopupIdMap blocked =
+      helper->GetBlockedPopupRequests();
+  for (const auto& [id, url] : blocked) {
+    helper->ShowBlockedPopup(id, WindowOpenDisposition::CURRENT_TAB);
+  }
+}
+
 bool Differs(content::WebContents* contents, const PageInfo::PermissionInfo& permission) {
+  if (permission.type == ContentSettingsType::POPUPS && PopupsBlockedIn(contents) > 0) {
+    return true;
+  }
   if (permission.type == ContentSettingsType::NOTIFICATIONS &&
       PermissionQuestion::Quiet(Tab::IdOf(contents))) {
     return true;
@@ -223,6 +252,21 @@ void SiteControls::SetPermission(bc_id tab, int type, int value) {
         tab, value == BC_SITE_ALLOW ? BC_PERMISSION_ALLOW : BC_PERMISSION_BLOCK);
   }
   controls->page_info_->OnSitePermissionChanged(kind, setting, origin, false);
+  if (kind == ContentSettingsType::POPUPS && value == BC_SITE_ALLOW) {
+    OpenBlockedPopups(controls->web_contents());
+    PopupsChanged(controls->web_contents());
+  }
+}
+
+void SiteControls::PopupsChanged(content::WebContents* contents) {
+  if (!contents) {
+    return;
+  }
+  const bc_id tab = Tab::IdOf(contents);
+  if (TheMarks().Set(tab, PopupsBlockedIn(contents)) && Host().tab_popups_blocked) {
+    Host().tab_popups_blocked(Host().context, tab, TheMarks().Blocked(tab));
+  }
+  PageChanged(tab);
 }
 
 void SiteControls::RemoveDevice(bc_id tab, size_t index) {

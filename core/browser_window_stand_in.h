@@ -41,7 +41,7 @@ class NoLocationBar : public LocationBar {
   void FocusLocation(bool is_user_initiated, bool clear_focus_if_failed) override {}
   void FocusSearch() override {}
   void UpdateFocusBehavior(bool toolbar_visible) override {}
-  void UpdateContentSettingsIcons() override {}
+  void UpdateContentSettingsIcons() override;
   void SaveStateToContents(content::WebContents* contents) override {}
   void Revert() override {}
   OmniboxView* GetOmniboxView() override;

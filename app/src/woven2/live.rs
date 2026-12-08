@@ -171,6 +171,7 @@ pub(super) fn snapshot(
         .filter_map(|&tab| shell.woven_favicon(tab, dark).map(|icon| (tab, icon)))
         .collect();
     let selected = shell.page(tabs.selected);
+    let mark = shell.quiet_mark(tabs.selected);
     let (blocked, sensitive) = browser::agents::global(cx)
         .map(|agents| {
             let agents = agents.read(cx);
@@ -197,14 +198,18 @@ pub(super) fn snapshot(
             .collect(),
         favicons,
         folders: folders(&shell.folders(), &order),
-        page: page_state(
-            &selected.url,
-            selected,
-            blocked,
-            sensitive,
-            extensions,
-            pinned,
-        ),
+        page: PageState {
+            asking_quietly: mark.notifications,
+            blocked_popups: mark.popups,
+            ..page_state(
+                &selected.url,
+                selected,
+                blocked,
+                sensitive,
+                extensions,
+                pinned,
+            )
+        },
         downloads: downloads(shell.downloads()),
         media: media(&pages),
         archive: archive(shell.archive()),

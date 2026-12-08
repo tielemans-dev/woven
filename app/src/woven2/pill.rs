@@ -121,6 +121,7 @@ pub(super) struct SiteRead {
     camera: Option<(i32, SiteValue)>,
     microphone: Option<(i32, SiteValue)>,
     notifications: Option<(i32, SiteValue)>,
+    popups: Option<(i32, SiteValue)>,
 }
 
 impl SiteRead {
@@ -135,6 +136,7 @@ impl SiteRead {
             camera: find("media-stream-camera"),
             microphone: find("media-stream-mic"),
             notifications: find("notifications"),
+            popups: find("popups"),
         }
     }
 
@@ -142,6 +144,7 @@ impl SiteRead {
         let kinds = match permission {
             SitePermission::Camera => [self.camera, self.microphone],
             SitePermission::Notifications => [self.notifications, None],
+            SitePermission::Popups => [self.popups, None],
         };
         kinds.into_iter().flatten().map(|(kind, _)| kind).collect()
     }
@@ -150,6 +153,7 @@ impl SiteRead {
         let held = match permission {
             SitePermission::Camera => vec![&mut self.camera, &mut self.microphone],
             SitePermission::Notifications => vec![&mut self.notifications],
+            SitePermission::Popups => vec![&mut self.popups],
         };
         for (_, each) in held.into_iter().flatten() {
             *each = value;
@@ -162,6 +166,7 @@ impl SiteRead {
         PageState {
             camera: camera.unwrap_or(page.camera),
             notifications: notifications.unwrap_or(page.notifications),
+            popups: self.popups.map_or(page.popups, |(_, value)| value),
             ..page
         }
     }
@@ -414,7 +419,11 @@ impl Pill {
     fn place(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let capsule = self.capsule.read(cx);
         let popover = (capsule.capsule().popover()).map(|popover| {
-            let height = popover_height(Some(popover), self.page.extensions.len());
+            let count = match popover {
+                Popover::SiteControls => capsule::site_extra_rows(&self.page()),
+                Popover::Extensions => self.page.extensions.len(),
+            };
+            let height = popover_height(Some(popover), count);
             (popover, height)
         });
         let shape = match capsule.animating() {

@@ -345,7 +345,13 @@ pub(crate) unsafe extern "C" fn tab_permission_asked(
             })
         }
     };
-    update_shells(|shell, cx| shell.set_question(tab, question.clone(), cx));
+    let quiet = count > 0 && unsafe { bc::bc_tab_permission_quiet(tab) };
+    update_shells(|shell, cx| shell.set_question_quiet(tab, question.clone(), quiet, cx));
+}
+
+pub(crate) unsafe extern "C" fn tab_popups_blocked(_: *mut c_void, tab: bc::bc_id, blocked: usize) {
+    log!("browser: page {tab} has {blocked} pop-ups blocked");
+    update_shells(|shell, cx| shell.set_blocked_popups(tab, blocked, cx));
 }
 
 pub(crate) unsafe extern "C" fn tab_cast(

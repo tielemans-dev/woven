@@ -19,6 +19,7 @@
 #include "browser_core/host.h"
 #include "browser_core/platform/window_views.h"
 #include "browser_core/side_panel.h"
+#include "browser_core/site_controls.h"
 #include "browser_core/tab.h"
 #include "browser_core/window.h"
 #include "chrome/browser/profiles/profile.h"
@@ -66,6 +67,10 @@ bool AskApp(bool (*callback)(void*, bc_id, const bc_key*),
 
 NoLocationBar::NoLocationBar() : LocationBar(nullptr) {}
 NoLocationBar::~NoLocationBar() = default;
+
+void NoLocationBar::UpdateContentSettingsIcons() {
+  SiteControls::PopupsChanged(GetWebContents());
+}
 
 OmniboxView* NoLocationBar::GetOmniboxView() {
   return nullptr;

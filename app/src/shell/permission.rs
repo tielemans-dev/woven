@@ -1,4 +1,8 @@
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::Cell,
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 
 use crate::tokens::shell::NAV;
 use gpui::{
@@ -43,8 +47,68 @@ pub enum Answer {
     Dismiss,
 }
 
+#[derive(Clone, Default)]
+pub(super) struct QuietMarks {
+    at_address: bool,
+    notifications: HashSet<u64>,
+    popups: HashMap<u64, usize>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct QuietMark {
+    pub notifications: bool,
+    pub popups: usize,
+}
+
 impl Shell {
+    pub fn mark_quiet_at_address(&mut self, cx: &mut Context<Self>) {
+        self.quiet_marks.at_address = true;
+        cx.notify();
+    }
+
+    pub fn quiet_mark(&self, tab: u64) -> QuietMark {
+        QuietMark {
+            notifications: self.quiet_marks.notifications.contains(&tab),
+            popups: self.quiet_marks.popups.get(&tab).copied().unwrap_or(0),
+        }
+    }
+
+    pub fn set_blocked_popups(&mut self, tab: u64, blocked: usize, cx: &mut Context<Self>) {
+        let changed = match blocked {
+            0 => self.quiet_marks.popups.remove(&tab).is_some(),
+            _ => self.quiet_marks.popups.insert(tab, blocked) != Some(blocked),
+        };
+        if changed {
+            cx.notify();
+        }
+    }
+
     pub fn set_question(&mut self, tab: u64, question: Option<Question>, cx: &mut Context<Self>) {
+        self.set_question_quiet(tab, question, false, cx);
+    }
+
+    pub fn set_question_quiet(
+        &mut self,
+        tab: u64,
+        question: Option<Question>,
+        quiet: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let marked = quiet && question.is_some() && self.quiet_marks.at_address;
+        match marked {
+            true => self.quiet_marks.notifications.insert(tab),
+            false => self.quiet_marks.notifications.remove(&tab),
+        };
+        if marked {
+            let had_card = self.questions.remove(&tab).is_some();
+            if had_card && tab == self.selected {
+                self.question_settling.replace(None);
+                self.question_focus = None;
+            }
+            self.note_waits(tab, cx);
+            cx.notify();
+            return;
+        }
         let changed = self.questions.get(&tab) != question.as_ref();
         match question {
             Some(question) => self.questions.insert(tab, question),
@@ -362,8 +426,133 @@ mod tests {
         Window, canvas, div, px,
     };
 
-    use super::{BUTTON_HEIGHT, LINE, card_button_wrapping};
+    use super::{BUTTON_HEIGHT, LINE, Question, QuietMark, card_button_wrapping};
     use crate::palette::Palette;
+    use crate::shell::{Folders, Shell, recorder::Recorder};
+    use gpui::{Entity, VisualTestContext};
+
+    fn shell(cx: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext, Rc<Recorder>) {
+        let host = Rc::new(Recorder::default());
+        let browser = host.clone();
+        let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(browser, cx));
+        shell.update(cx, |shell, cx| {
+            let space = (1, "Space".into(), None, 1, "".into(), "".into(), "".into());
+            shell.set_spaces(vec![space], cx);
+            shell.set_space(1, cx);
+            shell.set_tabs(
+                1,
+                Vec::new(),
+                vec![10, 11],
+                Vec::new(),
+                Folders::default(),
+                cx,
+            );
+            shell.set_selected(10, cx);
+            shell.mark_quiet_at_address(cx);
+        });
+        host.take();
+        (shell, cx, host)
+    }
+
+    fn ask() -> Question {
+        Question {
+            site: "news.example".into(),
+            permissions: vec!["Show notifications".into()],
+        }
+    }
+
+    #[gpui::test]
+    fn a_quiet_notification_ask_is_a_mark_and_no_card(cx: &mut TestAppContext) {
+        let (shell, cx, _) = shell(cx);
+        shell.update(cx, |shell, cx| {
+            shell.set_question_quiet(10, Some(ask()), true, cx)
+        });
+        cx.run_until_parked();
+        shell.read_with(cx, |shell, _| {
+            assert!(shell.quiet_mark(10).notifications);
+            assert!(shell.question().is_none(), "no card for a quiet ask");
+            assert!(shell.question_drawn.get().is_none());
+            assert!(!shell.waits(10), "a quiet ask doesn't wait on the user");
+        });
+    }
+
+    #[gpui::test]
+    fn a_quiet_ask_leaves_a_hidden_sidebar_alone(cx: &mut TestAppContext) {
+        let (shell, cx, _) = shell(cx);
+        let before = shell.read_with(cx, |shell, _| shell.revealed);
+        shell.update(cx, |shell, cx| {
+            shell.set_question_quiet(10, Some(ask()), true, cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(shell.read_with(cx, |shell, _| shell.revealed), before);
+    }
+
+    #[gpui::test]
+    fn an_ask_after_a_click_keeps_its_card(cx: &mut TestAppContext) {
+        let (shell, cx, _) = shell(cx);
+        shell.update(cx, |shell, cx| {
+            shell.set_question_quiet(10, Some(ask()), false, cx)
+        });
+        cx.run_until_parked();
+        shell.read_with(cx, |shell, _| {
+            assert_eq!(shell.question(), Some(&ask()));
+            assert_eq!(shell.quiet_mark(10), QuietMark::default());
+        });
+    }
+
+    #[gpui::test]
+    fn the_classic_shell_with_no_address_mark_still_shows_a_quiet_ask_as_a_card(
+        cx: &mut TestAppContext,
+    ) {
+        let host = Rc::new(Recorder::default());
+        let browser = host.clone();
+        let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(browser, cx));
+        shell.update(cx, |shell, cx| {
+            shell.set_tabs(1, Vec::new(), vec![10], Vec::new(), Folders::default(), cx);
+            shell.set_selected(10, cx);
+            shell.set_question_quiet(10, Some(ask()), true, cx);
+        });
+        shell.read_with(cx, |shell, _| {
+            assert_eq!(shell.question(), Some(&ask()));
+            assert!(!shell.quiet_mark(10).notifications);
+        });
+    }
+
+    #[gpui::test]
+    fn the_answer_clears_the_mark_and_a_later_click_ask_gets_a_card(cx: &mut TestAppContext) {
+        let (shell, cx, _) = shell(cx);
+        shell.update(cx, |shell, cx| {
+            shell.set_question_quiet(10, Some(ask()), true, cx)
+        });
+        shell.update(cx, |shell, cx| {
+            shell.set_question_quiet(10, None, false, cx)
+        });
+        assert_eq!(
+            shell.read_with(cx, |shell, _| shell.quiet_mark(10)),
+            QuietMark::default(),
+            "Allow in Site Controls answers the ask and the mark goes"
+        );
+        shell.update(cx, |shell, cx| {
+            shell.set_question_quiet(10, Some(ask()), false, cx)
+        });
+        shell.read_with(cx, |shell, _| assert!(shell.question().is_some()));
+    }
+
+    #[gpui::test]
+    fn a_blocked_pop_up_is_a_mark_for_its_own_tab_until_none_are_held(cx: &mut TestAppContext) {
+        let (shell, cx, _) = shell(cx);
+        shell.update(cx, |shell, cx| shell.set_blocked_popups(10, 2, cx));
+        shell.read_with(cx, |shell, _| {
+            assert_eq!(shell.quiet_mark(10).popups, 2);
+            assert_eq!(shell.quiet_mark(11).popups, 0);
+            assert!(shell.question().is_none(), "never a card");
+        });
+        shell.update(cx, |shell, cx| shell.set_blocked_popups(10, 0, cx));
+        assert_eq!(
+            shell.read_with(cx, |shell, _| shell.quiet_mark(10).popups),
+            0
+        );
+    }
 
     #[gpui::test]
     fn a_buttons_long_label_wraps_inside_its_row(cx: &mut TestAppContext) {

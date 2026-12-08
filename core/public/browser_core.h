@@ -929,6 +929,8 @@ typedef struct bc_host {
   // strings last only for the call.
   void (*tab_dialog_filled)(void* context, bc_id tab, bc_id dialog, const char* username,
                             const char* password);
+  // |blocked| is how many pop-ups the page's blocker holds; 0 once they're opened or gone.
+  void (*tab_popups_blocked)(void* context, bc_id tab, size_t blocked);
 } bc_host;
 
 // Call it once, on the main thread; it runs the main run loop.
