@@ -5,6 +5,7 @@ woven is in beta on macOS, Windows, and Linux with one maintainer and limited re
 ## Where things go
 
 - **Bugs / site breakage / crashes / agent issues / feature ideas**: GitHub Issues using the matching form (reproduce on public pages; never post private URLs, cookies, or account data). For agent-assisted triage, follow [.github/triage/PLAYBOOK.md](.github/triage/PLAYBOOK.md).
+- **Conduct**: we follow the [Code of Conduct](CODE_OF_CONDUCT.md); it says how to report a problem privately.
 - **Security vulnerabilities**: [Private vulnerability reporting](https://github.com/tielemans-dev/woven/security/advisories/new) ([SECURITY.md](.github/SECURITY.md)), never a public issue. Bugs reproducing in Chrome go to [Chromium's tracker](https://issues.chromium.org).
 
 ## Before opening a PR
