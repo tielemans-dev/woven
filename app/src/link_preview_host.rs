@@ -1,4 +1,5 @@
 use super::*;
+use browser::bc_safe;
 
 pub(crate) struct LinkPreviewHost {
     pub(crate) holder: Cell<*mut c_void>,
@@ -7,7 +8,7 @@ pub(crate) struct LinkPreviewHost {
 
 impl link_preview::Host for LinkPreviewHost {
     fn place(&self, tab: u64, page: Bounds<Pixels>, radius: f32) {
-        unsafe { bc::bc_tab_show_in(tab, self.holder.get(), rect(page), f64::from(radius)) };
+        bc_safe::tab_show_in(tab, self.holder.get(), rect(page), f64::from(radius));
     }
 
     fn show(&self, window: u64) {
@@ -69,7 +70,7 @@ impl link_preview::Host for LinkPreviewHost {
         unsafe { platform::host_release_link_preview() };
         let window = self.over.replace(0);
         if cfg!(target_os = "windows") && window != 0 && !LINK_PREVIEW_LEFT.get() {
-            unsafe { bc::bc_window_focus_page(window) };
+            bc_safe::window_focus_page(window);
         }
     }
 
@@ -79,24 +80,22 @@ impl link_preview::Host for LinkPreviewHost {
     }
 
     fn close(&self, tab: u64) {
-        unsafe {
-            bc::bc_tab_stop(tab);
-            bc::bc_tab_close(tab, false);
-        }
+        bc_safe::tab_stop(tab);
+        bc_safe::tab_close(tab, false);
     }
 
     fn keep(&self, window: u64, tab: u64, archived: Option<u64>) {
         match archived {
-            Some(archived) => unsafe { bc::bc_window_keep_archived_preview(window, tab, archived) },
-            None => unsafe { bc::bc_window_keep_preview(window, tab) },
+            Some(archived) => bc_safe::window_keep_archived_preview(window, tab, archived),
+            None => bc_safe::window_keep_preview(window, tab),
         }
     }
 
     fn step(&self, tab: u64, step: link_preview::Step) {
         match step {
-            link_preview::Step::Back => unsafe { bc::bc_tab_go_back(tab) },
-            link_preview::Step::Forward => unsafe { bc::bc_tab_go_forward(tab) },
-            link_preview::Step::Reload => unsafe { bc::bc_tab_reload(tab, false) },
+            link_preview::Step::Back => bc_safe::tab_go_back(tab),
+            link_preview::Step::Forward => bc_safe::tab_go_forward(tab),
+            link_preview::Step::Reload => bc_safe::tab_reload(tab, false),
         }
     }
 
@@ -141,7 +140,7 @@ impl link_preview::Host for LinkPreviewHost {
     }
 
     fn plays_in_tab(&self) -> bool {
-        cfg!(target_os = "macos") && unsafe { bc::bc_system_engine_available() }
+        cfg!(target_os = "macos") && bc_safe::system_engine_available()
     }
 
     fn note(&self, window: u64, note: Option<SharedString>, cx: &mut App) {
@@ -208,7 +207,7 @@ pub(crate) unsafe extern "C" fn tab_link_to_site(
     x: f64,
     y: f64,
 ) -> bool {
-    if !LINK_PREVIEWS.get() || !unsafe { bc::bc_link_previews() } {
+    if !LINK_PREVIEWS.get() || !bc_safe::link_previews() {
         return false;
     }
     let Some(cx) = CX.with_borrow(Clone::clone) else {
@@ -232,7 +231,7 @@ pub(crate) unsafe extern "C" fn tab_link_to_site(
         update_app_later(move |_| open_tab(window, &url.to_string_lossy()));
         return true;
     }
-    let shown = unsafe { bc::bc_window_space(window) };
+    let shown = bc_safe::window_space(window);
     let routed = match private {
         true => 0,
         false => link_rules_host::preview_route(&url.to_string_lossy(), shown),
@@ -258,7 +257,7 @@ pub(crate) unsafe extern "C" fn tab_link_to_site(
     }
     update_app_later(move |cx| {
         let at = rect(link_preview::resting(page.0));
-        let preview = unsafe { bc::bc_tab_open_preview(tab, url.as_ptr(), at) };
+        let preview = bc_safe::tab_open_preview(tab, &url, at);
         if preview == 0 {
             log!("browser: link preview from {tab} not opened");
             return;
@@ -286,7 +285,7 @@ pub(crate) unsafe extern "C" fn tab_link_to_preview(
 }
 
 pub(crate) fn link_preview_holds(tab: bc::bc_id) -> bool {
-    let window = unsafe { bc::bc_tab_window(tab) };
+    let window = bc_safe::tab_window(tab);
     let Some(cx) = CX.with_borrow(Clone::clone) else {
         return false;
     };
@@ -301,7 +300,7 @@ pub(crate) fn link_preview_key(
     key: *const bc::bc_key,
     reserved: bool,
 ) -> Option<link_preview::Key> {
-    let window = unsafe { bc::bc_tab_window(tab) };
+    let window = bc_safe::tab_window(tab);
     let cx = CX.with_borrow(Clone::clone)?;
     let holds = cx.try_read_global(|preview: &link_preview::LinkPreviewWindow, cx| {
         preview.holds(window, tab, cx)

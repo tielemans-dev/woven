@@ -1,4 +1,5 @@
 use super::*;
+use browser::bc_safe;
 
 pub(crate) const COMMAND_BAR: c_int = 0;
 
@@ -131,11 +132,11 @@ impl site_controls::Host for SiteControlsHost {
     }
 
     fn read(&self, tab: u64) {
-        unsafe { bc::bc_tab_site_controls(tab) };
+        bc_safe::tab_site_controls(tab);
     }
 
     fn stop_reading(&self) {
-        unsafe { bc::bc_site_controls_close() };
+        bc_safe::site_controls_close();
     }
 
     fn set_permission(&self, tab: u64, kind: i32, value: site_controls::Value) {
@@ -144,15 +145,15 @@ impl site_controls::Host for SiteControlsHost {
             site_controls::Value::Block => bc::BC_SITE_BLOCK,
             site_controls::Value::Ask => bc::BC_SITE_ASK,
         };
-        unsafe { bc::bc_tab_set_site_permission(tab, kind, value as i32) };
+        bc_safe::tab_set_site_permission(tab, kind, value as i32);
     }
 
     fn reset_permissions(&self, tab: u64) {
-        unsafe { bc::bc_tab_reset_site_permissions(tab) };
+        bc_safe::tab_reset_site_permissions(tab);
     }
 
     fn remove_device(&self, tab: u64, index: usize) {
-        unsafe { bc::bc_tab_remove_site_device(tab, index) };
+        bc_safe::tab_remove_site_device(tab, index);
     }
 
     fn set_system_engine(&self, tab: u64, on: bool) {
@@ -163,11 +164,11 @@ impl site_controls::Host for SiteControlsHost {
     }
 
     fn allow_saving(&self, tab: u64, login: &passwords::Login) {
-        remove_login(unsafe { bc::bc_tab_profile(tab) }, login);
+        remove_login(bc_safe::tab_profile(tab), login);
     }
 
     fn set_developer_mode(&self, tab: u64, on: bool) {
-        unsafe { bc::bc_tab_set_developer_mode(tab, on) };
+        bc_safe::tab_set_developer_mode(tab, on);
     }
 
     fn set_boost(&self, tab: u64, on: bool) {
@@ -194,7 +195,7 @@ impl site_controls::Host for SiteControlsHost {
     }
 
     fn set_ad_blocking(&self, tab: u64, on: bool) {
-        unsafe { bc::bc_tab_set_ad_blocking(tab, on) };
+        bc_safe::tab_set_ad_blocking(tab, on);
         update_app_later(settings::refresh);
     }
 
@@ -252,15 +253,15 @@ impl site_controls::Host for SiteControlsHost {
                     .update(cx, |shell, cx| shell.new_space_in_profile(profile, cx))
                     .ok();
             }
-            site_controls::Run::Certificate => unsafe { bc::bc_tab_show_certificate(tab) },
+            site_controls::Run::Certificate => bc_safe::tab_show_certificate(tab),
             site_controls::Run::RemoveLogin(login) => {
-                let profile = unsafe { bc::bc_tab_profile(tab) };
+                let profile = bc_safe::tab_profile(tab);
                 let (message, detail) = passwords::question(&login);
                 let confirmed = Box::new(move |_: &mut App| remove_login(profile, &login));
                 dialog::ask(None, message, detail, "Remove", confirmed, cx);
             }
             site_controls::Run::Passwords => {
-                let profile = unsafe { bc::bc_tab_profile(tab) };
+                let profile = bc_safe::tab_profile(tab);
                 settings::show_passwords(Some(profile).filter(|&profile| profile != 0), cx);
             }
             site_controls::Run::ExtensionItem(id, item) => {
@@ -497,8 +498,7 @@ impl offer::Host for OfferHost {
             offer::Answer::Never => bc::BC_OFFER_NEVER,
             offer::Answer::NotNow => bc::BC_OFFER_NOT_NOW,
         };
-        let username = CString::new(username).unwrap_or_default();
-        unsafe { bc::bc_tab_answer_offer(tab, answer as i32, username.as_ptr()) };
+        bc_safe::tab_answer_offer(tab, answer as i32, username);
     }
 }
 
@@ -681,7 +681,7 @@ pub(crate) unsafe extern "C" fn crash_report_offered(_: *mut c_void) {
     let button = |label: &str, name, send| toast::Button {
         label: toast::Label::Text(label.to_owned().into()),
         name,
-        run: Rc::new(move |_, _| unsafe { bc::bc_answer_crash_report(send) }),
+        run: Rc::new(move |_, _| bc_safe::answer_crash_report(send)),
     };
     let buttons = vec![
         button("Send Report", "send", true),

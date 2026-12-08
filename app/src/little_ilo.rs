@@ -1,4 +1,5 @@
 use super::*;
+use browser::bc_safe;
 
 pub(crate) const LITTLE_SIZE: (f64, f64) = (900., 640.);
 
@@ -25,14 +26,14 @@ pub(crate) fn little_size() -> (f64, f64) {
 pub(crate) fn main_window_for(home: bc::bc_id) -> Option<bc::bc_id> {
     WINDOWS.with_borrow(|windows| {
         let regular = || windows.iter().filter(|w| w.regular());
-        let showing = regular().find(|w| unsafe { bc::bc_window_space(w.id) } == home);
+        let showing = regular().find(|w| bc_safe::window_space(w.id) == home);
         showing.or_else(|| regular().next()).map(|w| w.id)
     })
 }
 
 pub(crate) fn little_home(home: bc::bc_id, main: bc::bc_id) -> bc::bc_id {
-    let gone = !ids(bc::bc_spaces).contains(&home);
-    match gone || !name(bc::bc_space_agent, home).is_empty() {
+    let gone = !bc_safe::spaces().contains(&home);
+    match gone || !bc_safe::space_agent(home).is_empty() {
         true => users_space_of(main),
         false => home,
     }
@@ -40,7 +41,7 @@ pub(crate) fn little_home(home: bc::bc_id, main: bc::bc_id) -> bc::bc_id {
 
 pub(crate) fn little_tab_opened(window: bc::bc_id, tab: u64, home: bc::bc_id, cx: &mut App) {
     let home = little_home(home, main_window_for(home).unwrap_or(0));
-    unsafe { bc::bc_tab_move_to_space(tab, home) };
+    bc_safe::tab_move_to_space(tab, home);
     log!("browser: little window {window} put {tab} in space {home}");
     update_window_in(window, cx, |shell, cx| shell.little_sent(tab, cx));
 }
@@ -117,8 +118,8 @@ pub(crate) fn little_popup_opened(
     let at = placed.then_some((asked.x, asked.y));
     let frame = window_frames::popup(opener, (asked.width, asked.height), at, &screens());
     let home = little_home(home, main_window_for(home).unwrap_or(0));
-    let profile = unsafe { bc::bc_space_profile(home) };
-    unsafe { bc::bc_tab_move_to_space(tab, home) };
+    let profile = bc_safe::space_profile(home);
+    bc_safe::tab_move_to_space(tab, home);
     let at = bc::bc_rect {
         x: frame.x,
         y: frame.y,
@@ -140,9 +141,9 @@ pub(crate) fn little_popup_opened(
         log!("browser: little window {window} put {tab} in space {home}");
         return;
     };
-    if unsafe { bc::bc_window_take_tab(popup, tab) } == 0 {
+    if bc_safe::window_take_tab(popup, tab) == 0 {
         cx.foreground_executor()
-            .spawn(async move { unsafe { bc::bc_window_close(popup) } })
+            .spawn(async move { bc_safe::window_close(popup) })
             .detach();
         log!("browser: little window {window} put {tab} in space {home}");
         return;
@@ -165,10 +166,10 @@ pub(crate) fn popup_closed(tab: u64) {
     };
     let open = |id| WINDOWS.with_borrow(|windows| windows.iter().any(|w| w.id == id));
     if open(popup) {
-        unsafe { bc::bc_window_close(popup) };
+        bc_safe::window_close(popup);
     }
     if open(opener) {
-        unsafe { bc::bc_window_activate(opener) };
+        bc_safe::window_activate(opener);
         log!("browser: little window {opener} has the keyboard back from {popup}");
     }
 }
@@ -205,7 +206,7 @@ pub(crate) fn open_little(from: BrowserWindow, home: bc::bc_id, cx: &mut App) ->
         0 => users_space_of(from.id),
         home => home,
     };
-    let profile = unsafe { bc::bc_space_profile(home) };
+    let profile = bc_safe::space_profile(home);
     if profile == 0 {
         return None;
     }
@@ -240,7 +241,7 @@ pub(crate) fn open_links_in_little(front: bc::bc_id, urls: Vec<String>, cx: &mut
         };
         let tab = open_tab_behind(opened, &url, false);
         if tab != 0 {
-            unsafe { bc::bc_window_select(opened, tab) };
+            bc_safe::window_select(opened, tab);
             crate::sign_in_close::link_tab_opened(opened, tab);
         }
         log!(
@@ -259,7 +260,7 @@ pub(crate) fn open_links_in_little(front: bc::bc_id, urls: Vec<String>, cx: &mut
 }
 
 pub(crate) extern "C" fn dock_little() -> c_int {
-    if !unsafe { crate::bc::bc_little_windows() } {
+    if !bc_safe::little_windows() {
         return -1;
     }
     WINDOWS.with_borrow(|windows| {
@@ -336,7 +337,7 @@ pub(crate) fn little_in_menu_bar() -> bool {
 }
 
 pub(crate) fn little_windows_followed(cx: &mut gpui::App) {
-    little_windows_shown(unsafe { crate::bc::bc_little_windows() }, cx);
+    little_windows_shown(bc_safe::little_windows(), cx);
 }
 
 fn little_windows_shown(on: bool, cx: &mut gpui::App) {
@@ -372,11 +373,11 @@ pub(crate) unsafe extern "C" fn window_open_little(
 }
 
 pub(crate) fn home_in_profile(own: bc::bc_id, profile: bc::bc_id) -> Option<bc::bc_id> {
-    let users = |space: bc::bc_id| name(bc::bc_space_agent, space).is_empty();
-    let in_profile = |space: bc::bc_id| unsafe { bc::bc_space_profile(space) } == profile;
+    let users = |space: bc::bc_id| bc_safe::space_agent(space).is_empty();
+    let in_profile = |space: bc::bc_id| bc_safe::space_profile(space) == profile;
     match own != 0 && in_profile(own) {
         true => Some(own),
-        false => ids(bc::bc_spaces)
+        false => bc_safe::spaces()
             .into_iter()
             .find(|&space| in_profile(space) && users(space)),
     }
@@ -399,10 +400,10 @@ pub(crate) unsafe extern "C" fn window_reopen_little(
         else {
             return;
         };
-        let tab = unsafe { bc::bc_window_reopen_tab(opened, closed) };
+        let tab = bc_safe::window_reopen_tab(opened, closed);
         log!("browser: little window {opened} reopened {closed} as {tab}");
         if tab == 0 {
-            unsafe { bc::bc_window_close(opened) };
+            bc_safe::window_close(opened);
         }
     });
 }

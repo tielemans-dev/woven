@@ -1,4 +1,5 @@
 use super::*;
+use browser::bc_safe;
 use browser::link_card::blocked;
 
 fn off_path() -> String {
@@ -14,9 +15,9 @@ thread_local! {
 }
 
 pub(crate) fn ask(tab: u64) -> u64 {
-    let card = unsafe { bc::bc_tab_link_card(tab) };
+    let card = bc_safe::tab_link_card(tab);
     if card != 0 {
-        let profile = unsafe { bc::bc_tab_profile(tab) };
+        let profile = bc_safe::tab_profile(tab);
         PROFILES.with_borrow_mut(|profiles| {
             profiles.clear();
             profiles.insert(card, profile);
@@ -33,7 +34,7 @@ pub(crate) fn picture(card: u64, picture: &str, page: &str) -> bool {
         None => Some(picture.to_string()),
         Some(None) => None,
         Some(Some(engine)) => {
-            let off_sites = crate::name(bc::bc_ad_blocking_off_sites, profile);
+            let off_sites = bc_safe::ad_blocking_off_sites(profile);
             blocked::picture_to_ask(Some(&engine), &off_sites, picture, page)
         }
     };
@@ -43,13 +44,13 @@ pub(crate) fn picture(card: u64, picture: &str, page: &str) -> bool {
     let Ok(picture) = CString::new(picture) else {
         return false;
     };
-    unsafe { bc::bc_link_card_picture(card, picture.as_ptr()) };
+    bc_safe::link_card_picture(card, &picture);
     true
 }
 
 pub(crate) fn cancel(card: u64) {
     PROFILES.with_borrow_mut(|profiles| profiles.remove(&card));
-    unsafe { bc::bc_link_card_cancel(card) };
+    bc_safe::link_card_cancel(card);
 }
 
 pub(crate) unsafe extern "C" fn link_card_fetched(

@@ -4,6 +4,7 @@ use std::ffi::CString;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use browser::bc_safe;
 use browser::import::found::{Address, Page, Split, Tab};
 use browser::import::plan::{Existing, ExistingSpace, Row};
 use browser::import::sources::{Os, Roots};
@@ -12,7 +13,7 @@ use browser::link_rules::{Host as _, Rule};
 use browser::theme::Theme;
 use gpui::{App, PathPromptOptions};
 
-use crate::{bc, front, ids, name, open_tab_behind, platform};
+use crate::{front, open_tab_behind, platform};
 
 thread_local! {
     static WAITING: RefCell<Vec<Box<dyn FnOnce(&mut App)>>> = const { RefCell::new(Vec::new()) };
@@ -58,39 +59,28 @@ pub fn passwords_imported(profile: u64, passwords: Passwords, cx: &mut App) {
 }
 
 fn passwords_profile() -> u64 {
-    let space = unsafe { bc::bc_window_space(front().0) };
-    if space != 0 && name(bc::bc_space_agent, space).is_empty() {
-        return unsafe { bc::bc_space_profile(space) };
+    let space = bc_safe::window_space(front().0);
+    if space != 0 && bc_safe::space_agent(space).is_empty() {
+        return bc_safe::space_profile(space);
     }
-    ids(bc::bc_profiles).first().copied().unwrap_or(0)
+    bc_safe::profiles().first().copied().unwrap_or(0)
 }
 
 pub struct CoreImport;
-
-fn of_space(
-    copy: unsafe extern "C" fn(bc::bc_id, *mut bc::bc_id, usize) -> usize,
-    space: u64,
-) -> Vec<u64> {
-    let count = unsafe { copy(space, std::ptr::null_mut(), 0) };
-    let mut tabs = vec![0; count];
-    let count = unsafe { copy(space, tabs.as_mut_ptr(), tabs.len()) };
-    tabs.truncate(count);
-    tabs
-}
 
 fn rows(pinned: &[(u64, u64)], folder: u64) -> Vec<Row> {
     let inside = pinned.iter().filter(|&&(_, holder)| holder == folder);
     inside
         .map(|&(id, _)| {
-            if unsafe { bc::bc_folder(id, std::ptr::null_mut()) } {
-                let name = name(bc::bc_folder_name, id).to_string();
+            if bc_safe::folder(id).is_some() {
+                let name = bc_safe::folder_name(id);
                 Row::Folder {
                     id,
                     name,
                     rows: rows(pinned, id),
                 }
             } else {
-                Row::Tab(name(bc::bc_tab_pinned_url, id).to_string())
+                Row::Tab(bc_safe::tab_pinned_url(id))
             }
         })
         .collect()
@@ -99,27 +89,22 @@ fn rows(pinned: &[(u64, u64)], folder: u64) -> Vec<Row> {
 fn open_in(space: u64, url: &str) -> u64 {
     let window = front().0;
     let tab = open_tab_behind(window, url, true);
-    let shown = unsafe { bc::bc_window_space(window) };
+    let shown = bc_safe::window_space(window);
     if tab == 0 || shown == space {
         return tab;
     }
-    let same_profile = unsafe { bc::bc_space_profile(shown) == bc::bc_space_profile(space) };
-    unsafe { bc::bc_tab_move_to_space(tab, space) };
+    let same_profile = bc_safe::space_profile(shown) == bc_safe::space_profile(space);
+    bc_safe::tab_move_to_space(tab, space);
     if same_profile {
         return tab;
     }
-    of_space(bc::bc_space_today, space)
-        .first()
-        .copied()
-        .unwrap_or(0)
+    bc_safe::space_today(space).first().copied().unwrap_or(0)
 }
 
 fn keep(id: u64, tab: &Tab) {
-    let url = CString::new(tab.url.as_str()).unwrap_or_default();
-    unsafe { bc::bc_tab_set_pinned_url(id, url.as_ptr()) };
+    bc_safe::tab_set_pinned_url(id, &tab.url);
     if !tab.name.is_empty() {
-        let name = CString::new(tab.name.as_str()).unwrap_or_default();
-        unsafe { bc::bc_tab_rename(id, name.as_ptr()) };
+        bc_safe::tab_rename(id, &tab.name);
     }
 }
 
@@ -202,38 +187,33 @@ impl browser::import::Host for CoreImport {
                 .as_ref()
                 .map(|shell| shell.read(cx).page(tab).url.to_string())
         };
-        let profiles = ids(bc::bc_profiles)
+        let profiles = bc_safe::profiles()
             .into_iter()
-            .map(|profile| (profile, name(bc::bc_profile_name, profile).to_string()))
+            .map(|profile| (profile, bc_safe::profile_name(profile)))
             .collect();
-        let spaces = ids(bc::bc_spaces)
+        let spaces = bc_safe::spaces()
             .into_iter()
-            .filter(|&space| name(bc::bc_space_agent, space).is_empty())
+            .filter(|&space| bc_safe::space_agent(space).is_empty())
             .map(|space| {
-                let pinned: Vec<(u64, u64)> = of_space(bc::bc_space_pinned, space)
+                let pinned: Vec<(u64, u64)> = bc_safe::space_pinned(space)
                     .into_iter()
-                    .map(|id| (id, unsafe { bc::bc_folder_of(id) }))
+                    .map(|id| (id, bc_safe::folder_of(id)))
                     .collect();
                 ExistingSpace {
                     id: space,
-                    name: name(bc::bc_space_name, space).to_string(),
-                    profile: unsafe { bc::bc_space_profile(space) },
+                    name: bc_safe::space_name(space),
+                    profile: bc_safe::space_profile(space),
                     pinned: rows(&pinned, 0),
-                    today: of_space(bc::bc_space_today, space)
+                    today: bc_safe::space_today(space)
                         .into_iter()
                         .filter_map(&url)
                         .collect(),
                 }
             })
             .collect();
-        let favorites = ids(bc::bc_favorites)
+        let favorites = bc_safe::favorites()
             .into_iter()
-            .map(|tab| {
-                (
-                    unsafe { bc::bc_tab_profile(tab) },
-                    name(bc::bc_tab_pinned_url, tab).to_string(),
-                )
-            })
+            .map(|tab| (bc_safe::tab_profile(tab), bc_safe::tab_pinned_url(tab)))
             .collect();
         let rules = crate::link_rules_host::CoreLinkRules.rules();
         Existing {
@@ -246,41 +226,35 @@ impl browser::import::Host for CoreImport {
     }
 
     fn create_profile(&self, name: &str) -> u64 {
-        let name = CString::new(name).unwrap_or_default();
-        unsafe { bc::bc_profile_create(name.as_ptr()) }
+        bc_safe::profile_create(name)
     }
 
     fn create_space(&self, name: &str, icon: &str, theme: Option<&Theme>) -> u64 {
         let space = crate::create_space(name, 0);
-        let icon = CString::new(icon).unwrap_or_default();
-        unsafe { bc::bc_space_set_icon(space, icon.as_ptr()) };
+        bc_safe::space_set_icon(space, icon);
         if let Some(theme) = theme {
-            let text = CString::new(theme.to_text()).unwrap_or_default();
-            unsafe {
-                bc::bc_space_set_theme(space, text.as_ptr());
-                bc::bc_space_set_color(space, true, theme.main_color());
-            }
+            bc_safe::space_set_theme(space, &theme.to_text());
+            bc_safe::space_set_color(space, true, theme.main_color());
         }
         space
     }
 
     fn set_space_profile(&self, space: u64, profile: u64) {
-        unsafe { bc::bc_space_set_profile(space, profile) };
+        bc_safe::space_set_profile(space, profile);
     }
 
     fn space_profile(&self, space: u64) -> u64 {
-        unsafe { bc::bc_space_profile(space) }
+        bc_safe::space_profile(space)
     }
 
     fn create_folder(&self, space: u64, folder: u64, name: &str) -> u64 {
-        let name = CString::new(name).unwrap_or_default();
-        unsafe { bc::bc_folder_create(space, name.as_ptr(), folder, usize::MAX) }
+        bc_safe::folder_create(space, name, folder, usize::MAX)
     }
 
     fn add_pinned(&self, space: u64, folder: u64, tab: &Tab) {
         let id = open_in(space, &tab.url);
         if id != 0 {
-            unsafe { bc::bc_tab_move(id, true, folder, usize::MAX) };
+            bc_safe::tab_move(id, true, folder, usize::MAX);
             keep(id, tab);
         }
     }
@@ -293,10 +267,10 @@ impl browser::import::Host for CoreImport {
                 continue;
             }
             if first == 0 {
-                unsafe { bc::bc_tab_move(id, true, folder, usize::MAX) };
+                bc_safe::tab_move(id, true, folder, usize::MAX);
                 first = id;
             } else {
-                unsafe { bc::bc_tab_split_with(id, first, false) };
+                bc_safe::tab_split_with(id, first, false);
             }
             keep(id, tab);
         }
@@ -304,22 +278,20 @@ impl browser::import::Host for CoreImport {
             return;
         }
         if !split.name.is_empty() {
-            let name = CString::new(split.name.as_str()).unwrap_or_default();
-            unsafe { bc::bc_tab_set_split_name(first, name.as_ptr()) };
+            bc_safe::tab_set_split_name(first, &split.name);
         }
         if !split.icon.is_empty() {
-            let icon = CString::new(split.icon.as_str()).unwrap_or_default();
-            unsafe { bc::bc_tab_set_split_icon(first, icon.as_ptr()) };
+            bc_safe::tab_set_split_icon(first, &split.icon);
         }
         if split.stacked {
-            unsafe { bc::bc_tab_set_split_stacked(first, true) };
+            bc_safe::tab_set_split_stacked(first, true);
         }
     }
 
     fn add_favorite(&self, space: u64, tab: &Tab) {
         let id = open_in(space, &tab.url);
         if id != 0 {
-            unsafe { bc::bc_tab_move_to_favorites(id, usize::MAX) };
+            bc_safe::tab_move_to_favorites(id, usize::MAX);
             keep(id, tab);
         }
     }
@@ -339,7 +311,7 @@ impl browser::import::Host for CoreImport {
     }
 
     fn profile_loaded(&self, profile: u64) -> bool {
-        ids(bc::bc_profiles).contains(&profile)
+        bc_safe::profiles().contains(&profile)
     }
 
     fn add_history(
@@ -348,25 +320,7 @@ impl browser::import::Host for CoreImport {
         pages: &[Page],
         then: Box<dyn FnOnce(usize, &mut App)>,
     ) -> bool {
-        let text: Vec<(CString, CString, &Page)> = pages
-            .iter()
-            .filter_map(|page| {
-                let url = CString::new(page.url.as_str()).ok()?;
-                let title = CString::new(page.title.as_str()).unwrap_or_default();
-                Some((url, title, page))
-            })
-            .collect();
-        let rows: Vec<bc::bc_history_page> = text
-            .iter()
-            .map(|(url, title, page)| bc::bc_history_page {
-                url: url.as_ptr(),
-                title: title.as_ptr(),
-                last_visit: page.last_visit,
-                visits: page.visits.min(i32::MAX as u32) as i32,
-                typed: page.typed.min(i32::MAX as u32) as i32,
-            })
-            .collect();
-        let started = unsafe { bc::bc_profile_add_history(profile, rows.as_ptr(), rows.len()) };
+        let started = bc_safe::profile_add_history(profile, pages);
         if started {
             HISTORY.with_borrow_mut(|waiting| waiting.push_back(then));
         }
@@ -379,34 +333,7 @@ impl browser::import::Host for CoreImport {
         addresses: &[Address],
         then: Box<dyn FnOnce(usize, &mut App)>,
     ) -> bool {
-        let values: Vec<Vec<(i32, CString, i32)>> = (addresses.iter())
-            .map(|address| {
-                (address.fields.iter())
-                    .filter_map(|field| {
-                        let value = CString::new(field.value.as_str()).ok()?;
-                        Some((field.kind, value, field.status))
-                    })
-                    .collect()
-            })
-            .collect();
-        let fields: Vec<Vec<bc::bc_address_field>> = (values.iter())
-            .map(|address| {
-                (address.iter())
-                    .map(|(kind, value, status)| bc::bc_address_field {
-                        type_: *kind,
-                        value: value.as_ptr(),
-                        status: *status,
-                    })
-                    .collect()
-            })
-            .collect();
-        let rows: Vec<bc::bc_address> = (fields.iter())
-            .map(|fields| bc::bc_address {
-                fields: fields.as_ptr(),
-                count: fields.len(),
-            })
-            .collect();
-        let started = unsafe { bc::bc_profile_add_addresses(profile, rows.as_ptr(), rows.len()) };
+        let started = bc_safe::profile_add_addresses(profile, addresses);
         if started {
             ADDRESSES.with_borrow_mut(|waiting| waiting.push_back(then));
         }
@@ -454,10 +381,10 @@ impl browser::import::Host for CoreImport {
 
     fn import_passwords(&self, file: &Path, then: Box<dyn FnOnce(Passwords, &mut App)>) -> bool {
         let profile = passwords_profile();
-        let Ok(path) = CString::new(file.to_string_lossy().as_bytes()) else {
+        let Some(started) = bc_safe::profile_import_passwords(profile, &file.to_string_lossy())
+        else {
             return false;
         };
-        let started = unsafe { bc::bc_profile_import_passwords(profile, path.as_ptr()) };
         if started {
             PASSWORDS.with_borrow_mut(|waiting| waiting.push((profile, then)));
         }
@@ -465,8 +392,8 @@ impl browser::import::Host for CoreImport {
     }
 
     fn passwords_profile(&self) -> Option<String> {
-        let profiles = ids(bc::bc_profiles);
-        (profiles.len() > 1).then(|| name(bc::bc_profile_name, passwords_profile()).to_string())
+        let profiles = bc_safe::profiles();
+        (profiles.len() > 1).then(|| bc_safe::profile_name(passwords_profile()))
     }
 
     fn open_store_page(&self, url: &str) {

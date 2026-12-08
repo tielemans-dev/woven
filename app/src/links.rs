@@ -1,4 +1,5 @@
 use super::*;
+use browser::bc_safe;
 
 pub(crate) const CLEAR_BROWSING_DATA: &str = "chrome://settings/clearBrowserData";
 
@@ -90,19 +91,18 @@ fn open_in_window(window: bc::bc_id, profile: bc::bc_id, url: &str) {
     if window == 0 {
         return;
     }
-    let users = |space: bc::bc_id| space != 0 && name(bc::bc_space_agent, space).is_empty();
-    let theirs =
-        |space: bc::bc_id| users(space) && unsafe { bc::bc_space_profile(space) } == profile;
-    let shown = unsafe { bc::bc_window_space(window) };
+    let users = |space: bc::bc_id| space != 0 && bc_safe::space_agent(space).is_empty();
+    let theirs = |space: bc::bc_id| users(space) && bc_safe::space_profile(space) == profile;
+    let shown = bc_safe::window_space(window);
     let space = match theirs(shown) {
         true => Some(shown),
-        false => ids(bc::bc_spaces).into_iter().find(|&space| theirs(space)),
+        false => bc_safe::spaces().into_iter().find(|&space| theirs(space)),
     };
     let Some(space) = space.or(users(shown).then_some(shown)) else {
         return;
     };
     if space != shown {
-        unsafe { bc::bc_window_show_space(window, space) };
+        bc_safe::window_show_space(window, space);
     }
     open_tab(window, url);
 }
@@ -136,7 +136,7 @@ pub(crate) fn open_link_in(
 ) -> (bc::bc_id, u64, bc::bc_id) {
     let showing = (routed != 0).then(|| {
         WINDOWS.with_borrow(|windows| {
-            let shows = |w: &&BrowserWindow| unsafe { bc::bc_window_space(w.id) } == routed;
+            let shows = |w: &&BrowserWindow| bc_safe::window_space(w.id) == routed;
             windows
                 .iter()
                 .filter(|w| w.regular())
@@ -152,19 +152,19 @@ pub(crate) fn open_link_in(
     if space == 0 {
         return (window, 0, 0);
     }
-    if space != unsafe { bc::bc_window_space(window) } {
-        unsafe { bc::bc_window_show_space(window, space) };
+    if space != bc_safe::window_space(window) {
+        bc_safe::window_show_space(window, space);
     }
     let tab = open_tab_behind(window, url, false);
     if tab != 0 {
-        unsafe { bc::bc_window_select(window, tab) };
+        bc_safe::window_select(window, tab);
     }
     (window, tab, space)
 }
 
 pub(crate) fn users_space_of(window: bc::bc_id) -> bc::bc_id {
-    let users = |space: bc::bc_id| space != 0 && name(bc::bc_space_agent, space).is_empty();
-    let shown = unsafe { bc::bc_window_space(window) };
+    let users = |space: bc::bc_id| space != 0 && bc_safe::space_agent(space).is_empty();
+    let shown = bc_safe::window_space(window);
     if users(shown) {
         return shown;
     }
@@ -174,7 +174,7 @@ pub(crate) fn users_space_of(window: bc::bc_id) -> bc::bc_id {
             .find(|w| w.id == window)
             .map_or(0, |w| w.users_space)
     });
-    let spaces = ids(bc::bc_spaces);
+    let spaces = bc_safe::spaces();
     match spaces.contains(&last) && users(last) {
         true => last,
         false => spaces.into_iter().find(|&space| users(space)).unwrap_or(0),

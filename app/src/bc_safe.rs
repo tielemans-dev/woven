@@ -1,6 +1,7 @@
-use std::ffi::{CString, c_char, c_void};
+use std::ffi::{CStr, CString, c_char, c_void};
 
 use crate::bc;
+use crate::import::found::{Address, Page};
 
 pub use bc::bc_id as Id;
 pub use bc::bc_rect as Rect;
@@ -557,6 +558,229 @@ pub fn site_controls_close() {
     unsafe { bc::bc_site_controls_close() }
 }
 
+pub fn tab_pinned_url(tab: Id) -> String {
+    text_of(bc::bc_tab_pinned_url, tab)
+}
+
+pub fn ad_blocking_off_sites(profile: Id) -> String {
+    text_of(bc::bc_ad_blocking_off_sites, profile)
+}
+
+pub fn tab_set_pinned_url(tab: Id, url: &str) {
+    let url = c_text_or_blank(url);
+    unsafe { bc::bc_tab_set_pinned_url(tab, url.as_ptr()) }
+}
+
+pub fn tab_rename(tab: Id, name: &str) {
+    let name = c_text_or_blank(name);
+    unsafe { bc::bc_tab_rename(tab, name.as_ptr()) }
+}
+
+pub fn profile_create(name: &str) -> Id {
+    let name = c_text_or_blank(name);
+    unsafe { bc::bc_profile_create(name.as_ptr()) }
+}
+
+pub fn space_set_icon(space: Id, icon: &str) {
+    let icon = c_text_or_blank(icon);
+    unsafe { bc::bc_space_set_icon(space, icon.as_ptr()) }
+}
+
+pub fn space_set_theme(space: Id, theme: &str) {
+    let theme = c_text_or_blank(theme);
+    unsafe { bc::bc_space_set_theme(space, theme.as_ptr()) }
+}
+
+pub fn space_set_color(space: Id, has_color: bool, color: u32) {
+    unsafe { bc::bc_space_set_color(space, has_color, color) }
+}
+
+pub fn space_set_profile(space: Id, profile: Id) -> bool {
+    unsafe { bc::bc_space_set_profile(space, profile) }
+}
+
+pub fn folder_create(space: Id, name: &str, folder: Id, index: usize) -> Id {
+    let name = c_text_or_blank(name);
+    unsafe { bc::bc_folder_create(space, name.as_ptr(), folder, index) }
+}
+
+pub fn tab_move(tab: Id, pinned: bool, folder: Id, index: usize) {
+    unsafe { bc::bc_tab_move(tab, pinned, folder, index) }
+}
+
+pub fn tab_move_to_favorites(tab: Id, index: usize) {
+    unsafe { bc::bc_tab_move_to_favorites(tab, index) }
+}
+
+pub fn tab_move_to_space(tab: Id, space: Id) {
+    unsafe { bc::bc_tab_move_to_space(tab, space) }
+}
+
+pub fn tab_set_split_name(tab: Id, name: &str) -> bool {
+    let name = c_text_or_blank(name);
+    unsafe { bc::bc_tab_set_split_name(tab, name.as_ptr()) }
+}
+
+pub fn tab_set_split_icon(tab: Id, icon: &str) -> bool {
+    let icon = c_text_or_blank(icon);
+    unsafe { bc::bc_tab_set_split_icon(tab, icon.as_ptr()) }
+}
+
+pub fn tab_set_split_stacked(tab: Id, stacked: bool) -> bool {
+    unsafe { bc::bc_tab_set_split_stacked(tab, stacked) }
+}
+
+fn history_text(pages: &[Page]) -> Vec<(CString, CString, &Page)> {
+    pages
+        .iter()
+        .filter_map(|page| {
+            let url = c_text(&page.url)?;
+            let title = c_text_or_blank(&page.title);
+            Some((url, title, page))
+        })
+        .collect()
+}
+
+pub fn profile_add_history(profile: Id, pages: &[Page]) -> bool {
+    let text = history_text(pages);
+    let rows: Vec<bc::bc_history_page> = text
+        .iter()
+        .map(|(url, title, page)| bc::bc_history_page {
+            url: url.as_ptr(),
+            title: title.as_ptr(),
+            last_visit: page.last_visit,
+            visits: page.visits.min(i32::MAX as u32) as i32,
+            typed: page.typed.min(i32::MAX as u32) as i32,
+        })
+        .collect();
+    unsafe { bc::bc_profile_add_history(profile, rows.as_ptr(), rows.len()) }
+}
+
+pub fn profile_add_addresses(profile: Id, addresses: &[Address]) -> bool {
+    let values: Vec<Vec<(i32, CString, i32)>> = (addresses.iter())
+        .map(|address| {
+            (address.fields.iter())
+                .filter_map(|field| {
+                    let value = c_text(&field.value)?;
+                    Some((field.kind, value, field.status))
+                })
+                .collect()
+        })
+        .collect();
+    let fields: Vec<Vec<bc::bc_address_field>> = (values.iter())
+        .map(|address| {
+            (address.iter())
+                .map(|(kind, value, status)| bc::bc_address_field {
+                    type_: *kind,
+                    value: value.as_ptr(),
+                    status: *status,
+                })
+                .collect()
+        })
+        .collect();
+    let rows: Vec<bc::bc_address> = (fields.iter())
+        .map(|fields| bc::bc_address {
+            fields: fields.as_ptr(),
+            count: fields.len(),
+        })
+        .collect();
+    unsafe { bc::bc_profile_add_addresses(profile, rows.as_ptr(), rows.len()) }
+}
+
+pub fn profile_import_passwords(profile: Id, path: &str) -> Option<bool> {
+    let path = c_text(path)?;
+    Some(unsafe { bc::bc_profile_import_passwords(profile, path.as_ptr()) })
+}
+
+pub fn tab_show_in(tab: Id, view: *mut c_void, frame: Rect, corner_radius: f64) {
+    unsafe { bc::bc_tab_show_in(tab, view, frame, corner_radius) }
+}
+
+pub fn tab_open_preview(opener: Id, url: &CStr, frame: Rect) -> Id {
+    unsafe { bc::bc_tab_open_preview(opener, url.as_ptr(), frame) }
+}
+
+pub fn tab_stop(tab: Id) {
+    unsafe { bc::bc_tab_stop(tab) }
+}
+
+pub fn tab_close(tab: Id, split: bool) {
+    unsafe { bc::bc_tab_close(tab, split) }
+}
+
+pub fn tab_go_back(tab: Id) {
+    unsafe { bc::bc_tab_go_back(tab) }
+}
+
+pub fn tab_go_forward(tab: Id) {
+    unsafe { bc::bc_tab_go_forward(tab) }
+}
+
+pub fn tab_reload(tab: Id, bypass_cache: bool) {
+    unsafe { bc::bc_tab_reload(tab, bypass_cache) }
+}
+
+pub fn window_keep_preview(window: Id, tab: Id) {
+    unsafe { bc::bc_window_keep_preview(window, tab) }
+}
+
+pub fn window_keep_archived_preview(window: Id, tab: Id, archived: Id) {
+    unsafe { bc::bc_window_keep_archived_preview(window, tab, archived) }
+}
+
+pub fn window_take_tab(window: Id, tab: Id) -> Id {
+    unsafe { bc::bc_window_take_tab(window, tab) }
+}
+
+pub fn window_activate(window: Id) {
+    unsafe { bc::bc_window_activate(window) }
+}
+
+pub fn window_reopen_tab(window: Id, closed: Id) -> Id {
+    unsafe { bc::bc_window_reopen_tab(window, closed) }
+}
+
+pub fn tab_reset_site_permissions(tab: Id) {
+    unsafe { bc::bc_tab_reset_site_permissions(tab) }
+}
+
+pub fn tab_remove_site_device(tab: Id, index: usize) {
+    unsafe { bc::bc_tab_remove_site_device(tab, index) }
+}
+
+pub fn tab_set_developer_mode(tab: Id, on: bool) {
+    unsafe { bc::bc_tab_set_developer_mode(tab, on) }
+}
+
+pub fn tab_set_ad_blocking(tab: Id, on: bool) {
+    unsafe { bc::bc_tab_set_ad_blocking(tab, on) }
+}
+
+pub fn tab_show_certificate(tab: Id) {
+    unsafe { bc::bc_tab_show_certificate(tab) }
+}
+
+pub fn tab_answer_offer(tab: Id, answer: i32, username: &str) {
+    let username = c_text_or_blank(username);
+    unsafe { bc::bc_tab_answer_offer(tab, answer, username.as_ptr()) }
+}
+
+pub fn answer_crash_report(send: bool) {
+    unsafe { bc::bc_answer_crash_report(send) }
+}
+
+pub fn tab_link_card(tab: Id) -> u64 {
+    unsafe { bc::bc_tab_link_card(tab) }
+}
+
+pub fn link_card_picture(card: u64, url: &CStr) {
+    unsafe { bc::bc_link_card_picture(card, url.as_ptr()) }
+}
+
+pub fn link_card_cancel(card: u64) {
+    unsafe { bc::bc_link_card_cancel(card) }
+}
+
 macro_rules! prefs {
     ($($get:ident = $c_get:ident, $set:ident = $c_set:ident: $kind:ty;)*) => {$(
         pub fn $get() -> $kind {
@@ -709,6 +933,34 @@ mod tests {
                 bc::BC_SITE_ALLOW as i32,
                 bc::BC_SITE_BLOCK as i32,
                 bc::BC_SITE_ASK as i32
+            ]
+        );
+    }
+
+    #[test]
+    fn history_without_a_sendable_url_is_dropped_and_a_bad_title_goes_blank() {
+        let page = |url: &str, title: &str| Page {
+            url: url.into(),
+            title: title.into(),
+            last_visit: 0,
+            visits: 1,
+            typed: 0,
+        };
+        let pages = [
+            page("https://a.example", "A"),
+            page("https://b\0.example", "B"),
+            page("https://c.example", "C\0"),
+        ];
+        let text = history_text(&pages);
+        let sent: Vec<_> = text
+            .iter()
+            .map(|(url, title, _)| (url.as_bytes(), title.as_bytes()))
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                (&b"https://a.example"[..], &b"A"[..]),
+                (&b"https://c.example"[..], &b""[..])
             ]
         );
     }

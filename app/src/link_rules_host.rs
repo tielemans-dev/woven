@@ -1,12 +1,13 @@
 use std::cell::{Cell, RefCell};
 
+use browser::bc_safe;
 use browser::link_rules::{Host, LITTLE, Rules};
 use browser::log;
 use browser::menu::Look;
 use browser::shell::MenuEntry;
 use gpui::{App, Pixels, Point, SharedString, Window};
 
-use crate::{bc, ids, name, ns_view};
+use crate::ns_view;
 
 thread_local! {
     static RULES: RefCell<Rules> = RefCell::new(Rules::default());
@@ -19,8 +20,8 @@ fn path() -> String {
 }
 
 fn users_spaces() -> Vec<u64> {
-    let users = |space: &u64| name(bc::bc_space_agent, *space).is_empty();
-    ids(bc::bc_spaces).into_iter().filter(users).collect()
+    let users = |space: &u64| bc_safe::space_agent(*space).is_empty();
+    bc_safe::spaces().into_iter().filter(users).collect()
 }
 
 pub fn read() {
@@ -49,7 +50,7 @@ pub fn save() {
 }
 
 pub fn route(url: &str) -> u64 {
-    let little = unsafe { crate::bc::bc_little_windows() };
+    let little = bc_safe::little_windows();
     let (space, rule) = RULES.with_borrow(|rules| rules.route_with(url, &users_spaces(), little));
     if let Some(rule) = rule {
         let place = match space {
@@ -74,12 +75,12 @@ pub struct CoreLinkRules;
 
 impl Host for CoreLinkRules {
     fn little_windows(&self) -> bool {
-        unsafe { bc::bc_little_windows() }
+        bc_safe::little_windows()
     }
 
     fn spaces(&self) -> Vec<(u64, SharedString)> {
         (users_spaces().into_iter())
-            .map(|space| (space, name(bc::bc_space_name, space)))
+            .map(|space| (space, bc_safe::space_name(space).into()))
             .collect()
     }
 
