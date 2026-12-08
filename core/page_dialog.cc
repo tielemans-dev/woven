@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -10,6 +11,7 @@
 #include "base/task/single_thread_task_runner.h"
 #include "browser_core/agent_page.h"
 #include "browser_core/host.h"
+#include "browser_core/page_dialog_take.h"
 
 namespace browser_core {
 
@@ -55,16 +57,15 @@ void PageDialog::Withdraw(bc_id dialog) {
 }
 
 void PageDialog::Answer(bc_id tab, bc_id dialog, Reply reply) {
-  std::vector<Asked>& dialogs = Dialogs();
-  auto found = std::ranges::find(dialogs, dialog, &Asked::id);
-  if (found == dialogs.end() || found->tab != tab) {
+  std::optional<Asked> asked = page_dialog_take::Take(Dialogs(), dialog, tab);
+  if (!asked) {
     return;
   }
-  Answered answered = std::move(found->answered);
-  dialogs.erase(found);
   Changed(tab);
-  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
-      FROM_HERE, base::BindOnce(std::move(answered), std::move(reply)));
+  // Run inside the call, so a press right after the answer finds a page that
+  // already has it. The entry is out of the list first: the page can ask again
+  // or close its tab from here.
+  std::move(asked->answered).Run(reply);
 }
 
 bool PageDialog::Unanswered(bc_id dialog) {

@@ -561,6 +561,10 @@ source_set("share_snapshot") {
   ]
 }
 
+source_set("page_dialog_take") {
+  sources = [ "page_dialog_take.h" ]
+}
+
 source_set("dialog_take_back_rule") {
   sources = [ "dialog_take_back_rule.h" ]
 }
@@ -1302,6 +1306,7 @@ source_set("browser_core") {
     ":handed_history",
     ":handed_place",
     ":dialog_take_back_rule",
+    ":page_dialog_take",
     ":overlay_lend",
     ":live_folder_rule",
     ":pinned_url",
@@ -1739,6 +1744,7 @@ test("browser_core_unittests") {
     "boost_script_unittest.cc",
     "clear_both_engines_unittest.cc",
     "dialog_take_back_rule_unittest.cc",
+    "page_dialog_take_unittest.cc",
     "history_removal_unittest.cc",
     "idle_check_unittest.cc",
 
@@ -1809,6 +1815,7 @@ test("browser_core_unittests") {
     ":session_keep_rule",
     ":tile_rule",
     ":dialog_take_back_rule",
+    ":page_dialog_take",
     ":overlay_lend",
     ":live_folder_rule",
     ":native_ad_block_lists",
