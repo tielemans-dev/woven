@@ -3,6 +3,9 @@
 // answers with FaviconDatabase::FindBestPageURLForHost. This locks in what that lookup matches: a
 // kept page of the same site on its default port, and not one on another port.
 
+#include <optional>
+#include <utility>
+
 #include "base/files/scoped_temp_dir.h"
 #include "base/test/task_environment.h"
 #include "components/favicon/core/favicon_database.h"
@@ -22,10 +25,14 @@ class SystemPageFaviconTest : public testing::Test {
 
   // Keeps an icon for `page`, as the core does once a page's icon decodes.
   void Keep(const GURL& page) {
-    const favicon::FaviconID icon =
+    const favicon_base::FaviconID icon =
         db_.AddFavicon(GURL("http://example.com/icon.png"), favicon_base::IconType::kFavicon);
     ASSERT_NE(0, icon);
-    ASSERT_NE(0, db_.AddIconMapping(page, icon));
+    ASSERT_NE(0, db_.AddIconMapping(page, icon, favicon::PageUrlType::kRegular));
+  }
+
+  std::optional<std::pair<GURL, favicon::PageUrlType>> Find(const GURL& page) {
+    return db_.FindBestPageURLForHost(page, {favicon_base::IconType::kFavicon});
   }
 
   base::test::TaskEnvironment task_environment_;
@@ -35,13 +42,14 @@ class SystemPageFaviconTest : public testing::Test {
 
 TEST_F(SystemPageFaviconTest, APageOfTheSiteOnItsDefaultPortFindsTheKeptIcon) {
   Keep(GURL("http://example.com/a"));
-  EXPECT_EQ(GURL("http://example.com/a"),
-            db_.FindBestPageURLForHost(GURL("http://example.com/b")));
+  const auto found = Find(GURL("http://example.com/b"));
+  ASSERT_TRUE(found.has_value());
+  EXPECT_EQ(GURL("http://example.com/a"), found->first);
 }
 
 TEST_F(SystemPageFaviconTest, APageOnAnotherPortDoesNotFindTheKeptIcon) {
   Keep(GURL("http://example.com/a"));
-  EXPECT_TRUE(db_.FindBestPageURLForHost(GURL("http://example.com:8080/b")).is_empty());
+  EXPECT_TRUE(!Find(GURL("http://example.com:8080/b")).has_value());
 }
 
 }  // namespace
