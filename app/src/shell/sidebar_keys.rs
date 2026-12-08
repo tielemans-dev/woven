@@ -46,7 +46,6 @@ impl Shell {
             return;
         };
         self.take_keyboard(cx);
-        self.focus_keys = true;
         self.key_row(row, cx);
     }
 
@@ -67,6 +66,7 @@ impl Shell {
 
     pub(super) fn key_row(&mut self, row: u64, cx: &mut Context<Self>) {
         self.keyed = Some(row);
+        self.focus_keys = true;
         self.leave_menu_keys("sidebar", cx);
         match row {
             NEW_TAB => self.scroll_to_slot(Slot::NewTab, "new tab"),
