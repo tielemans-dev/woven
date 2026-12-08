@@ -794,7 +794,7 @@ pub(super) fn peek(window: bc::bc_id, shown: Option<Peek>, host: Rc<dyn PeekHost
     });
 }
 
-pub(super) fn peek_note(window: bc::bc_id, note: Option<SharedString>, cx: &mut App) {
+pub(super) fn peek_note(window: bc::bc_id, note: Option<gpui::SharedString>, cx: &mut App) {
     let Some(pill) = pill_of(window) else {
         return;
     };
