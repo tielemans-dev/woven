@@ -100,16 +100,16 @@ fn each_check_in_site_controls_sets_the_sites_profile_list_and_settings_removes_
 }
 
 #[gpui::test]
-fn the_off_check_takes_off_every_entry_that_covers_the_site(cx: &mut TestAppContext) {
+fn the_off_check_takes_off_the_entry_that_covers_the_site_and_no_other(cx: &mut TestAppContext) {
     let (agents, _browser) = two(cx);
     agents.update(cx, |agents, cx| {
-        agents.fence("Default", "example", cx);
+        agents.fence("Default", "other.example", cx);
         agents.fence("Default", "shop.example", cx);
     });
     assert_eq!(checks(&agents, 130, cx).0, Some(true));
     agents.update(cx, |agents, cx| agents.fence_tab(130, false, cx));
     assert_eq!(checks(&agents, 130, cx).0, Some(false));
-    assert!(fenced(&agents, "Default", cx).is_empty());
+    assert_eq!(fenced(&agents, "Default", cx), ["other.example"]);
 }
 
 #[gpui::test]

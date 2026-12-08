@@ -244,9 +244,13 @@ impl World<'_> {
                 self.policy.tier = tier;
             }
             Step::Fence(on) => {
-                self.agents.update(self.cx, |agents, cx| match on {
-                    true => drop(agents.fence("Default", FENCED, cx)),
-                    false => agents.unfence("Default", FENCED, cx),
+                self.agents.update(self.cx, |agents, cx| {
+                    for profile in ["Default", OTHER_PROFILE] {
+                        match on {
+                            true => drop(agents.fence(profile, FENCED, cx)),
+                            false => agents.unfence(profile, FENCED, cx),
+                        }
+                    }
                 });
                 self.policy.fenced = on;
             }
