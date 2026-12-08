@@ -914,7 +914,7 @@ elif windows; then
   overshoot
   send place $frame
 else
-  echo "SKIP: the overshoot at the window's edge, as the Mac's driver can't move the pointer out (#4076)"
+  overshoot
 fi
 send move 400 300
 send move 0 300

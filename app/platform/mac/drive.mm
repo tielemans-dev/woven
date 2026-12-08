@@ -329,7 +329,24 @@ void PostPip(NSWindow* window, NSEventType type, double x, double y) {
   PostMouse(window, type, in.x, NSHeight(window.frame) - in.y, 1);
 }
 
-void TrackMove(NSView* view, NSEvent* move, NSView* hit) {
+// Where the last move left the pointer, in its window's coordinates, so the next move can tell
+// which tracking areas it left and entered. Weak, so a closed window forgets it.
+__weak NSWindow* g_moved_in;
+NSPoint g_moved_at;
+
+NSEvent* EnterExit(NSEventType type, NSEvent* move) {
+  return [NSEvent enterExitEventWithType:type
+                                location:move.locationInWindow
+                           modifierFlags:0
+                               timestamp:move.timestamp
+                            windowNumber:move.windowNumber
+                                 context:nil
+                             eventNumber:0
+                          trackingNumber:0
+                                userData:nullptr];
+}
+
+void TrackMove(NSView* view, NSEvent* move, NSView* hit, const NSPoint* last) {
   if (view.hiddenOrHasHiddenAncestor) {
     return;
   }
@@ -342,13 +359,22 @@ void TrackMove(NSView* view, NSEvent* move, NSView* hit) {
                   (options & NSTrackingActiveInKeyWindow && view.window.keyWindow) ||
                   (options & NSTrackingActiveWhenFirstResponder &&
                    view.window.firstResponder == view);
-    if (options & NSTrackingMouseMoved && active && NSPointInRect(at, rect) &&
-        area.owner != hit && [area.owner respondsToSelector:@selector(mouseMoved:)]) {
+    const bool holds = NSPointInRect(at, rect);
+    if (options & NSTrackingMouseEnteredAndExited && active && last) {
+      const bool held = NSPointInRect([view convertPoint:*last fromView:nil], rect);
+      if (held && !holds && [area.owner respondsToSelector:@selector(mouseExited:)]) {
+        [area.owner mouseExited:EnterExit(NSEventTypeMouseExited, move)];
+      } else if (!held && holds && [area.owner respondsToSelector:@selector(mouseEntered:)]) {
+        [area.owner mouseEntered:EnterExit(NSEventTypeMouseEntered, move)];
+      }
+    }
+    if (options & NSTrackingMouseMoved && active && holds && area.owner != hit &&
+        [area.owner respondsToSelector:@selector(mouseMoved:)]) {
       [area.owner mouseMoved:move];
     }
   }
   for (NSView* subview in view.subviews) {
-    TrackMove(subview, move, hit);
+    TrackMove(subview, move, hit, last);
   }
 }
 
@@ -416,7 +442,10 @@ void MoveIn(NSWindow* target, double x, double y) {
       [content hitTest:[content.superview convertPoint:move.locationInWindow fromView:nil]];
   Pointed(target, move.locationInWindow);
   [hit mouseMoved:move];
-  TrackMove(content, move, hit);
+  const NSPoint last = g_moved_at;
+  TrackMove(content, move, hit, g_moved_in == target ? &last : nullptr);
+  g_moved_in = target;
+  g_moved_at = move.locationInWindow;
   [NSApp postEvent:move atStart:NO];
 }
 
