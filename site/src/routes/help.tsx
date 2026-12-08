@@ -199,9 +199,9 @@ function Help() {
         <p>
           Help › Report a Problem… (or the command bar) opens a sheet where you say what happened.
           It shows the details a report carries, woven's version, the engine, your system, how it
-          was installed and whether the sandbox is on, and you can edit them. Continue opens a
-          new issue on GitHub with both filled in. Pages, tabs, history and accounts are never
-          included, and nothing is sent until you submit it. You can also{" "}
+          was installed and whether the sandbox is on, and you can edit them. Continue opens a new
+          issue on GitHub with both filled in. Pages, tabs, history and accounts are never included,
+          and nothing is sent until you submit it. You can also{" "}
           <a href={`${SOURCE}/issues`}>look through the issues</a> others have reported. What woven
           sends and where is on <a href="/privacy">Privacy</a>.
         </p>
