@@ -2738,6 +2738,9 @@ impl Agents {
     }
 
     fn went(&mut self, tab: u64, agent: &str, gone: Gone) {
+        if !matches!(gone, Gone::Closed | Gone::Kept) {
+            self.watch_lost(tab);
+        }
         self.gone.insert(tab, (agent.into(), gone));
         while self.gone.len() > GONE_KEPT {
             let Some(&oldest) = self.gone.keys().min() else {

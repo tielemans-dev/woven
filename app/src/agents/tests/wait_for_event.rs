@@ -244,3 +244,80 @@ fn the_users_answer_to_its_stop_wakes_its_wait(cx: &mut TestAppContext) {
         assert_eq!(answer.try_recv().unwrap(), ToolResult::text(line));
     }
 }
+
+fn page_moves(agents: &Entity<Agents>, url: &str, cx: &mut TestAppContext) {
+    agents.update(cx, |agents, cx| {
+        agents.tab_at(20, url, cx);
+        agents.tab_loaded(20, url, cx);
+    });
+}
+
+fn tab_20_at(browser: &Made, url: &'static str) {
+    for tab in browser
+        .tabs
+        .borrow_mut()
+        .iter_mut()
+        .filter(|tab| tab.0 == 20)
+    {
+        tab.3 = url;
+    }
+}
+
+#[gpui::test]
+fn a_tab_with_the_user_wakes_no_wait_on_its_pages(cx: &mut TestAppContext) {
+    let (agents, _, _) = connected(cx);
+    let events = json!(["tab_loaded", "tab_navigated"]);
+    let named = wait(&agents, json!({ "events": events, "tab": 20 }), cx);
+    let any = wait(&agents, json!({ "events": events }), cx);
+    let reason = json!({ "tab": 20, "reason": "Sign in to example.com" });
+    let handed = call(&agents, "claude-code", "hand_off", reason, cx);
+    page_moves(&agents, "https://accounts.example.com/2fa", cx);
+    assert!(named.try_recv().is_err(), "the user's sign-in woke a wait");
+    assert!(any.try_recv().is_err(), "the user's sign-in woke a wait");
+    agents.update(cx, |agents, cx| agents.hand_back(20, cx));
+    assert!(!handed.try_recv().unwrap().error);
+    page_moves(&agents, "https://www.example.com/account", cx);
+    for answer in [named, any] {
+        assert_eq!(
+            answer.try_recv().unwrap(),
+            ToolResult::text("tab_navigated on tab 20.")
+        );
+    }
+}
+
+#[gpui::test]
+fn a_tab_off_the_web_wakes_no_wait_on_its_pages(cx: &mut TestAppContext) {
+    let (agents, browser, _) = connected(cx);
+    let events = json!(["tab_loaded", "tab_navigated"]);
+    let named = wait(&agents, json!({ "events": events, "tab": 20 }), cx);
+    let any = wait(&agents, json!({ "events": events }), cx);
+    tab_20_at(&browser, "chrome://settings/passwords");
+    page_moves(&agents, "chrome://settings/passwords", cx);
+    assert!(named.try_recv().is_err(), "a page off the web woke a wait");
+    assert!(any.try_recv().is_err(), "a page off the web woke a wait");
+    tab_20_at(&browser, "https://www.example.com/");
+    page_moves(&agents, "https://www.example.com/", cx);
+    assert!(!named.try_recv().unwrap().error);
+    assert!(!any.try_recv().unwrap().error);
+}
+
+#[gpui::test]
+fn a_tab_the_user_took_wakes_no_wait_after(cx: &mut TestAppContext) {
+    let (agents, _, _) = connected(cx);
+    let events = json!(["tab_loaded", "tab_navigated", "tab_closed"]);
+    let named = wait(&agents, json!({ "events": events, "tab": 20 }), cx);
+    let any = wait(&agents, json!({ "events": events }), cx);
+    let taken = wait(&agents, json!({ "events": ["tab_taken"] }), cx);
+    agents.update(cx, |agents, cx| {
+        agents.session_ended("claude-code", 20, "taken back", cx)
+    });
+    assert_eq!(
+        taken.try_recv().unwrap(),
+        ToolResult::text("tab_taken on tab 20.")
+    );
+    page_moves(&agents, "https://www.example.com/mine", cx);
+    agents.update(cx, |agents, cx| agents.tab_closed(20, cx));
+    assert!(named.try_recv().is_err(), "the user's tab woke a wait");
+    assert!(any.try_recv().is_err(), "the user's tab woke a wait");
+    assert_eq!(watching(&agents, cx), 2);
+}

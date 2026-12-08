@@ -64,6 +64,7 @@ pub(in crate::agents) struct Watch {
     pub connection: u64,
     pub tab: Option<u64>,
     tabs: HashSet<u64>,
+    lost: HashSet<u64>,
     events: Vec<Event>,
     entry: u64,
     pub reply: mpsc::Sender<ToolResult>,
@@ -181,6 +182,7 @@ impl AgentTool for WaitForEvent {
             connection,
             tab,
             tabs,
+            lost: HashSet::new(),
             events,
             entry: agents.logged,
             reply,
@@ -197,10 +199,26 @@ impl Agents {
             && self.browser.off_limits(tab, cx).is_none()
     }
 
-    fn watches(&self, watch: &Watch, tab: u64, cx: &gpui::App) -> bool {
-        match watch.tab {
+    fn watches(&self, watch: &Watch, tab: u64, event: Event, cx: &gpui::App) -> bool {
+        if watch.lost.contains(&tab) || !watch.events.contains(&event) {
+            return false;
+        }
+        let named = match watch.tab {
             Some(only) => only == tab,
             None => watch.tabs.contains(&tab) || self.watchable(&watch.agent, tab, cx),
+        };
+        let seen = match event {
+            Event::TabLoaded | Event::TabNavigated => {
+                self.watchable(&watch.agent, tab, cx) && !self.held.contains_key(&tab)
+            }
+            _ => true,
+        };
+        named && seen
+    }
+
+    pub(in crate::agents) fn watch_lost(&mut self, tab: u64) {
+        for watch in self.in_flight.watching.values_mut() {
+            watch.lost.insert(tab);
         }
     }
 
@@ -223,11 +241,19 @@ impl Agents {
         how: &str,
         cx: &mut Context<Self>,
     ) {
+        if event == Event::TabReturned {
+            for watch in self.in_flight.watching.values_mut() {
+                watch.lost.remove(&tab);
+            }
+        }
         let woken: Vec<u64> = (self.in_flight.watching.iter())
-            .filter(|(_, watch)| watch.events.contains(&event) && self.watches(watch, tab, cx))
+            .filter(|(_, watch)| self.watches(watch, tab, event, cx))
             .map(|(&id, _)| id)
             .collect();
         self.wake(woken, event, tab, how, cx);
+        if event == Event::TabTaken {
+            self.watch_lost(tab);
+        }
     }
 
     pub(in crate::agents) fn agent_event(
