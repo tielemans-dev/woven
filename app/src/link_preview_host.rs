@@ -277,11 +277,22 @@ pub(crate) unsafe extern "C" fn tab_link_to_preview(
     update_tab_window(tab, |shell, cx| shell.preview_link(tab, url, at, cx)).unwrap_or(false)
 }
 
+pub(crate) fn link_preview_holds(tab: bc::bc_id) -> bool {
+    let window = unsafe { bc::bc_tab_window(tab) };
+    let Some(cx) = CX.with_borrow(Clone::clone) else {
+        return false;
+    };
+    let holds = cx.try_read_global(|preview: &link_preview::LinkPreviewWindow, cx| {
+        preview.holds(window, tab, cx)
+    });
+    holds == Some(true)
+}
+
 pub(crate) fn link_preview_key(
     tab: bc::bc_id,
     key: *const bc::bc_key,
     reserved: bool,
-) -> Option<bool> {
+) -> Option<link_preview::Key> {
     let window = unsafe { bc::bc_tab_window(tab) };
     let cx = CX.with_borrow(Clone::clone)?;
     let holds = cx.try_read_global(|preview: &link_preview::LinkPreviewWindow, cx| {

@@ -27,13 +27,22 @@ pub(crate) fn keystroke(key: &bc::bc_key) -> String {
 }
 
 pub(crate) fn run_page_shortcut(tab: bc::bc_id, key: *const bc::bc_key, reserved: bool) -> bool {
+    let peeked = match link_preview_key(tab, key, reserved) {
+        Some(link_preview::Key::Taken) => return true,
+        Some(link_preview::Key::Page) => return false,
+        Some(link_preview::Key::Run(command)) => Some(command),
+        None => None,
+    };
     let key = unsafe { &*key };
     let keystroke = keystroke(key);
     let cx = CX.with_borrow(Clone::clone);
-    let command = cx.and_then(|cx| {
-        cx.try_read_global(|keys: &shell::UserKeys, _| keys.command_for(&keystroke, reserved))
+    let command = peeked.or_else(|| {
+        cx.and_then(|cx| {
+            cx.try_read_global(|keys: &shell::UserKeys, _| keys.command_for(&keystroke, reserved))
+        })
+        .flatten()
     });
-    let Some(command) = command.flatten() else {
+    let Some(command) = command else {
         return false;
     };
     if matches!(command, Command::Undo | Command::Redo) && key.editing {
@@ -152,10 +161,10 @@ pub(crate) unsafe extern "C" fn tab_key_unhandled(
     let cx = CX.with_borrow(Clone::clone);
     shell::page_key_answer(cx.as_ref(), || {
         SECOND_PRESS.with_borrow_mut(|second| second.declined(&keystroke(unsafe { &*key })));
-        let (taken, route) = match link_preview_key(tab, key, false) {
-            Some(lost) => (lost, "link preview"),
-            None if run_page_shortcut(tab, key, false) => (true, "shortcut"),
-            None => (false, "nothing"),
+        let (taken, route) = match run_page_shortcut(tab, key, false) {
+            true if link_preview_holds(tab) => (true, "link preview"),
+            true => (true, "shortcut"),
+            false => (false, "nothing"),
         };
         log_key(key, "the page didn't keep", route);
         taken

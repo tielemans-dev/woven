@@ -279,11 +279,11 @@ fn under_reduce_motion_it_fades_in_at_its_size(cx: &mut TestAppContext) {
 
 #[test]
 fn its_keys() {
-    assert_eq!(key_action("escape", true), Some(KeyAction::Close));
+    assert_eq!(key_action("escape", true), None);
+    assert_eq!(key_action("escape", false), Some(KeyAction::Close));
     assert_eq!(key_action("cmd-enter", false), Some(KeyAction::Keep));
     assert_eq!(key_action("shift-cmd-c", false), Some(KeyAction::CopyUrl));
     assert_eq!(key_action("cmd-w", true), Some(KeyAction::Close));
-    assert_eq!(key_action("escape", false), None);
     assert_eq!(key_action("cmd-l", false), None);
     assert_eq!(key_action("cmd-t", true), None);
 }
@@ -313,9 +313,9 @@ fn its_page_steps_back_forward_and_reloads(cx: &mut TestAppContext) {
             .cx
             .update(|cx| key(WINDOW, tab, keystroke, false, cx))
     };
-    assert_eq!(route(&mut shown, TAB, "cmd-["), Some(true));
-    assert_eq!(route(&mut shown, TAB, "cmd-]"), Some(true));
-    assert_eq!(route(&mut shown, OVER, "cmd-r"), Some(true));
+    assert_eq!(route(&mut shown, TAB, "cmd-["), Some(Key::Taken));
+    assert_eq!(route(&mut shown, TAB, "cmd-]"), Some(Key::Taken));
+    assert_eq!(route(&mut shown, OVER, "cmd-r"), Some(Key::Taken));
     assert_eq!(shown.calls(), ["Back 7", "Forward 7", "Reload 7"]);
     let cmd = if crate::shell::OFF_THE_MAC {
         "ctrl"
@@ -327,7 +327,7 @@ fn its_page_steps_back_forward_and_reloads(cx: &mut TestAppContext) {
     shown.keys(&format!("{cmd}-r"));
     assert_eq!(shown.calls(), ["Back 7", "Forward 7", "Reload 7"]);
     shown.keys("escape");
-    assert_eq!(route(&mut shown, TAB, "cmd-r"), Some(false));
+    assert_eq!(route(&mut shown, TAB, "cmd-r"), Some(Key::Page));
     assert!(!shown.calls().iter().any(|call| call.starts_with("Reload")));
 }
 
@@ -850,21 +850,230 @@ fn its_pages_keys_stay_in_it(cx: &mut TestAppContext) {
             .cx
             .update(|cx| key(window, tab, keystroke, reserved, cx))
     };
-    assert_eq!(route(WINDOW + 1, 4, "escape", true), None);
-    assert_eq!(route(WINDOW, 3, "cmd-l", true), Some(false));
-    assert_eq!(route(WINDOW, 3, "cmd-l", false), Some(false));
-    assert_eq!(route(WINDOW, 3, "escape", true), Some(true));
-    assert_eq!(route(WINDOW, 3, "escape", true), None);
-    assert_eq!(route(0, TAB, "cmd-enter", false), Some(false));
+    assert_eq!(route(WINDOW + 1, 4, "escape", false), None);
+    assert_eq!(
+        route(WINDOW, 3, "cmd-l", false),
+        Some(Key::Run(Command::EditUrl))
+    );
+    assert_eq!(route(WINDOW, 3, "escape", true), Some(Key::Page));
+    assert_eq!(route(WINDOW, 3, "escape", false), Some(Key::Taken));
+    assert_eq!(route(WINDOW, 3, "escape", false), None);
+    assert_eq!(route(0, TAB, "cmd-enter", false), Some(Key::Page));
     assert_eq!(shown.calls(), ["release", "hide", "close 7", CLOSED]);
     assert_eq!(shown.cx.cx.update(|cx| tab(cx)), None);
     shown.show(TAB);
     shown.calls();
     assert_eq!(
-        shown.cx.cx.update(|cx| key(0, TAB, "escape", true, cx)),
-        Some(true)
+        shown.cx.cx.update(|cx| key(0, TAB, "cmd-w", true, cx)),
+        Some(Key::Taken)
     );
     assert_eq!(shown.calls(), ["release", "hide", "close 7", CLOSED]);
+}
+
+fn keys_with_ilo_first(commands: &[Command]) -> UserKeys {
+    let mut keys = UserKeys::default();
+    for &command in commands {
+        keys.set_prefers_ilo(command, true);
+    }
+    keys
+}
+
+#[test]
+fn a_reserved_key_from_peek_is_the_menus_never_the_pages() {
+    let keys = UserKeys::default();
+    let route = |keystroke| route(&keys, keystroke, true);
+    assert_eq!(route("cmd-t"), Some(Route::Run(Command::NewTab)));
+    assert_eq!(route("cmd-q"), Some(Route::Run(Command::Quit)));
+    assert_eq!(route("cmd-n"), Some(Route::Run(Command::NewWindow)));
+    assert_eq!(route("shift-cmd-w"), Some(Route::Run(Command::CloseWindow)));
+    assert_eq!(route("cmd-w"), Some(Route::Peek(KeyAction::Close)));
+    assert_eq!(route("ctrl-tab"), Some(Route::Run(Command::RecentTab)));
+    assert_eq!(route("cmd-l"), None);
+    assert_eq!(route("cmd-f"), None);
+    assert_eq!(route("a"), None);
+}
+
+#[test]
+fn a_prefer_woven_key_from_peek_never_reaches_its_page() {
+    let keys = keys_with_ilo_first(&[Command::EditUrl, Command::Find, Command::Reload]);
+    let route = |keystroke| route(&keys, keystroke, true);
+    assert_eq!(route("cmd-l"), Some(Route::Run(Command::EditUrl)));
+    assert_eq!(route("cmd-f"), Some(Route::Nothing));
+    assert_eq!(
+        route("cmd-r"),
+        Some(Route::Peek(KeyAction::Step(Step::Reload)))
+    );
+    assert_eq!(route("cmd-["), None);
+}
+
+#[test]
+fn a_page_command_from_peek_is_peeks_or_nothing_never_the_tabs() {
+    let keys = UserKeys::default();
+    let route = |keystroke| route(&keys, keystroke, false).expect(keystroke);
+    for (keystroke, step) in [
+        ("cmd-[", Step::Back),
+        ("cmd-left", Step::Back),
+        ("cmd-]", Step::Forward),
+        ("cmd-right", Step::Forward),
+        ("cmd-r", Step::Reload),
+    ] {
+        assert_eq!(route(keystroke), Route::Peek(KeyAction::Step(step)));
+    }
+    assert_eq!(route("shift-cmd-c"), Route::Peek(KeyAction::CopyUrl));
+    assert_eq!(route("cmd-enter"), Route::Peek(KeyAction::Keep));
+    for keystroke in [
+        "cmd-f",
+        "cmd-g",
+        "shift-cmd-g",
+        "cmd-0",
+        "cmd-+",
+        "cmd--",
+        "shift-cmd-r",
+        "cmd-.",
+        "cmd-d",
+        "cmd-p",
+        "cmd-z",
+        "shift-cmd-z",
+        "shift-cmd-s",
+        "alt-cmd-u",
+        "alt-cmd-i",
+        "f12",
+        "cmd-j",
+        "alt-shift-cmd-c",
+        "alt-cmd-v",
+        "shift-cmd-k",
+        "ctrl-+",
+    ] {
+        assert_eq!(route(keystroke), Route::Nothing, "{keystroke}");
+    }
+}
+
+#[test]
+fn peek_takes_only_the_commands_it_can_do_to_its_own_page() {
+    let mut keys = UserKeys::default();
+    keys.set(Command::CloseTab, vec!["ctrl-cmd-j".into()])
+        .unwrap();
+    assert_eq!(
+        route(&keys, "ctrl-cmd-j", true),
+        Some(Route::Peek(KeyAction::Close))
+    );
+    keys.set(Command::CopyUrl, vec!["ctrl-cmd-u".into()])
+        .unwrap();
+    assert_eq!(
+        route(&keys, "ctrl-cmd-u", false),
+        Some(Route::Peek(KeyAction::CopyUrl))
+    );
+}
+
+#[test]
+fn peek_hands_the_shell_no_command_for_a_page_or_the_tab() {
+    for command in [
+        Command::CloseTab,
+        Command::Find,
+        Command::FindNext,
+        Command::FindPrevious,
+        Command::JumpToSelection,
+        Command::Back,
+        Command::Forward,
+        Command::Reload,
+        Command::ForceReload,
+        Command::Stop,
+        Command::ActualSize,
+        Command::ZoomIn,
+        Command::ZoomOut,
+        Command::CopyUrl,
+        Command::CopyMarkdownLink,
+        Command::TogglePin,
+        Command::BackToPinnedUrl,
+        Command::Clear,
+        Command::Undo,
+        Command::Redo,
+        Command::Print,
+        Command::SavePage,
+        Command::DevTools,
+        Command::AddSplit,
+        Command::Share,
+    ] {
+        assert!(!runs_from_peek(command), "{command:?}");
+    }
+    for command in [
+        Command::NewTab,
+        Command::EditUrl,
+        Command::SearchTabs,
+        Command::Quit,
+        Command::NewWindow,
+        Command::CloseWindow,
+    ] {
+        assert!(runs_from_peek(command), "{command:?}");
+    }
+}
+
+#[gpui::test]
+fn reserved_keys_from_its_page_or_card_never_reach_the_page_or_the_tab(cx: &mut TestAppContext) {
+    let mut shown = Shown::new(cx);
+    for tab in [TAB, OVER] {
+        for (keystroke, key) in [
+            ("cmd-t", Key::Run(Command::NewTab)),
+            ("cmd-q", Key::Run(Command::Quit)),
+            ("shift-cmd-t", Key::Run(Command::ReopenClosedTab)),
+            ("cmd-n", Key::Run(Command::NewWindow)),
+        ] {
+            let got = shown
+                .cx
+                .cx
+                .update(|cx| super::key(WINDOW, tab, keystroke, true, cx));
+            assert_eq!(got, Some(key), "{keystroke} on {tab}");
+        }
+        let got = shown
+            .cx
+            .cx
+            .update(|cx| super::key(WINDOW, tab, "cmd-l", false, cx));
+        assert_eq!(got, Some(Key::Run(Command::EditUrl)), "cmd-l on {tab}");
+    }
+    assert_eq!(
+        shown.calls(),
+        Vec::<String>::new(),
+        "a command that isn't Peek's moved Peek's page or the tab under it"
+    );
+}
+
+#[gpui::test]
+fn cmd_w_from_peek_closes_peek_alone(cx: &mut TestAppContext) {
+    let mut shown = Shown::new(cx);
+    let got = shown
+        .cx
+        .cx
+        .update(|cx| super::key(WINDOW, OVER, "cmd-w", true, cx));
+    assert_eq!(got, Some(Key::Taken));
+    assert_eq!(shown.calls(), ["release", "hide", "close 7", CLOSED]);
+}
+
+#[gpui::test]
+fn escape_closes_peek_only_when_its_page_didnt_keep_it(cx: &mut TestAppContext) {
+    let mut shown = Shown::new(cx);
+    let key = |shown: &mut Shown, reserved| {
+        shown
+            .cx
+            .cx
+            .update(|cx| super::key(WINDOW, TAB, "escape", reserved, cx))
+    };
+    assert_eq!(key(&mut shown, true), Some(Key::Page));
+    assert_eq!(shown.calls(), Vec::<String>::new());
+    assert_eq!(key(&mut shown, false), Some(Key::Taken));
+    assert_eq!(shown.calls(), ["release", "hide", "close 7", CLOSED]);
+}
+
+#[gpui::test]
+fn a_page_command_from_peek_does_nothing_where_peek_cannot(cx: &mut TestAppContext) {
+    let mut shown = Shown::new(cx);
+    for keystroke in ["cmd-f", "cmd-0", "cmd-+", "cmd--", "cmd-.", "cmd-z"] {
+        let got = shown
+            .cx
+            .cx
+            .update(|cx| super::key(WINDOW, OVER, keystroke, false, cx));
+        assert_eq!(got, Some(Key::Taken), "{keystroke}");
+    }
+    assert_eq!(shown.calls(), Vec::<String>::new());
 }
 
 #[gpui::test]

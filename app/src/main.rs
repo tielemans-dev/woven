@@ -252,14 +252,20 @@ fn key_before_page(tab: bc::bc_id, key: *const bc::bc_key) -> (bool, &'static st
     {
         return (true, "permission card");
     }
-    if let Some(lost) = link_preview_key(tab, key, true) {
-        return (lost, "link preview");
-    }
+    let peeking = link_preview_holds(tab);
     if run_page_shortcut(tab, key, true) {
-        return (true, "reserved shortcut");
+        return (
+            true,
+            if peeking {
+                "link preview"
+            } else {
+                "reserved shortcut"
+            },
+        );
     }
     let keystroke = keystroke(unsafe { &*key });
-    if keystroke == "escape"
+    if !peeking
+        && keystroke == "escape"
         && update_tab_window(tab, |shell, cx| {
             (shell.zapping(tab) || shell.arranging(tab)) && shell.escape_boost(cx)
         })
@@ -267,15 +273,17 @@ fn key_before_page(tab: bc::bc_id, key: *const bc::bc_key) -> (bool, &'static st
     {
         return (true, "zap or arrange");
     }
-    if update_tab_window(tab, |shell, cx| shell.run_arrange_key(tab, &keystroke, cx))
-        .unwrap_or(false)
+    if !peeking
+        && update_tab_window(tab, |shell, cx| shell.run_arrange_key(tab, &keystroke, cx))
+            .unwrap_or(false)
     {
         return (true, "arrange");
     }
-    if update_tab_window(tab, |shell, cx| {
-        shell.run_extension_key(&keystroke, "page", cx)
-    })
-    .unwrap_or(false)
+    if !peeking
+        && update_tab_window(tab, |shell, cx| {
+            shell.run_extension_key(&keystroke, "page", cx)
+        })
+        .unwrap_or(false)
     {
         return (true, "extension");
     }
@@ -285,7 +293,8 @@ fn key_before_page(tab: bc::bc_id, key: *const bc::bc_key) -> (bool, &'static st
         cx.try_read_global(|keys: &shell::UserKeys, _| keys.command_for(&keystroke, false))
     });
     let now = Instant::now();
-    if keystroke == "escape"
+    if !peeking
+        && keystroke == "escape"
         && update_tab_window(tab, |shell, cx| {
             shell.escape_in_full_screen(repeat, now, cx)
         })
@@ -294,7 +303,8 @@ fn key_before_page(tab: bc::bc_id, key: *const bc::bc_key) -> (bool, &'static st
         SECOND_PRESS.with_borrow_mut(|second| second.declined(&keystroke));
         return (true, "escape in full screen");
     }
-    let shortcut = shortcut.flatten().is_some();
+    let shortcut = shortcut.flatten().is_some()
+        || (peeking && link_preview::key_action(&keystroke, false).is_some());
     if SECOND_PRESS.with_borrow_mut(|second| second.press(tab, &keystroke, shortcut, repeat, now)) {
         log!("browser: second press {keystroke}");
         return (run_page_shortcut(tab, key, false), "second press");

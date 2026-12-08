@@ -418,6 +418,20 @@ send key escape
 expect "^browser: tab $p closed\$" "Esc didn't close the preview ⇧⌘T reopened"
 still_home "after reopening the preview"
 
+# A key pressed with the preview up is the main menu's, never the preview's page's and never the tab's
+# under it: ⌘F is for a page and the preview has no find, so it does nothing; ⌘T does what New Tab…
+# does, and the preview leaves for the command bar.
+open_preview "for ⌘F and ⌘T"
+send key f cmd
+send key 0 cmd
+send key t cmd
+expect '^browser: command new-tab via page$' "⌘T with the preview up didn't do what New Tab… does"
+none_since '^browser: command \(find\|actual-size\|zoom-in\|zoom-out\) via' ||
+  fail "⌘F or ⌘0 from the preview acted on the tab under it"
+expect "^browser: tab $p closed\$" "⌘T with the preview up didn't close it"
+send key escape
+still_home "after ⌘T over the preview"
+
 away
 post rightclick $(home_row)
 expect "^browser: menu shown $(cased '.*Duplicate Tab')" "a right-click on the pinned row didn't show its menu"
@@ -543,7 +557,7 @@ none_since "^browser: loaded $a " || fail "the link a rule sent loaded in the pi
 
 exec 3>&-
 quit
-echo "ok: ⇧-click on a Today tab's link and $in_peek in its menu open it in a preview, with no tab opened. A link to another site in a pinned tab or a favorite opens in a preview over the window, which Esc, a click on the dim and ⌘W close, on X11 after another app was active too, with its page, leaving the tab and the page behind as they were, ⇧⌘C copies the address of, and ⌘↩ keeps as the top Today tab, shown, without loading it again. ⌘Z reopens a closed one over its tab, and so does ⇧⌘T. A Google Meet link opens as a tab of the Space shown instead. With the Settings switch off, the link goes in the pinned tab, ⇧-click opens it in a new tab and its menu has no $in_peek, and back on, a link rule to another Space sends it there as a tab instead. Resting on its keep button shows Open as Tab and its key in a tooltip over it. Windows: $out/preview-shift-click.png, $out/preview-menu.png, $out/preview-menu-chosen.png, $out/preview-open.png, $out/preview-light.png, $out/preview-dark.png, $out/preview-tooltip.png, $out/preview-kept.png, $out/preview-reopened.png, $out/preview-meeting.png, $out/preview-ruled.png"
+echo "ok: ⇧-click on a Today tab's link and $in_peek in its menu open it in a preview, with no tab opened. A link to another site in a pinned tab or a favorite opens in a preview over the window, which Esc, a click on the dim and ⌘W close, on X11 after another app was active too, with its page, leaving the tab and the page behind as they were, ⇧⌘C copies the address of, and ⌘↩ keeps as the top Today tab, shown, without loading it again. ⌘Z reopens a closed one over its tab, and so does ⇧⌘T. With the preview up, a key is the main menu's and never its page's or the tab's under it: ⌘T opens the command bar and closes the preview, and ⌘F and ⌘0, which it can't do, do nothing. A Google Meet link opens as a tab of the Space shown instead. With the Settings switch off, the link goes in the pinned tab, ⇧-click opens it in a new tab and its menu has no $in_peek, and back on, a link rule to another Space sends it there as a tab instead. Resting on its keep button shows Open as Tab and its key in a tooltip over it. Windows: $out/preview-shift-click.png, $out/preview-menu.png, $out/preview-menu-chosen.png, $out/preview-open.png, $out/preview-light.png, $out/preview-dark.png, $out/preview-tooltip.png, $out/preview-kept.png, $out/preview-reopened.png, $out/preview-meeting.png, $out/preview-ruled.png"
 echo "  The first preview's first frame came $first_frame after the click reached the UI."
 ! windows || echo "  Its card held its page where the core showed it, and $scaled: $(tr '\n' ' ' < "$out/preview-frames.txt")"
 [ "$(uname)" != Linux ] || [ -z "${WAYLAND_DISPLAY:-}" ] || echo "  Under Wayland, $scaled."

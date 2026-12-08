@@ -99,7 +99,7 @@ const STEPS: [(Command, Step); 3] = [
 
 pub fn key_action(keystroke: &str, reserved: bool) -> Option<KeyAction> {
     match (keystroke, reserved) {
-        ("cmd-w" | "escape", true) => Some(KeyAction::Close),
+        ("cmd-w", true) | ("escape", false) => Some(KeyAction::Close),
         ("cmd-enter", false) => Some(KeyAction::Keep),
         ("shift-cmd-c", false) => Some(KeyAction::CopyUrl),
         _ => None,
@@ -109,9 +109,70 @@ pub fn key_action(keystroke: &str, reserved: bool) -> Option<KeyAction> {
 pub fn page_key_action(keys: &UserKeys, keystroke: &str, reserved: bool) -> Option<KeyAction> {
     key_action(keystroke, reserved).or_else(|| {
         let command = keys.command_for(keystroke, reserved)?;
-        let (_, step) = STEPS.iter().find(|(each, _)| *each == command)?;
-        Some(KeyAction::Step(*step))
+        match command {
+            Command::CloseTab => Some(KeyAction::Close),
+            Command::CopyUrl => Some(KeyAction::CopyUrl),
+            _ => {
+                let (_, step) = STEPS.iter().find(|(each, _)| *each == command)?;
+                Some(KeyAction::Step(*step))
+            }
+        }
     })
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Route {
+    Peek(KeyAction),
+    Run(Command),
+    Nothing,
+}
+
+pub fn runs_from_peek(command: Command) -> bool {
+    matches!(
+        command,
+        Command::NewTab
+            | Command::SearchTabs
+            | Command::EditUrl
+            | Command::NewWindow
+            | Command::NewPrivateWindow
+            | Command::NewLittleWindow
+            | Command::NewBlankWindow
+            | Command::CloseWindow
+            | Command::ReopenClosedTab
+            | Command::NextTab
+            | Command::PreviousTab
+            | Command::RecentTab
+            | Command::RecentTabBack
+            | Command::SelectTab(_)
+            | Command::SelectLastTab
+            | Command::NextSpace
+            | Command::PreviousSpace
+            | Command::SelectSpace(_)
+            | Command::ToggleSidebar
+            | Command::Settings
+            | Command::ViewLibrary
+            | Command::ViewDownloads
+            | Command::ViewHistory
+            | Command::Quit
+    )
+}
+
+pub fn route(keys: &UserKeys, keystroke: &str, reserved: bool) -> Option<Route> {
+    if let Some(action) = page_key_action(keys, keystroke, reserved) {
+        return Some(Route::Peek(action));
+    }
+    let command = keys.command_for(keystroke, reserved)?;
+    Some(match runs_from_peek(command) {
+        true => Route::Run(command),
+        false => Route::Nothing,
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Key {
+    Taken,
+    Page,
+    Run(Command),
 }
 
 pub fn is_meeting(url: &str) -> bool {
@@ -764,35 +825,45 @@ pub fn tab(cx: &mut App) -> Option<u64> {
     .flatten()
 }
 
-pub fn key(window: u64, tab: u64, keystroke: &str, reserved: bool, cx: &mut App) -> Option<bool> {
+pub fn key(window: u64, tab: u64, keystroke: &str, reserved: bool, cx: &mut App) -> Option<Key> {
     let holds = cx
         .try_global::<LinkPreviewWindow>()
         .is_some_and(|it| it.holds(window, tab, cx));
     if !holds {
         return None;
     }
-    let action = match cx.try_global::<UserKeys>() {
-        Some(keys) => page_key_action(keys, keystroke, reserved),
-        None => page_key_action(&UserKeys::default(), keystroke, reserved),
+    let route = match cx.try_global::<UserKeys>() {
+        Some(keys) => route(keys, keystroke, reserved),
+        None => route(&UserKeys::default(), keystroke, reserved),
     };
-    update(cx, |preview, _, cx| match action {
-        Some(KeyAction::Close) => {
+    let action = match route {
+        None => return Some(Key::Page),
+        Some(Route::Nothing) => return Some(Key::Taken),
+        Some(Route::Run(command)) => return Some(Key::Run(command)),
+        Some(Route::Peek(action)) => action,
+    };
+    let taken = update(cx, |preview, _, cx| match action {
+        KeyAction::Close => {
             let why = match keystroke {
                 "escape" => Why::Escape,
                 _ => Why::CloseCommand,
             };
             preview.close(dismissal::Close::new(why, By::Keyboard), cx)
         }
-        Some(KeyAction::Keep) => preview.keep(keystroke, cx),
-        Some(KeyAction::Step(step)) => preview.step(step),
-        Some(KeyAction::CopyUrl) => {
+        KeyAction::Keep => preview.keep(keystroke, cx),
+        KeyAction::Step(step) => preview.step(step),
+        KeyAction::CopyUrl => {
             let (url, tabs) = (preview.preview.as_ref())
                 .map(|shown| (shown.url.clone(), vec![shown.tab, shown.over]))
                 .unwrap_or_default();
             crate::shell::copy_url_of_preview(&url, &tabs, cx);
             true
         }
-        None => false,
+    });
+    Some(match taken {
+        Some(true) => Key::Taken,
+        _ if reserved => Key::Taken,
+        _ => Key::Page,
     })
 }
 
