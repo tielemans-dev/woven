@@ -72,7 +72,7 @@ namespace browser_core::platform {
 
 void* SwipingDelegateFor(content::RenderWidgetHost* host) {
   WovenSwipingDelegate* delegate = [[WovenSwipingDelegate alloc] initWithRenderWidgetHost:host];
-  return (__bridge void*)CFAutorelease((__bridge_retained CFTypeRef)delegate);
+  return const_cast<void*>(CFAutorelease((__bridge_retained CFTypeRef)delegate));
 }
 
 }
