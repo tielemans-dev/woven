@@ -31,7 +31,7 @@ index a91818acd0..2d1de9aa21 100644
  # WARNING: If you change this, you must also publish a new version of zed-xim to crates.io
  xim = { git = "https://github.com/zed-industries/xim-rs.git", rev = "16f35a2c881b815a2b6cdfd6687988e84f8447d8", features = [
 diff --git a/crates/gpui_linux/src/gpui_linux.rs b/crates/gpui_linux/src/gpui_linux.rs
-index a5390e77f8..b221759242 100644
+index a5390e77f8..41d35ff9e2 100644
 --- a/crates/gpui_linux/src/gpui_linux.rs
 +++ b/crates/gpui_linux/src/gpui_linux.rs
 @@ -1,4 +1,28 @@
@@ -65,7 +65,7 @@ index a5390e77f8..b221759242 100644
 +    held_key, marked_range_in, open_next_window_in_surface, resize_embedded,
 +};
 diff --git a/crates/gpui_linux/src/linux.rs b/crates/gpui_linux/src/linux.rs
-index e4da54b52b..2d895ccf5c 100644
+index e4da54b52b..7152cde045 100644
 --- a/crates/gpui_linux/src/linux.rs
 +++ b/crates/gpui_linux/src/linux.rs
 @@ -1,7 +1,9 @@
@@ -2602,7 +2602,7 @@ index 0000000000..cd539b12ce
 +    }
 +}
 diff --git a/crates/gpui_linux/src/linux/platform.rs b/crates/gpui_linux/src/linux/platform.rs
-index 0c5370db6c..f0cfa6a8b9 100644
+index 0c5370db6c..77045b7f86 100644
 --- a/crates/gpui_linux/src/linux/platform.rs
 +++ b/crates/gpui_linux/src/linux/platform.rs
 @@ -11,7 +11,7 @@ use std::{
@@ -3367,7 +3367,7 @@ index 0c5370db6c..f0cfa6a8b9 100644
      let shift = keymap_state.mod_name_is_active(xkb::MOD_NAME_SHIFT, xkb::STATE_MODS_EFFECTIVE);
      let alt = keymap_state.mod_name_is_active(xkb::MOD_NAME_ALT, xkb::STATE_MODS_EFFECTIVE);
 diff --git a/crates/gpui_linux/src/linux/wayland.rs b/crates/gpui_linux/src/linux/wayland.rs
-index cbc962bcff..53aed61dfc 100644
+index cbc962bcff..836d9e0939 100644
 --- a/crates/gpui_linux/src/linux/wayland.rs
 +++ b/crates/gpui_linux/src/linux/wayland.rs
 @@ -9,7 +9,13 @@ mod window;
@@ -3385,7 +3385,7 @@ index cbc962bcff..53aed61dfc 100644
  use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape;
  
 diff --git a/crates/gpui_linux/src/linux/wayland/client.rs b/crates/gpui_linux/src/linux/wayland/client.rs
-index 2d40cf7fa9..ae6b27f85d 100644
+index 2d40cf7fa9..50d2958e4a 100644
 --- a/crates/gpui_linux/src/linux/wayland/client.rs
 +++ b/crates/gpui_linux/src/linux/wayland/client.rs
 @@ -12,11 +12,7 @@ use std::{
@@ -4128,7 +4128,7 @@ index 2d40cf7fa9..ae6b27f85d 100644
 +}
 +
 +/// Whether the keys `window` has are the embedder's now: the embedder's pages take them, not GPUI.
-+fn keys_are_embedders(window: &WaylandWindowStatePtr) -> bool {
++pub(crate) fn keys_are_embedders(window: &WaylandWindowStatePtr) -> bool {
 +    match (
 +        window.embedded_parent(),
 +        crate::linux::platform::embedded_keyboard(),
@@ -4507,7 +4507,7 @@ index 2d40cf7fa9..ae6b27f85d 100644
                  if let Some(window) = state.mouse_focused_window.clone() {
                      if window.is_blocked() {
                          let default_style = CursorStyle::Arrow;
-@@ -2503,22 +2973,57 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
+@@ -2503,22 +2973,68 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
              }
              wl_pointer::Event::Button {
                  serial,
@@ -4547,8 +4547,15 @@ index 2d40cf7fa9..ae6b27f85d 100644
 +                        .flatten();
 +                    let keyboard = crate::linux::platform::embedded_keyboard();
 +                    if let (Some((parent, _)), Some(keyboard)) = (page, keyboard) {
++                        let parent = parent as *mut std::ffi::c_void;
++                        let window = (state.windows.values())
++                            .find(|window| window.embedded_parent() == Some(parent))
++                            .cloned();
 +                        drop(state);
-+                        (keyboard.page_pressed)(parent as *mut std::ffi::c_void);
++                        (keyboard.page_pressed)(parent);
++                        if let Some(window) = window {
++                            window.update_a11y_focus();
++                        }
 +                    }
                      return;
                  }
@@ -4559,14 +4566,18 @@ index 2d40cf7fa9..ae6b27f85d 100644
 +                            .and_then(|window| window.embedded_parent());
 +                        let keyboard = crate::linux::platform::embedded_keyboard();
 +                        if let (Some(parent), Some(keyboard)) = (parent, keyboard) {
++                            let window = state.mouse_focused_window.clone();
 +                            drop(state);
 +                            (keyboard.pressed)(parent, button == gpui::MouseButton::Right);
++                            if let Some(window) = window {
++                                window.update_a11y_focus();
++                            }
 +                            state = client.borrow_mut();
 +                        }
                          if let Some(window) = state.keyboard_focused_window.clone() {
                              if state.composing && state.text_input.is_some() {
                                  drop(state);
-@@ -2536,27 +3041,8 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
+@@ -2536,27 +3052,8 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                                  state = client.borrow_mut();
                              }
                          }
@@ -4596,7 +4607,7 @@ index 2d40cf7fa9..ae6b27f85d 100644
                          state.button_pressed = Some(button);
  
                          if let Some(window) = state.mouse_focused_window.clone() {
-@@ -2564,7 +3050,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
+@@ -2564,7 +3061,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                                  button,
                                  position: state.mouse_location.unwrap(),
                                  modifiers: state.modifiers,
@@ -4605,7 +4616,7 @@ index 2d40cf7fa9..ae6b27f85d 100644
                                  first_mouse: state.enter_token.take().is_some(),
                              });
                              drop(state);
-@@ -2574,12 +3060,17 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
+@@ -2574,12 +3071,17 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                      wl_pointer::ButtonState::Released => {
                          state.button_pressed = None;
  
@@ -4626,7 +4637,7 @@ index 2d40cf7fa9..ae6b27f85d 100644
                              });
                              drop(state);
                              window.handle_input(input);
-@@ -2595,11 +3086,20 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
+@@ -2595,11 +3097,20 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
              } => {
                  state.axis_source = axis_source;
              }
@@ -4647,7 +4658,7 @@ index 2d40cf7fa9..ae6b27f85d 100644
                  if state.axis_source == AxisSource::Wheel {
                      return;
                  }
-@@ -2688,17 +3188,37 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
+@@ -2688,17 +3199,37 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                      state.scroll_event_received = false;
                      let continuous = state.continuous_scroll_delta.take();
                      let discrete = state.discrete_scroll_delta.take();
@@ -4694,7 +4705,7 @@ index 2d40cf7fa9..ae6b27f85d 100644
                          }
                      } else if let Some(discrete) = discrete
                          && let Some(window) = state.mouse_focused_window.clone()
-@@ -2733,6 +3253,68 @@ impl Dispatch<zwp_pointer_gestures_v1::ZwpPointerGesturesV1, ()> for WaylandClie
+@@ -2733,6 +3264,68 @@ impl Dispatch<zwp_pointer_gestures_v1::ZwpPointerGesturesV1, ()> for WaylandClie
      }
  }
  
@@ -4763,7 +4774,7 @@ index 2d40cf7fa9..ae6b27f85d 100644
  impl Dispatch<zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1, ()>
      for WaylandClientStatePtr
  {
-@@ -2895,6 +3477,24 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
+@@ -2895,6 +3488,24 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                      let Some(drag_window) = get_window(&mut state, &surface.id()) else {
                          return;
                      };
@@ -4788,7 +4799,7 @@ index 2d40cf7fa9..ae6b27f85d 100644
                      let uri_read_generation = state.drag.begin_uri_read();
  
                      const ACTIONS: DndAction = DndAction::Copy;
-@@ -2968,6 +3568,12 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
+@@ -2968,6 +3579,12 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                  }
              }
              wl_data_device::Event::Motion { x, y, .. } => {
@@ -4801,7 +4812,7 @@ index 2d40cf7fa9..ae6b27f85d 100644
                  let Some(drag_window) = state.drag.window.clone() else {
                      return;
                  };
-@@ -2979,6 +3585,15 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
+@@ -2979,6 +3596,15 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                  drag_window.handle_input(input);
              }
              wl_data_device::Event::Leave => {
@@ -4817,7 +4828,7 @@ index 2d40cf7fa9..ae6b27f85d 100644
                  let input = state.drag.handle_leave();
                  drop(state);
                  if let Some((drag_window, input)) = input {
-@@ -2986,6 +3601,22 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
+@@ -2986,6 +3612,22 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                  }
              }
              wl_data_device::Event::Drop => {
@@ -4840,7 +4851,7 @@ index 2d40cf7fa9..ae6b27f85d 100644
                  let input = state.drag.handle_drop();
                  drop(state);
                  if let Some((drag_window, input)) = input {
-@@ -3015,7 +3646,10 @@ impl Dispatch<wl_data_offer::WlDataOffer, ()> for WaylandClientStatePtr {
+@@ -3015,7 +3657,10 @@ impl Dispatch<wl_data_offer::WlDataOffer, ()> for WaylandClientStatePtr {
  
          if let wl_data_offer::Event::Offer { mime_type } = event {
              // Drag and drop
@@ -4852,7 +4863,7 @@ index 2d40cf7fa9..ae6b27f85d 100644
                  let serial = state.serial_tracker.get(SerialKind::DataDevice);
                  let mime_type = mime_type.clone();
                  data_offer.accept(serial.as_raw(), Some(mime_type));
-@@ -3050,6 +3684,7 @@ impl Dispatch<wl_data_source::WlDataSource, DataSourceKind> for WaylandClientSta
+@@ -3050,6 +3695,7 @@ impl Dispatch<wl_data_source::WlDataSource, DataSourceKind> for WaylandClientSta
                  state.clipboard.send(mime_type, fd);
              }
              (DataSourceKind::Clipboard, wl_data_source::Event::Cancelled) => {
@@ -4860,7 +4871,7 @@ index 2d40cf7fa9..ae6b27f85d 100644
                  data_source.destroy();
              }
              (DataSourceKind::Drag, wl_data_source::Event::Send { fd, .. }) => {
-@@ -3059,18 +3694,32 @@ impl Dispatch<wl_data_source::WlDataSource, DataSourceKind> for WaylandClientSta
+@@ -3059,18 +3705,32 @@ impl Dispatch<wl_data_source::WlDataSource, DataSourceKind> for WaylandClientSta
                  let bytes = external_drag.bytes.clone();
                  state.clipboard.send_bytes(fd, bytes);
              }
@@ -4895,7 +4906,7 @@ index 2d40cf7fa9..ae6b27f85d 100644
              }
              _ => {}
          }
-@@ -3478,4 +4127,827 @@ mod tests {
+@@ -3478,4 +4138,827 @@ mod tests {
              &[(10, 20, 1, 18)]
          );
      }
@@ -5876,7 +5887,7 @@ index 2d66fed95c..89242e3f08 100644
          &mut self,
          wl_pointer: &WlPointer,
 diff --git a/crates/gpui_linux/src/linux/wayland/window.rs b/crates/gpui_linux/src/linux/wayland/window.rs
-index 8d92234ef1..85360f7c03 100644
+index 8d92234ef1..39b3a2a2d4 100644
 --- a/crates/gpui_linux/src/linux/wayland/window.rs
 +++ b/crates/gpui_linux/src/linux/wayland/window.rs
 @@ -11,12 +11,13 @@ use calloop::ping::Ping;
@@ -5905,7 +5916,7 @@ index 8d92234ef1..85360f7c03 100644
      appearance: WindowAppearance,
      blur: Option<org_kde_kwin_blur::OrgKdeKwinBlur>,
      viewport: Option<wp_viewport::WpViewport>,
-@@ -132,8 +136,19 @@ pub struct WaylandWindowState {
+@@ -132,20 +136,51 @@ pub struct WaylandWindowState {
      active: bool,
      hovered: bool,
      redraw_requested: bool,
@@ -5925,7 +5936,14 @@ index 8d92234ef1..85360f7c03 100644
      in_progress_configure: Option<InProgressConfigure>,
      resize_throttle: bool,
      in_progress_window_controls: Option<WindowControls>,
-@@ -146,6 +161,24 @@ pub enum WaylandSurfaceState {
+     window_controls: WindowControls,
+     client_inset: Option<Pixels>,
+     accesskit_adapter: Option<accesskit_unix::Adapter>,
++    /// Whether AccessKit was last told the window has the keyboard (`update_a11y_focus`).
++    a11y_focused: bool,
+ }
+ 
+ pub enum WaylandSurfaceState {
      Xdg(WaylandXdgSurfaceState),
      LayerShell(WaylandLayerSurfaceState),
      Popup(WaylandPopupSurfaceState),
@@ -5950,7 +5968,7 @@ index 8d92234ef1..85360f7c03 100644
  }
  
  impl WaylandSurfaceState {
-@@ -157,6 +190,36 @@ impl WaylandSurfaceState {
+@@ -157,6 +192,36 @@ impl WaylandSurfaceState {
          popup_grab: Option<(u32, wl_seat::WlSeat)>,
          target_output: Option<wl_output::WlOutput>,
      ) -> anyhow::Result<Self> {
@@ -5987,7 +6005,7 @@ index 8d92234ef1..85360f7c03 100644
          // For layer_shell windows, create a layer surface instead of an xdg surface
          if let WindowKind::LayerShell(options) = &params.kind {
              let Some(layer_shell) = globals.layer_shell.as_ref() else {
-@@ -384,6 +447,9 @@ impl WaylandSurfaceState {
+@@ -384,6 +449,9 @@ impl WaylandSurfaceState {
              WaylandSurfaceState::Popup(WaylandPopupSurfaceState { xdg_surface, .. }) => {
                  xdg_surface.ack_configure(serial);
              }
@@ -5997,7 +6015,7 @@ index 8d92234ef1..85360f7c03 100644
          }
      }
  
-@@ -411,7 +477,10 @@ impl WaylandSurfaceState {
+@@ -411,7 +479,10 @@ impl WaylandSurfaceState {
              WaylandSurfaceState::Popup(WaylandPopupSurfaceState { xdg_surface, .. }) => {
                  Some(xdg_surface)
              }
@@ -6009,7 +6027,7 @@ index 8d92234ef1..85360f7c03 100644
          }
      }
  
-@@ -437,6 +506,9 @@ impl WaylandSurfaceState {
+@@ -437,6 +508,9 @@ impl WaylandSurfaceState {
              WaylandSurfaceState::Popup(WaylandPopupSurfaceState { xdg_surface, .. }) => {
                  xdg_surface.set_window_geometry(x, y, width, height);
              }
@@ -6019,7 +6037,7 @@ index 8d92234ef1..85360f7c03 100644
          }
      }
  
-@@ -538,6 +610,10 @@ impl WaylandSurfaceState {
+@@ -538,6 +612,10 @@ impl WaylandSurfaceState {
                  xdg_popup.destroy();
                  xdg_surface.destroy();
              }
@@ -6030,7 +6048,7 @@ index 8d92234ef1..85360f7c03 100644
          }
      }
  }
-@@ -546,6 +622,10 @@ impl WaylandSurfaceState {
+@@ -546,6 +624,10 @@ impl WaylandSurfaceState {
  pub struct WaylandWindowStatePtr {
      state: Rc<RefCell<WaylandWindowState>>,
      callbacks: Rc<RefCell<Callbacks>>,
@@ -6041,7 +6059,7 @@ index 8d92234ef1..85360f7c03 100644
      frame_loop: Rc<Cell<FrameLoop>>,
      frame_ping: Ping,
      scheduled_frame_at: Rc<Cell<Option<Instant>>>,
-@@ -588,7 +668,7 @@ impl WaylandWindowState {
+@@ -588,7 +670,7 @@ impl WaylandWindowState {
          };
  
          if let WaylandSurfaceState::Xdg(ref xdg_state) = surface_state {
@@ -6050,7 +6068,7 @@ index 8d92234ef1..85360f7c03 100644
                  xdg_state.toplevel.set_title(title.to_string());
              }
  
-@@ -610,6 +690,10 @@ impl WaylandWindowState {
+@@ -610,6 +692,10 @@ impl WaylandWindowState {
              children: FxHashMap::default(),
              surface,
              app_id: options.app_id,
@@ -6061,7 +6079,7 @@ index 8d92234ef1..85360f7c03 100644
              blur: None,
              viewport,
              globals,
-@@ -634,8 +718,13 @@ impl WaylandWindowState {
+@@ -634,12 +720,18 @@ impl WaylandWindowState {
              active: false,
              hovered: false,
              redraw_requested: false,
@@ -6075,7 +6093,12 @@ index 8d92234ef1..85360f7c03 100644
              in_progress_window_controls: None,
              window_controls: WindowControls::default(),
              client_inset: None,
-@@ -875,6 +964,7 @@ impl WaylandWindow {
+             accesskit_adapter: None,
++            a11y_focused: false,
+         })
+     }
+ 
+@@ -875,6 +967,7 @@ impl WaylandWindow {
                  parent,
              )?)),
              callbacks: Rc::new(RefCell::new(Callbacks::default())),
@@ -6083,7 +6106,7 @@ index 8d92234ef1..85360f7c03 100644
              frame_loop: Rc::new(Cell::new(FrameLoop::Unconfigured)),
              frame_ping,
              scheduled_frame_at: Rc::new(Cell::new(None)),
-@@ -896,6 +986,304 @@ impl WaylandWindowStatePtr {
+@@ -896,6 +989,304 @@ impl WaylandWindowStatePtr {
          self.state.borrow().surface.clone()
      }
  
@@ -6388,7 +6411,7 @@ index 8d92234ef1..85360f7c03 100644
      pub fn toplevel(&self) -> Option<xdg_toplevel::XdgToplevel> {
          self.state.borrow().surface_state.toplevel().cloned()
      }
-@@ -936,6 +1324,21 @@ impl WaylandWindowStatePtr {
+@@ -936,6 +1327,21 @@ impl WaylandWindowStatePtr {
      }
  
      pub fn frame(&self, signal_at: Option<Instant>, signal_source: FrameRequestSource) {
@@ -6410,7 +6433,7 @@ index 8d92234ef1..85360f7c03 100644
          self.frame_loop.set(FrameLoop::Ticking);
          let mut state = self.state.borrow_mut();
          state.resize_throttle = false;
-@@ -966,7 +1369,8 @@ impl WaylandWindowStatePtr {
+@@ -966,7 +1372,8 @@ impl WaylandWindowStatePtr {
          let mut state = self.state.borrow_mut();
  
          let frame_loop = self.frame_loop.get();
@@ -6420,7 +6443,7 @@ index 8d92234ef1..85360f7c03 100644
              return;
          }
  
-@@ -1006,6 +1410,37 @@ impl WaylandWindowStatePtr {
+@@ -1006,6 +1413,37 @@ impl WaylandWindowStatePtr {
          self.frame_loop.set(FrameLoop::Parked);
      }
  
@@ -6458,7 +6481,7 @@ index 8d92234ef1..85360f7c03 100644
      pub fn frame_callback_fired(&self, signal_at: Option<Instant>) {
          // Another wl_surface commit may have carried this callback while a retry
          // timer owned the render-loop wakeup.
-@@ -1024,6 +1459,12 @@ impl WaylandWindowStatePtr {
+@@ -1024,6 +1462,12 @@ impl WaylandWindowStatePtr {
          }
      }
  
@@ -6471,7 +6494,7 @@ index 8d92234ef1..85360f7c03 100644
      pub fn retry_timer_fired(&self, signal_at: Instant) {
          if self.frame_loop.get() == FrameLoop::RetryScheduled {
              self.frame(
-@@ -1054,12 +1495,16 @@ impl WaylandWindowStatePtr {
+@@ -1054,12 +1498,16 @@ impl WaylandWindowStatePtr {
          }
      }
  
@@ -6489,7 +6512,7 @@ index 8d92234ef1..85360f7c03 100644
          let mut state = self.state.borrow_mut();
          if !state.active {
              return;
-@@ -1467,12 +1912,7 @@ impl WaylandWindowStatePtr {
+@@ -1467,12 +1915,7 @@ impl WaylandWindowStatePtr {
      }
  
      pub fn handle_ime(&self, ime: ImeInput) {
@@ -6503,7 +6526,7 @@ index 8d92234ef1..85360f7c03 100644
              match ime {
                  ImeInput::InsertText(text) => {
                      input_handler.replace_text_in_range(None, &text);
-@@ -1489,8 +1929,18 @@ impl WaylandWindowStatePtr {
+@@ -1489,8 +1932,18 @@ impl WaylandWindowStatePtr {
                      }
                  }
              }
@@ -6524,7 +6547,7 @@ index 8d92234ef1..85360f7c03 100644
      }
  
      pub fn get_ime_area(&self) -> Option<Bounds<Pixels>> {
-@@ -1577,6 +2027,62 @@ impl WaylandWindowStatePtr {
+@@ -1577,6 +2030,62 @@ impl WaylandWindowStatePtr {
          if self.is_blocked() {
              return;
          }
@@ -6587,7 +6610,7 @@ index 8d92234ef1..85360f7c03 100644
          let callback = self.callbacks.borrow_mut().input.take();
          if let Some(mut fun) = callback {
              let result = fun(input.clone());
-@@ -1598,6 +2104,29 @@ impl WaylandWindowStatePtr {
+@@ -1598,6 +2107,29 @@ impl WaylandWindowStatePtr {
          }
      }
  
@@ -6617,7 +6640,35 @@ index 8d92234ef1..85360f7c03 100644
      pub fn set_focused(&self, focus: bool) {
          self.state.borrow_mut().active = focus;
          let callback = self.callbacks.borrow_mut().active_status_change.take();
-@@ -1888,9 +2417,11 @@ impl PlatformWindow for WaylandWindow {
+@@ -1605,8 +2137,25 @@ impl WaylandWindowStatePtr {
+             fun(focus);
+             self.callbacks.borrow_mut().active_status_change = Some(fun);
+         }
+-        if let Some(adapter) = self.state.borrow_mut().accesskit_adapter.as_mut() {
+-            adapter.update_window_focus_state(focus);
++        self.update_a11y_focus();
++    }
++
++    /// Tells AccessKit whether the window has the keyboard, so that a screen reader hears its
++    /// focused node only then. The compositor gives an embedder's surface the keyboard for both
++    /// its pages and GPUI's window in it, so an embedded window has it only while the keys are
++    /// GPUI's (`EmbeddedKeyboard::is_ui`): with a page's, the reader is in the embedder's tree.
++    /// Called as the keyboard enters or leaves, at a press, and with each tree update, as the
++    /// embedder moving the keys between a page and GPUI's window has GPUI draw a frame.
++    pub fn update_a11y_focus(&self) {
++        let active = self.state.borrow().active;
++        let focused = active && !super::client::keys_are_embedders(self);
++        let mut state = self.state.borrow_mut();
++        if state.a11y_focused == focused {
++            return;
++        }
++        state.a11y_focused = focused;
++        if let Some(adapter) = state.accesskit_adapter.as_mut() {
++            adapter.update_window_focus_state(focused);
+         }
+     }
+ 
+@@ -1888,9 +2437,11 @@ impl PlatformWindow for WaylandWindow {
      }
  
      fn set_title(&mut self, title: &str) {
@@ -6630,7 +6681,7 @@ index 8d92234ef1..85360f7c03 100644
      }
  
      fn set_app_id(&mut self, app_id: &str) {
-@@ -2011,6 +2542,13 @@ impl PlatformWindow for WaylandWindow {
+@@ -2011,6 +2562,13 @@ impl PlatformWindow for WaylandWindow {
      fn draw(&self, scene: &Scene) {
          let mut state = self.borrow_mut();
          let state = &mut *state;
@@ -6644,7 +6695,7 @@ index 8d92234ef1..85360f7c03 100644
          let Some(renderer) = &mut state.renderer else {
              return;
          };
-@@ -2027,7 +2565,7 @@ impl PlatformWindow for WaylandWindow {
+@@ -2027,7 +2585,7 @@ impl PlatformWindow for WaylandWindow {
                      .cast::<std::ffi::c_void>(),
              };
              match renderer.recover(&raw_window) {
@@ -6653,7 +6704,7 @@ index 8d92234ef1..85360f7c03 100644
                  Err(err) => {
                      log::warn!("GPU recovery failed, will retry on next frame: {err}");
                  }
-@@ -2043,9 +2581,25 @@ impl PlatformWindow for WaylandWindow {
+@@ -2043,9 +2601,25 @@ impl PlatformWindow for WaylandWindow {
              let callback = state.surface.frame(&state.globals.qh, state.surface.id());
              state.pending_frame_callback = Some(callback);
          }
@@ -6679,7 +6730,7 @@ index 8d92234ef1..85360f7c03 100644
          } else {
              state.presentation = state.presentation.failed();
              self.0.frame_loop.set(FrameLoop::PresentationFailed);
-@@ -2208,6 +2762,11 @@ impl PlatformWindow for WaylandWindow {
+@@ -2208,6 +2782,11 @@ impl PlatformWindow for WaylandWindow {
      }
  
      fn update_ime_position(&self, bounds: Bounds<Pixels>) {
@@ -6691,7 +6742,7 @@ index 8d92234ef1..85360f7c03 100644
          let state = self.borrow();
          if !state.active {
              return;
-@@ -2215,6 +2774,13 @@ impl PlatformWindow for WaylandWindow {
+@@ -2215,6 +2794,13 @@ impl PlatformWindow for WaylandWindow {
          state.client.update_ime_position(bounds);
      }
  
@@ -6705,6 +6756,25 @@ index 8d92234ef1..85360f7c03 100644
      fn gpu_specs(&self) -> Option<GpuSpecs> {
          self.borrow().renderer.as_ref()?.gpu_specs()
      }
+@@ -2240,13 +2826,15 @@ impl PlatformWindow for WaylandWindow {
+             callback: callbacks.deactivation,
+         };
+ 
+-        let adapter =
++        let mut adapter =
+             accesskit_unix::Adapter::new(activation_handler, action_handler, deactivation_handler);
+-
+-        self.borrow_mut().accesskit_adapter = Some(adapter);
++        let mut state = self.borrow_mut();
++        adapter.update_window_focus_state(state.a11y_focused);
++        state.accesskit_adapter = Some(adapter);
+     }
+ 
+     fn a11y_tree_update(&self, tree_update: accesskit::TreeUpdate) {
++        self.0.update_a11y_focus();
+         let mut state = self.borrow_mut();
+         if let Some(adapter) = state.accesskit_adapter.as_mut() {
+             adapter.update_if_active(|| tree_update);
 diff --git a/crates/gpui_linux/src/linux/x11.rs b/crates/gpui_linux/src/linux/x11.rs
 index f9b9727330..e1e2214d9d 100644
 --- a/crates/gpui_linux/src/linux/x11.rs
@@ -6728,7 +6798,7 @@ index f9b9727330..e1e2214d9d 100644
  pub(crate) use window::*;
  pub(crate) use xim_handler::*;
 diff --git a/crates/gpui_linux/src/linux/x11/client.rs b/crates/gpui_linux/src/linux/x11/client.rs
-index e21f019c64..c232280390 100644
+index e21f019c64..873ed14039 100644
 --- a/crates/gpui_linux/src/linux/x11/client.rs
 +++ b/crates/gpui_linux/src/linux/x11/client.rs
 @@ -3,6 +3,7 @@ use ashpd::WindowIdentifier;
@@ -10960,7 +11030,7 @@ index 0000000000..704677746c
 +        .log_err();
 +}
 diff --git a/crates/gpui_linux/src/linux/x11/window.rs b/crates/gpui_linux/src/linux/x11/window.rs
-index f6ee76ae8c..3ca70fe102 100644
+index f6ee76ae8c..9eb0d82bb3 100644
 --- a/crates/gpui_linux/src/linux/x11/window.rs
 +++ b/crates/gpui_linux/src/linux/x11/window.rs
 @@ -73,8 +73,11 @@ x11rb::atom_manager! {
@@ -11013,7 +11083,17 @@ index f6ee76ae8c..3ca70fe102 100644
      force_render_after_recovery: bool,
      fullscreen: bool,
      client_side_decorations_supported: bool,
-@@ -307,12 +327,245 @@ impl X11WindowState {
+@@ -292,6 +312,9 @@ pub struct X11WindowState {
+     pub handle: AnyWindowHandle,
+     last_insets: [u32; 4],
+     accesskit_adapter: Option<accesskit_unix::Adapter>,
++    /// Whether the window has the input focus, as AccessKit is told: kept for an adapter made
++    /// after it came, as an embedded window's can be (`a11y_init`).
++    a11y_focused: bool,
+ }
+ 
+ impl X11WindowState {
+@@ -307,12 +330,245 @@ impl X11WindowState {
      }
  }
  
@@ -11259,7 +11339,7 @@ index f6ee76ae8c..3ca70fe102 100644
  }
  
  impl rwh::HasWindowHandle for RawWindow {
-@@ -522,7 +775,22 @@ impl X11WindowState {
+@@ -522,7 +778,22 @@ impl X11WindowState {
                      | xproto::EventMask::VISIBILITY_CHANGE,
              );
  
@@ -11282,7 +11362,7 @@ index f6ee76ae8c..3ca70fe102 100644
          if bounds.size.width.0 == 0 || bounds.size.height.0 == 0 {
              log::warn!(
                  "Window bounds contain a zero value. height={}, width={}. Falling back to defaults.",
-@@ -540,7 +808,7 @@ impl X11WindowState {
+@@ -540,7 +811,7 @@ impl X11WindowState {
                      visual.depth,
                      x_window,
                      visual_set.root,
@@ -11291,7 +11371,7 @@ index f6ee76ae8c..3ca70fe102 100644
                      bounds.origin.y.0,
                      bounds.size.width.0,
                      bounds.size.height.0
-@@ -549,8 +817,8 @@ impl X11WindowState {
+@@ -549,8 +820,8 @@ impl X11WindowState {
              xcb.create_window(
                  visual.depth,
                  x_window,
@@ -11302,7 +11382,7 @@ index f6ee76ae8c..3ca70fe102 100644
                  bounds.origin.y.0 as i16,
                  bounds.size.width.0 as u16,
                  bounds.size.height.0 as u16,
-@@ -576,7 +844,7 @@ impl X11WindowState {
+@@ -576,7 +847,7 @@ impl X11WindowState {
              )?;
  
              let reply = get_reply(|| "X11 GetGeometry failed.", xcb.get_geometry(x_window))?;
@@ -11311,7 +11391,7 @@ index f6ee76ae8c..3ca70fe102 100644
                  bounds.origin.x.0 += 2;
                  // Work around a bug where our rendered content appears
                  // outside the window bounds when opened at the default position
-@@ -769,11 +1037,10 @@ impl X11WindowState {
+@@ -769,11 +1040,10 @@ impl X11WindowState {
                      // Note: this has to be done after the GPU init, or otherwise
                      // the sizes are immediately invalidated.
                      size: query_render_extent(xcb, x_window)?,
@@ -11327,7 +11407,7 @@ index f6ee76ae8c..3ca70fe102 100644
                      preferred_present_mode: None,
                  };
                  WgpuRenderer::new(gpu_context, &raw_window, config, compositor_gpu)?
-@@ -790,6 +1057,12 @@ impl X11WindowState {
+@@ -790,6 +1060,12 @@ impl X11WindowState {
                      Some((f32::from(size.width) as i32, f32::from(size.height) as i32));
              }
              size_hints.max_size = Some((max_texture_size as i32, max_texture_size as i32));
@@ -11340,7 +11420,7 @@ index f6ee76ae8c..3ca70fe102 100644
              check_reply(
                  || {
                      format!(
-@@ -827,6 +1100,8 @@ impl X11WindowState {
+@@ -827,6 +1103,8 @@ impl X11WindowState {
  
              Ok(Self {
                  parent,
@@ -11349,7 +11429,7 @@ index f6ee76ae8c..3ca70fe102 100644
                  children: FxHashSet::default(),
                  client,
                  executor,
-@@ -843,6 +1118,7 @@ impl X11WindowState {
+@@ -843,6 +1121,7 @@ impl X11WindowState {
                  // The window is not mapped until the client sees `MapNotify`.
                  visibility: WindowVisibility::Hidden,
                  hovered: false,
@@ -11357,7 +11437,7 @@ index f6ee76ae8c..3ca70fe102 100644
                  force_render_after_recovery: false,
                  fullscreen: false,
                  maximized_vertical: false,
-@@ -850,7 +1126,10 @@ impl X11WindowState {
+@@ -850,12 +1129,16 @@ impl X11WindowState {
                  hidden: false,
                  appearance,
                  handle,
@@ -11369,7 +11449,13 @@ index f6ee76ae8c..3ca70fe102 100644
                  client_side_decorations_supported,
                  decorations: WindowDecorations::Server,
                  last_insets: [0, 0, 0, 0],
-@@ -956,8 +1235,10 @@ impl X11Window {
+                 edge_constraints: None,
+                 accesskit_adapter: None,
++                a11y_focused: false,
+                 counter_id: sync_request_counter,
+                 last_sync_counter: None,
+             })
+@@ -956,8 +1239,10 @@ impl X11Window {
                  is_bgr,
              )?)),
              callbacks: Rc::new(RefCell::new(Callbacks::default())),
@@ -11380,7 +11466,7 @@ index f6ee76ae8c..3ca70fe102 100644
          };
  
          let state = ptr.state.borrow_mut();
-@@ -1049,6 +1330,23 @@ impl X11Window {
+@@ -1049,6 +1334,23 @@ impl X11Window {
  }
  
  impl X11WindowStatePtr {
@@ -11404,7 +11490,7 @@ index f6ee76ae8c..3ca70fe102 100644
      pub fn should_close(&self) -> bool {
          let mut cb = self.callbacks.borrow_mut();
          if let Some(mut should_close) = cb.should_close.take() {
-@@ -1194,9 +1492,74 @@ impl X11WindowStatePtr {
+@@ -1194,9 +1496,74 @@ impl X11WindowStatePtr {
      }
  
      pub fn handle_input(&self, input: PlatformInput) {
@@ -11479,7 +11565,7 @@ index f6ee76ae8c..3ca70fe102 100644
          let callback = self.callbacks.borrow_mut().input.take();
          if let Some(mut fun) = callback {
              let result = fun(input.clone());
-@@ -1221,58 +1584,32 @@ impl X11WindowStatePtr {
+@@ -1221,58 +1588,32 @@ impl X11WindowStatePtr {
          }
      }
  
@@ -11551,7 +11637,18 @@ index f6ee76ae8c..3ca70fe102 100644
      }
  
      pub fn get_ime_area(&self) -> Option<Bounds<ScaledPixels>> {
-@@ -1384,7 +1721,41 @@ impl X11WindowStatePtr {
+@@ -1338,7 +1679,9 @@ impl X11WindowStatePtr {
+             fun(focus);
+             self.callbacks.borrow_mut().active_status_change = Some(fun);
+         }
+-        if let Some(adapter) = self.state.borrow_mut().accesskit_adapter.as_mut() {
++        let mut state = self.state.borrow_mut();
++        state.a11y_focused = focus;
++        if let Some(adapter) = state.accesskit_adapter.as_mut() {
+             adapter.update_window_focus_state(focus);
+         }
+     }
+@@ -1384,7 +1727,41 @@ impl X11WindowStatePtr {
      }
  }
  
@@ -11593,7 +11690,7 @@ index f6ee76ae8c..3ca70fe102 100644
      fn bounds(&self) -> Bounds<Pixels> {
          self.0.state.borrow().bounds
      }
-@@ -1473,6 +1844,9 @@ impl PlatformWindow for X11Window {
+@@ -1473,6 +1850,9 @@ impl PlatformWindow for X11Window {
      }
  
      fn mouse_position(&self) -> Point<Pixels> {
@@ -11603,7 +11700,7 @@ index f6ee76ae8c..3ca70fe102 100644
          get_reply(
              || "X11 QueryPointer failed.",
              self.0.xcb.query_pointer(self.0.x_window),
-@@ -1528,6 +1902,10 @@ impl PlatformWindow for X11Window {
+@@ -1528,6 +1908,10 @@ impl PlatformWindow for X11Window {
      }
  
      fn activate(&self) {
@@ -11614,7 +11711,7 @@ index f6ee76ae8c..3ca70fe102 100644
          let data = [1, xproto::Time::CURRENT_TIME.into(), 0, 0, 0];
          let message = xproto::ClientMessageEvent::new(
              32,
-@@ -1615,6 +1993,9 @@ impl PlatformWindow for X11Window {
+@@ -1615,6 +1999,9 @@ impl PlatformWindow for X11Window {
      }
  
      fn map_window(&mut self) -> anyhow::Result<()> {
@@ -11624,7 +11721,7 @@ index f6ee76ae8c..3ca70fe102 100644
          check_reply(
              || "X11 MapWindow failed.",
              self.0.xcb.map_window(self.0.x_window),
-@@ -1765,20 +2146,25 @@ impl PlatformWindow for X11Window {
+@@ -1765,20 +2152,25 @@ impl PlatformWindow for X11Window {
                  visual_id: inner.visual_id,
              };
              match renderer.recover(&raw_window) {
@@ -11651,7 +11748,7 @@ index f6ee76ae8c..3ca70fe102 100644
          }
      }
  
-@@ -1842,11 +2228,6 @@ impl PlatformWindow for X11Window {
+@@ -1842,11 +2234,6 @@ impl PlatformWindow for X11Window {
      fn window_decorations(&self) -> gpui::Decorations {
          let state = self.0.state.borrow();
  
@@ -11663,7 +11760,7 @@ index f6ee76ae8c..3ca70fe102 100644
          match state.decorations {
              WindowDecorations::Server => Decorations::Server,
              WindowDecorations::Client => {
-@@ -1915,16 +2296,16 @@ impl PlatformWindow for X11Window {
+@@ -1915,16 +2302,16 @@ impl PlatformWindow for X11Window {
          }
      }
  
@@ -11685,7 +11782,7 @@ index f6ee76ae8c..3ca70fe102 100644
          }
  
          // https://github.com/rust-windowing/winit/blob/master/src/platform_impl/linux/x11/util/hint.rs#L53-L87
-@@ -1976,6 +2357,13 @@ impl PlatformWindow for X11Window {
+@@ -1976,6 +2363,13 @@ impl PlatformWindow for X11Window {
          client.update_ime_position(bounds);
      }
  
@@ -11699,7 +11796,22 @@ index f6ee76ae8c..3ca70fe102 100644
      fn gpu_specs(&self) -> Option<GpuSpecs> {
          self.0.state.borrow().renderer.as_ref()?.gpu_specs()
      }
-@@ -2065,3 +2453,164 @@ impl accesskit::DeactivationHandler for TrivialDeactivationHandler {
+@@ -1994,10 +2388,11 @@ impl PlatformWindow for X11Window {
+             callback: callbacks.deactivation,
+         };
+ 
+-        let adapter =
++        let mut adapter =
+             accesskit_unix::Adapter::new(activation_handler, action_handler, deactivation_handler);
+-
+-        self.0.state.borrow_mut().accesskit_adapter = Some(adapter);
++        let mut state = self.0.state.borrow_mut();
++        adapter.update_window_focus_state(state.a11y_focused);
++        state.accesskit_adapter = Some(adapter);
+     }
+ 
+     fn a11y_tree_update(&self, tree_update: accesskit::TreeUpdate) {
+@@ -2065,3 +2460,164 @@ impl accesskit::DeactivationHandler for TrivialDeactivationHandler {
          (self.callback)();
      }
  }

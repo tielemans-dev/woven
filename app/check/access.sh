@@ -86,6 +86,30 @@ if grep -q '^accessibility: skipped' "$tree"; then
   quit
   echo "skip: access. Nothing read ilo's tree: $(sed -n 's/^accessibility: skipped, //p' "$tree")."
 else
+  if [ "$(uname)" = Linux ]; then
+    # AT-SPI's focused state: a reader is in ilo's tree only while ilo's window takes the keys,
+    # and in the page's, Chromium's, while the page does (#3226).
+    focused_lines() {
+      for _ in $(seq 50); do
+        read_tree "" > "$2"
+        [ "$(grep -c ' focused\( \|$\)' "$2")" = "$1" ] && return 0
+        sleep 0.1
+      done
+      return 1
+    }
+    focused_lines 0 "$out/access-focus-page.txt" ||
+      fail "with the page's keyboard, $screen_reader hears a node of ilo's window as focused: $out/access-focus-page.txt"
+    send key f6
+    expect '^browser: sidebar keyed ' "F6 with the page focused didn't give the sidebar the keyboard"
+    keyed="$out/access-focus-sidebar.txt"
+    focused_lines 1 "$keyed" ||
+      fail "with the sidebar's keyboard, $screen_reader doesn't hear one node of ilo's window as focused: $keyed"
+    awk '$1 == 0 { window = $0 } / focused( |$)/ { print window; exit }' "$keyed" | grep -q ' active' ||
+      fail "the node $screen_reader hears as focused isn't in the active window: $keyed"
+    send click $page_point
+    focused_lines 0 "$out/access-focus-back.txt" ||
+      fail "a click in the page didn't take $screen_reader's focus out of ilo's window: $out/access-focus-back.txt"
+  fi
   grep -q " $heading \"[^\"]*\" id=space-name\$" "$tree" ||
     fail "the Space's name isn't a heading: $tree"
   grep -q " $button \"New Tab\".* id=new-tab\$" "$tree" || fail "New Tab isn't a button: $tree"

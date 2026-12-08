@@ -13,7 +13,7 @@ until = sys.argv[2] if len(sys.argv) > 2 else ""
 ROOT = "/org/a11y/atspi/accessible/root"
 ACCESSIBLE = "org.a11y.atspi.Accessible"
 # AT-SPI's state numbers, a bit each in two words.
-ACTIVE, CHECKED, COLLAPSED, EXPANDABLE, EXPANDED, SELECTED = 1, 4, 5, 9, 10, 23
+ACTIVE, CHECKED, COLLAPSED, EXPANDABLE, EXPANDED, FOCUSED, SELECTED = 1, 4, 5, 9, 10, 12, 23
 # AT-SPI's role names by number, as at-spi2-core's atspi_role_get_name gives them: AccessKit has
 # no GetRoleName.
 ROLES = [
@@ -117,6 +117,8 @@ def line(name, item, depth):
         words.append("collapsed")
     if on(ACTIVE):
         words.append("active")
+    if on(FOCUSED):
+        words.append("focused")
     identifier = get(name, path, ACCESSIBLE, "AccessibleId")
     if identifier:
         words.append(f"id={identifier}")
