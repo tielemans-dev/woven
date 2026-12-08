@@ -69,6 +69,7 @@ class Space {
   bool blank() const { return own_ == Own::kBlank; }
   const Node& node() const { return node_; }
   const Node* NodeOf(bc_id id) const;
+  bc_id TabWithNode(const base::Uuid& node) const;
   void RestoreNodes(const Node& space, const std::map<bc_id, Node>& rows);
   const std::vector<bc_id>& pinned_rows() const { return pinned_; }
   std::vector<bc_id> pinned() const;

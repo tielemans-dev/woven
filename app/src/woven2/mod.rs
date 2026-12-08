@@ -602,6 +602,7 @@ pub fn open(
         window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     };
+    let by_hand = Rc::new(std::cell::Cell::new(false));
     let sheet = cx.open_window(options, |opened, cx| {
         woven_ui::probe::register(opened, "rail", cx);
         browser::over_host::install(opened, ns_view(opened), cx);
@@ -627,8 +628,13 @@ pub fn open(
             .detach();
             let rail = opened.window_handle();
             let mut was = false;
+            let by_hand = by_hand.clone();
+            let kept_shell = shell.clone();
             cx.observe(&cx.entity(), move |woven: &mut WovenShell, _, cx| {
                 let now = woven.expanded();
+                if by_hand.replace(now) != now {
+                    kept_shell.update(cx, |shell, _| shell.rail_changed(now));
+                }
                 let left = was && !now;
                 was = now;
                 if left && cx.active_window() == Some(rail) {
@@ -670,7 +676,11 @@ pub fn open(
         if let Some(saved) = saved {
             woven.set_saved_width(saved, cx);
         }
-        follow_prefs(window, woven, cx)
+        follow_prefs(window, woven, cx);
+        if let Some(expanded) = shell.read(cx).kept_rail() {
+            woven.set_expanded(expanded, cx);
+        }
+        by_hand.set(woven.expanded());
     });
     let width = woven.read(cx).target_width();
     unsafe { platform::host_add_reveal(ui_view, view, pointer_moved) };

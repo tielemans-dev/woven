@@ -113,6 +113,28 @@ impl SettingsRoom {
         SettingsRoom::About,
     ];
 
+    pub fn slug(self) -> &'static str {
+        match self {
+            SettingsRoom::General => "general",
+            SettingsRoom::SpacesProfiles => "spaces-profiles",
+            SettingsRoom::PrivacyPasswords => "privacy-passwords",
+            SettingsRoom::Shortcuts => "shortcuts",
+            SettingsRoom::SyncAccount => "sync-account",
+            SettingsRoom::Providers => "providers",
+            SettingsRoom::Threads => "threads",
+            SettingsRoom::ActivityLog => "activity-log",
+            SettingsRoom::BrowsingDev => "browsing-dev",
+            SettingsRoom::LinkRouting => "link-routing",
+            SettingsRoom::About => "about",
+        }
+    }
+
+    pub fn from_slug(slug: &str) -> Option<SettingsRoom> {
+        SettingsRoom::ALL
+            .into_iter()
+            .find(|room| room.slug() == slug)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             SettingsRoom::General => "General",
@@ -3398,5 +3420,18 @@ mod tests {
             view.read_with(cx, |view, _| view.state().query().to_owned()),
             "webrtc relay"
         );
+    }
+}
+
+#[cfg(test)]
+mod room_slug_tests {
+    use super::SettingsRoom;
+
+    #[test]
+    fn every_room_comes_back_from_its_kept_name() {
+        for room in SettingsRoom::ALL {
+            assert_eq!(SettingsRoom::from_slug(room.slug()), Some(room));
+        }
+        assert_eq!(SettingsRoom::from_slug("overview"), None);
     }
 }

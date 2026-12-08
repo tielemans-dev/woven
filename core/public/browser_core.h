@@ -946,6 +946,14 @@ typedef struct bc_api {
   size_t (*profile_search_url)(bc_id profile, const char* text, char* url, size_t capacity);
   // True while a Wayland compositor tiles the window against any edge.
   bool (*window_is_tiled)(bc_id window);
+  // The text the app keeps with a window's restore data, or with the session when |window| is 0.
+  // Returns its length; at most 16 KiB of UTF-8, never read by the core. keep() replaces it.
+  size_t (*kept)(bc_id window, char* out, size_t capacity);
+  void (*keep)(bc_id window, const char* text);
+  // A Space's or a tab's key as it is in the saved session, which a relaunch gives back: 0 when
+  // it has none, and 0 for a key that no Space or tab has now.
+  size_t (*node_key)(bc_id id, char* out, size_t capacity);
+  bc_id (*key_node)(const char* key);
 } bc_api;
 
 BC_EXPORT const bc_api* bc_get_api(uint32_t* size);

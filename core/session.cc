@@ -40,6 +40,7 @@
 #include "browser_core/favorites.h"
 #include "browser_core/handed.h"
 #include "browser_core/host.h"
+#include "browser_core/kept_rule.h"
 #include "browser_core/launch_space_rule.h"
 #include "browser_core/profiles.h"
 #include "browser_core/session_keep_rule.h"
@@ -77,6 +78,7 @@ struct SavedWindow {
   int space = 0;
   gfx::Rect bounds;
   double sidebar_width = 0;
+  std::string kept;
   bool fullscreen = false;
   bool maximized = false;
 };
@@ -94,8 +96,14 @@ struct Saved {
   std::vector<std::optional<ArchivedHistory>> archive_history;
   std::vector<ClosedWindow> closed_windows;
   Settings settings;
+  std::string kept;
   bc_id last_id = 0;
 };
+
+std::string& Kept() {
+  static base::NoDestructor<std::string> kept;
+  return *kept;
+}
 
 std::vector<SavedWindow>& LoadedWindows() {
   static base::NoDestructor<std::vector<SavedWindow>> windows;
@@ -421,6 +429,7 @@ Saved Collect() {
   std::vector<Window*> windows = Window::All();
   std::erase_if(windows, [](const Window* each) { return each->own_space(); });
   saved.settings = UserSettings();
+  saved.kept = Kept();
   saved.last_id = LastId();
   std::map<bc_id, int> spaces;
   std::map<bc_id, int> favorites;
@@ -459,6 +468,7 @@ Saved Collect() {
         {.space = space == spaces.end() ? 0 : space->second,
          .bounds = window->RestoredFrame(),
          .sidebar_width = window->sidebar_width(),
+         .kept = window->kept(),
          .fullscreen = widget && widget->IsFullscreen() && !window->FullScreenForPage(),
 #if !BUILDFLAG(IS_MAC)
          .maximized = widget && widget->IsMaximized() && !widget->IsFullscreen(),
@@ -531,6 +541,9 @@ std::optional<std::string> ToJson(const Saved& saved) {
       }
       if (tab.expanded) {
         dict.Set("expanded", true);
+      }
+      if (tab.muted) {
+        dict.Set("muted", true);
       }
       if (tab.focused) {
         dict.Set("focused", true);
@@ -638,6 +651,9 @@ std::optional<std::string> ToJson(const Saved& saved) {
     if (window.sidebar_width > 0) {
       dict.Set("sidebar_width", window.sidebar_width);
     }
+    if (!window.kept.empty()) {
+      dict.Set("kept", window.kept);
+    }
     if (window.fullscreen) {
       dict.Set("fullscreen", true);
     }
@@ -647,6 +663,9 @@ std::optional<std::string> ToJson(const Saved& saved) {
     windows.Append(std::move(dict));
   }
   root.Set("windows", std::move(windows));
+  if (!saved.kept.empty()) {
+    root.Set("kept", saved.kept);
+  }
   base::ListValue archive;
   for (size_t at = 0; at < saved.archive.size(); ++at) {
     const ArchivedTab& tab = saved.archive[at];
@@ -761,6 +780,7 @@ std::optional<SavedTab> ReadTab(const base::Value& value) {
   tab.share = dict->FindDouble("share").value_or(0);
   tab.expanded = dict->FindBool("expanded").value_or(false);
   tab.focused = dict->FindBool("focused").value_or(false);
+  tab.muted = dict->FindBool("muted").value_or(false);
   if (const std::string* profile = dict->FindString("profile")) {
     tab.profile = *profile;
   }
@@ -936,6 +956,9 @@ std::optional<Saved> Read(const base::FilePath& path) {
                               (*bounds)[3].GetInt());
       }
       to.sidebar_width = window->FindDouble("sidebar_width").value_or(0);
+      if (const std::string* kept = window->FindString("kept")) {
+        to.kept = kept_rule::Clamp(kept->c_str());
+      }
       to.fullscreen = window->FindBool("fullscreen").value_or(false);
       to.maximized = window->FindBool("maximized").value_or(false);
     }
@@ -944,6 +967,9 @@ std::optional<Saved> Read(const base::FilePath& path) {
         {.space = std::clamp(root->FindInt("shown").value_or(0), 0, last_space),
          .sidebar_width = root->FindDouble("sidebar_width").value_or(0),
          .fullscreen = root->FindBool("fullscreen").value_or(false)});
+  }
+  if (const std::string* kept = root->FindString("kept")) {
+    saved.kept = kept_rule::Clamp(kept->c_str());
   }
   if (const base::ListValue* archive = root->FindList("archive")) {
     for (const base::Value& value : *archive) {
@@ -1395,6 +1421,7 @@ class Saver : public base::ImportantFileWriter::BackgroundDataSerializer {
       }
       LoadClosedWindows(std::exchange(saved->closed_windows, {}));
       UserSettings() = saved->settings;
+      Kept() = std::move(saved->kept);
       UseFrames(std::exchange(saved->windows, {}));
     }
     ApplyAdBlocking();
@@ -1519,6 +1546,17 @@ void ApplyAppearance() {
 #endif
 }
 
+const std::string& KeptState() {
+  return Kept();
+}
+
+void SetKeptState(std::string text) {
+  if (Kept() != text) {
+    Kept() = std::move(text);
+    SessionChanged();
+  }
+}
+
 double SavedSidebarWidth() {
   return LoadedWindows().empty() ? 0 : LoadedWindows().front().sidebar_width;
 }
@@ -1541,6 +1579,7 @@ bool RestoreSavedWindow(Window& window, size_t index) {
   }
   const SavedWindow& saved = LoadedWindows()[index];
   window.SetSidebarWidth(saved.sidebar_width);
+  window.RestoreKept(saved.kept);
   const size_t saved_at = static_cast<size_t>(saved.space);
   if (saved_at >= RestoredSpaces().size() || !RestoredSpaces()[saved_at]) {
     return false;

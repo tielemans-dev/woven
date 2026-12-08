@@ -238,6 +238,15 @@ const Space::Node* Space::NodeOf(bc_id id) const {
   return it == nodes_.end() ? nullptr : &it->second;
 }
 
+bc_id Space::TabWithNode(const base::Uuid& node) const {
+  for (const auto& [id, each] : nodes_) {
+    if (each.id == node && !IsFolder(id)) {
+      return id;
+    }
+  }
+  return 0;
+}
+
 void Space::RestoreNodes(const Node& space, const std::map<bc_id, Node>& rows) {
   if (space.id.is_valid()) {
     const bool moved = !node_.position.Equals(space.position);

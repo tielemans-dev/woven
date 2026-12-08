@@ -1602,6 +1602,22 @@ impl Browser for Engine {
         unsafe { bc::bc_window_set_sidebar_width(self.window, width.into()) };
     }
 
+    fn kept(&self) -> String {
+        crate::bc_api::read_kept(self.window)
+    }
+
+    fn keep(&self, text: &str) {
+        crate::bc_api::write_kept(self.window, text);
+    }
+
+    fn node_key(&self, id: u64) -> Option<String> {
+        crate::bc_api::key_of(id)
+    }
+
+    fn key_node(&self, key: &str) -> Option<u64> {
+        crate::bc_api::node_of(key)
+    }
+
     fn detent(&self, _: &mut App) {
         if unsafe { bc::bc_haptics() } {
             unsafe { platform::host_detent() };

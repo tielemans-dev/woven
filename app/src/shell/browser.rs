@@ -383,6 +383,16 @@ pub trait Browser {
     }
     fn show_reveal(&self, width: f32, cx: &mut App);
     fn saved_sidebar_width(&self) -> Option<f32>;
+    fn kept(&self) -> String {
+        String::new()
+    }
+    fn keep(&self, _text: &str) {}
+    fn node_key(&self, _id: u64) -> Option<String> {
+        None
+    }
+    fn key_node(&self, _key: &str) -> Option<u64> {
+        None
+    }
     fn set_sidebar_width(&self, width: f32, cx: &mut App);
     fn hide_reveal(&self, cx: &mut App);
     fn option_reveals_sidebar(&self) -> bool;

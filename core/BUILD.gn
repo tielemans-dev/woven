@@ -326,6 +326,14 @@ source_set("crash_report_fields") {
   deps = [ "//base" ]
 }
 
+source_set("kept_rule") {
+  sources = [
+    "kept_rule.cc",
+    "kept_rule.h",
+  ]
+  deps = [ "//base" ]
+}
+
 source_set("closed_rule") {
   sources = [
     "closed_rule.cc",
@@ -1036,6 +1044,7 @@ source_set("browser_core") {
     "api.cc",
     "api_agent.cc",
     "api_internal.h",
+    "api_kept.cc",
     "api_page.cc",
     "api_platform.cc",
     "api_profile.cc",
@@ -1258,6 +1267,7 @@ source_set("browser_core") {
     ":saved_read_rule",
     ":archive_rule",
     ":closed_rule",
+    ":kept_rule",
     ":arrange_rule",
     ":focus_leaving_rule",
     ":page_answer_rule",
@@ -1646,6 +1656,7 @@ test("browser_core_unittests") {
     "arrange_rule_unittest.cc",
     "cdp_values_unittest.cc",
     "closed_rule_unittest.cc",
+    "kept_rule_unittest.cc",
     "focus_leaving_rule_unittest.cc",
     "page_answer_rule_unittest.cc",
     "handed_back.cc",
@@ -1754,6 +1765,7 @@ test("browser_core_unittests") {
     ":system_engine_cookies",
     ":archive_rule",
     ":closed_rule",
+    ":kept_rule",
     ":arrange_rule",
     ":focus_leaving_rule",
     ":page_answer_rule",

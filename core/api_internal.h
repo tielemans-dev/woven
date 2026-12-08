@@ -28,6 +28,10 @@ class Window;
 namespace browser_core::api {
 
 bool WindowIsTiled(bc_id window);
+size_t Kept(bc_id window, char* out, size_t capacity);
+void Keep(bc_id window, const char* text);
+size_t NodeKey(bc_id id, char* out, size_t capacity);
+bc_id KeyNode(const char* key);
 
 void ClosePictureInPicture(content::WebContents* contents);
 gfx::Rect ToRect(bc_rect rect);

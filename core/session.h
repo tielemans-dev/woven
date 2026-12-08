@@ -105,6 +105,9 @@ void FlushSession();
 
 bool SessionKept();
 
+const std::string& KeptState();
+void SetKeptState(std::string text);
+
 double SavedSidebarWidth();
 
 std::vector<gfx::Rect> SavedWindowFrames();

@@ -150,6 +150,9 @@ class Window : public web_modal::WebContentsModalDialogHost,
   double sidebar_width() const { return sidebar_width_; }
   gfx::Rect RestoredFrame() const;
   void SetSidebarWidth(double width);
+  const std::string& kept() const { return kept_; }
+  void SetKept(std::string text);
+  void RestoreKept(std::string text) { kept_ = std::move(text); }
   void SetPageFrame(const gfx::Rect& frame, double corner_radius);
   void SetAgentPageSize(const gfx::Size& size);
   gfx::Size AgentPageSize() const {
@@ -326,6 +329,7 @@ class Window : public web_modal::WebContentsModalDialogHost,
   double page_corner_radius_ = 0;
   bool page_moving_ = false;
   double sidebar_width_;
+  std::string kept_;
   std::vector<gfx::Rect> normal_frames_;
   std::map<Profile*, Held> browsers_;
   std::vector<ClearedTabs> cleared_;

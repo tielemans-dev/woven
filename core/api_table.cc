@@ -25,6 +25,10 @@ const bc_api* bc_get_api(uint32_t* size) {
   static const bc_api kApi = {
       .profile_search_url = &bc_profile_search_url,
       .window_is_tiled = &browser_core::api::WindowIsTiled,
+      .kept = &browser_core::api::Kept,
+      .keep = &browser_core::api::Keep,
+      .node_key = &browser_core::api::NodeKey,
+      .key_node = &browser_core::api::KeyNode,
   };
   if (size) {
     *size = sizeof(kApi);

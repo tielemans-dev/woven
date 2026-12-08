@@ -75,6 +75,14 @@ pub trait AppHost {
     fn is_default_browser(&self) -> bool;
     fn make_default_browser(&self);
     fn front_space(&self, cx: &App) -> u64;
+    fn kept_room(&self) -> Option<SettingsRoom> {
+        None
+    }
+    fn keep_room(&self, _room: SettingsRoom) {}
+}
+
+pub fn room_to_open(asked: Option<SettingsRoom>, kept: Option<SettingsRoom>) -> SettingsRoom {
+    asked.or(kept).unwrap_or(SettingsRoom::General)
 }
 
 #[derive(Clone)]
@@ -1371,7 +1379,7 @@ pub fn open_settings_window(services: Services, room: Option<SettingsRoom>, cx: 
         cx.remove_global::<SettingsWindow>();
     }
     let mut first = build_settings_snapshot(&gather(&services, cx));
-    let room = room.unwrap_or(SettingsRoom::General);
+    let room = room_to_open(room, services.app.kept_room());
     first.open(room);
     let about_line = (room == SettingsRoom::About).then(|| first.version_line());
     let host: Rc<dyn SettingsHost> = Rc::new(Glue {
@@ -1413,6 +1421,15 @@ pub fn open_settings_window(services: Services, room: Option<SettingsRoom>, cx: 
             let live = watched.clone();
             cx.observe_global::<shell::AppAppearance>(move |view, cx| refresh(view, &live, cx))
                 .detach();
+            let kept = watched.app.clone();
+            let kept_room = std::cell::Cell::new(None);
+            cx.observe(&cx.entity(), move |view: &mut SettingsView, _, _| {
+                let room = view.state().room;
+                if kept_room.replace(Some(room)) != Some(room) {
+                    kept.keep_room(room);
+                }
+            })
+            .detach();
             cx.observe_window_appearance(window, |_, _, cx| cx.notify())
                 .detach();
             window.on_window_should_close(cx, |_, cx| {

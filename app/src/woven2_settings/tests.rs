@@ -539,3 +539,17 @@ fn closing_settings_hands_the_keyboard_back_to_the_browser() {
     super::back_to_browser();
     assert!(HANDED.load(Ordering::SeqCst));
 }
+
+#[test]
+fn settings_open_on_the_room_last_kept_unless_one_is_asked_for() {
+    use crate::woven2_settings::room_to_open;
+    assert_eq!(room_to_open(None, None), SettingsRoom::General);
+    assert_eq!(
+        room_to_open(None, Some(SettingsRoom::Threads)),
+        SettingsRoom::Threads
+    );
+    assert_eq!(
+        room_to_open(Some(SettingsRoom::About), Some(SettingsRoom::Threads)),
+        SettingsRoom::About
+    );
+}

@@ -67,6 +67,15 @@ impl AppHost for Glue {
         super::System.make_default();
     }
 
+    fn kept_room(&self) -> Option<SettingsRoom> {
+        let text = crate::bc_api::read_kept(0);
+        SettingsRoom::from_slug(&browser::kept::read_room(&text)?)
+    }
+
+    fn keep_room(&self, room: SettingsRoom) {
+        crate::bc_api::write_kept(0, &browser::kept::write_room(room.slug()));
+    }
+
     fn front_space(&self, cx: &App) -> u64 {
         super::front_shell().map_or(0, |shell| shell.read(cx).space())
     }

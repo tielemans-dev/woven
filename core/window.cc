@@ -2357,6 +2357,13 @@ void Window::SetSidebarWidth(double width) {
   SessionChanged();
 }
 
+void Window::SetKept(std::string text) {
+  if (kept_ != text) {
+    kept_ = std::move(text);
+    SessionChanged();
+  }
+}
+
 void Window::ShowNothing() {
   HoldPictured();
   selected_ = 0;

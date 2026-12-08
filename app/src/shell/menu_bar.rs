@@ -121,6 +121,8 @@ impl Shell {
         self.on_top = !self.on_top;
         log!("browser: stays on top {}", self.on_top as u8);
         self.browser.set_on_top(self.on_top, cx);
+        self.kept.on_top = self.on_top;
+        self.save_kept();
         self.update_menus(cx);
     }
 

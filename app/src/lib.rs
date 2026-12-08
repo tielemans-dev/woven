@@ -109,6 +109,7 @@ pub mod glass;
 pub mod hold;
 pub mod hover_intent;
 pub mod import;
+pub mod kept;
 pub mod keyboard_ring;
 pub mod launch;
 pub mod launch_picture;

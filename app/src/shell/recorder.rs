@@ -95,6 +95,8 @@ pub(crate) struct Recorder {
     pub(super) maximized: Cell<bool>,
     pub(super) tiled: Cell<bool>,
     pub(super) no_stay_on_top: Cell<bool>,
+    pub(super) kept_text: RefCell<String>,
+    pub(super) keyless: RefCell<HashSet<u64>>,
     pub(super) crash_reports: Cell<Option<bool>>,
     pub(super) threads: Cell<Option<bool>>,
     pub(super) agents_found: RefCell<Option<Vec<crate::agents::Client>>>,
@@ -1585,6 +1587,22 @@ impl Browser for Recorder {
     }
 
     fn set_sidebar_width(&self, _: f32, _: &mut App) {}
+
+    fn kept(&self) -> String {
+        self.kept_text.borrow().clone()
+    }
+
+    fn keep(&self, text: &str) {
+        *self.kept_text.borrow_mut() = text.to_owned();
+    }
+
+    fn node_key(&self, id: u64) -> Option<String> {
+        Some(format!("tab-{id}")).filter(|_| !self.keyless.borrow().contains(&id))
+    }
+
+    fn key_node(&self, key: &str) -> Option<u64> {
+        key.strip_prefix("tab-")?.parse().ok()
+    }
 
     fn hide_reveal(&self, _: &mut App) {}
 

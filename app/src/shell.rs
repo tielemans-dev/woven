@@ -89,6 +89,8 @@ mod help_tests;
 mod history;
 mod hover_cards;
 mod into_folder;
+#[cfg(test)]
+mod kept_tests;
 mod keys;
 mod launch_room;
 mod library;
@@ -882,6 +884,9 @@ pub struct Shell {
     tabs: HashMap<u64, Tab>,
     selected: u64,
     recent: Vec<u64>,
+    awaiting: HashSet<u64>,
+    kept: crate::kept::Kept,
+    kept_keys: HashMap<u64, String>,
     walked: Option<u64>,
     held: Option<recent_tabs::Held>,
     chosen: Vec<u64>,
@@ -1110,7 +1115,30 @@ impl Shell {
         let translucent = browser.window_translucent();
         let maximized = browser.window_maximized();
         let browser_tiled = browser.window_tiled();
+        let kept = crate::kept::Kept::read(&browser.kept());
+        let mut kept_keys = HashMap::new();
+        let recent: Vec<u64> = kept
+            .recent
+            .iter()
+            .filter_map(|key| {
+                let tab = browser.key_node(key)?;
+                (kept_keys.insert(tab, key.clone()).is_none()).then_some(tab)
+            })
+            .collect();
+        let on_top = kept.on_top && browser.can_stay_on_top();
+        if on_top {
+            let shell = cx.weak_entity();
+            cx.defer(move |cx| {
+                shell
+                    .update(cx, |shell, cx| shell.browser.set_on_top(true, cx))
+                    .ok();
+            });
+        }
         Self {
+            awaiting: recent.iter().copied().collect(),
+            recent,
+            kept,
+            kept_keys,
             browser,
             focus_handle: cx.focus_handle(),
             spaces: Vec::new(),
@@ -1124,7 +1152,6 @@ impl Shell {
             favorite_holders: HashMap::new(),
             profiles: Vec::new(),
             tabs: HashMap::new(),
-            recent: Vec::new(),
             walked: None,
             held: None,
             selected: 0,
@@ -1176,7 +1203,7 @@ impl Shell {
             text_system: None,
             full_screen: false,
             opening: None,
-            on_top: false,
+            on_top,
             escapes: Default::default(),
             maximized,
             tiled: browser_tiled,
@@ -2251,7 +2278,9 @@ impl Shell {
         }
         self.crash_cards.retain(|tab, _| open(tab));
         self.forget_switches(open, cx);
-        self.recent.retain(open);
+        self.recent
+            .retain(|tab| open(tab) || self.awaiting.contains(tab));
+        self.awaiting.retain(|tab| !open(tab));
         if let Some(tab) = self
             .renaming
             .as_ref()
@@ -2447,6 +2476,40 @@ impl Shell {
             }
             self.recent.retain(|&other| other != tab);
             self.recent.insert(0, tab);
+            self.keep_recent();
+        }
+    }
+
+    fn keep_recent(&mut self) {
+        let keys: Vec<String> = self
+            .recent
+            .iter()
+            .filter_map(|&tab| {
+                if !self.kept_keys.contains_key(&tab) {
+                    self.kept_keys.insert(tab, self.browser.node_key(tab)?);
+                }
+                self.kept_keys.get(&tab).cloned()
+            })
+            .take(crate::kept::MOST_RECENT)
+            .collect();
+        if self.kept.recent != keys {
+            self.kept.recent = keys;
+            self.save_kept();
+        }
+    }
+
+    fn save_kept(&self) {
+        self.browser.keep(&self.kept.write());
+    }
+
+    pub fn kept_rail(&self) -> Option<bool> {
+        self.kept.rail
+    }
+
+    pub fn rail_changed(&mut self, expanded: bool) {
+        if self.kept.rail != Some(expanded) {
+            self.kept.rail = Some(expanded);
+            self.save_kept();
         }
     }
 
