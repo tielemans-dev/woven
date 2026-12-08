@@ -794,6 +794,17 @@ pub(super) fn peek(window: bc::bc_id, shown: Option<Peek>, host: Rc<dyn PeekHost
     });
 }
 
+pub(super) fn peek_note(window: bc::bc_id, note: Option<SharedString>, cx: &mut App) {
+    let Some(pill) = pill_of(window) else {
+        return;
+    };
+    _ = pill.update(cx, |pill, _, cx| {
+        if let Some(peek) = &pill.peek {
+            peek.update(cx, |view, cx| view.set_note(note, cx));
+        }
+    });
+}
+
 pub(super) fn top_bar_changed(tab: u64, probe: TopBarProbe, cx: &mut App) {
     if !keep_probe(tab, probe) {
         return;

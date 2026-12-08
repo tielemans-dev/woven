@@ -554,6 +554,7 @@ pub(crate) unsafe extern "C" fn tab_media_unsupported(
         false => log!("browser: page {tab} needs {key_system}"),
     }
     update_shells(|shell, cx| shell.set_media_unsupported(tab, &key_system, cx));
+    update_app(|cx| link_preview::media_unsupported(tab, &key_system, cx));
 }
 
 pub(crate) unsafe extern "C" fn widevine_changed(_: *mut c_void, state: c_int) {

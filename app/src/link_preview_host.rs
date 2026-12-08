@@ -140,6 +140,14 @@ impl link_preview::Host for LinkPreviewHost {
         }
     }
 
+    fn plays_in_tab(&self) -> bool {
+        cfg!(target_os = "macos") && unsafe { bc::bc_system_engine_available() }
+    }
+
+    fn note(&self, window: u64, note: Option<SharedString>, cx: &mut App) {
+        crate::woven2::peek_note(window, note, cx);
+    }
+
     fn external_controls(&self, window: u64) -> bool {
         crate::woven2::active(window)
     }

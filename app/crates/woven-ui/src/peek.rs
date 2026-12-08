@@ -140,6 +140,7 @@ pub struct PeekView {
     peek: Peek,
     surface: SurfaceStyle,
     page_height: f32,
+    note: Option<SharedString>,
     focus_handle: FocusHandle,
 }
 
@@ -150,6 +151,7 @@ impl PeekView {
             peek,
             surface: SurfaceStyle::default(),
             page_height: 0.,
+            note: None,
             focus_handle: cx.focus_handle(),
         }
     }
@@ -162,6 +164,17 @@ impl PeekView {
         self.peek = peek;
         self.surface = surface;
         cx.notify();
+    }
+
+    pub fn set_note(&mut self, note: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.note != note {
+            self.note = note;
+            cx.notify();
+        }
+    }
+
+    pub fn note(&self) -> Option<&SharedString> {
+        self.note.as_ref()
     }
 
     pub fn set_page_height(&mut self, height: f32, cx: &mut Context<Self>) {
@@ -222,6 +235,17 @@ impl PeekView {
                         .child(SharedString::from(path.to_string())),
                 )
             })
+    }
+
+    fn note_chip(&self, theme: &'static Theme, words: SharedString) -> impl IntoElement + use<> {
+        self.floating(theme)
+            .id("woven-peek-note")
+            .flex_shrink(1.)
+            .min_w_0()
+            .px(px(12.))
+            .text_size(px(11.5))
+            .text_color(rgba(theme.ink2))
+            .child(div().min_w_0().truncate().child(words))
     }
 
     fn controls(&self, theme: &'static Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -291,6 +315,8 @@ impl Render for PeekView {
                     .justify_between()
                     .gap(px(space::PILL_GAP))
                     .child(self.domain_chip(theme))
+                    .child(div().flex_1().min_w_0())
+                    .children(self.note.clone().map(|note| self.note_chip(theme, note)))
                     .child(self.controls(theme, cx)),
             )
     }
@@ -419,5 +445,20 @@ mod tests {
             *host.actions.borrow(),
             [(PeekAction::Split, PeekKind::Link)]
         );
+    }
+
+    #[gpui::test]
+    fn a_peek_holds_its_note_until_told_otherwise(cx: &mut TestAppContext) {
+        let host: Rc<dyn PeekHost> = Rc::new(Recorder::default());
+        let view = cx.new(|cx| PeekView::new(host, peek(PeekKind::Link), cx));
+        view.update(cx, |view, cx| {
+            view.set_note(Some("Needs Safari".into()), cx);
+        });
+        assert_eq!(
+            view.read_with(cx, |view, _| view.note().cloned()),
+            Some("Needs Safari".into())
+        );
+        view.update(cx, |view, cx| view.set_note(None, cx));
+        assert_eq!(view.read_with(cx, |view, _| view.note().cloned()), None);
     }
 }

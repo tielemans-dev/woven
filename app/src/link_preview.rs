@@ -28,6 +28,8 @@ actions!(link_preview, [Close, Keep, Back, Forward, Reload]);
 
 const OVER_CARD: f32 = CONTROLS + CONTROLS_GAP;
 
+pub const VIDEO_NOTE: &str = "This site's video needs Safari's engine. Open as Tab to play it.";
+
 const FROM_SCALE: f32 = 0.5;
 const SHOWN_WAIT: Duration = Duration::from_millis(150);
 
@@ -54,6 +56,10 @@ pub trait Host {
     }
     fn closed(&self, window: u64, closed: Closed, undone: bool, cx: &mut App);
     fn tooltip(&self, tip: Option<(Tip, Anchor)>, cx: &mut App);
+    fn plays_in_tab(&self) -> bool {
+        false
+    }
+    fn note(&self, _window: u64, _note: Option<SharedString>, _cx: &mut App) {}
     fn external_controls(&self, _window: u64) -> bool {
         false
     }
@@ -435,6 +441,27 @@ fn button(
         )
 }
 
+fn note_plate(
+    words: SharedString,
+    palette: &Palette,
+    shadow: Vec<BoxShadow>,
+) -> gpui::Stateful<gpui::Div> {
+    plate("link-preview-note", palette, shadow)
+        .flex_shrink(1.)
+        .min_w_0()
+        .flex()
+        .items_center()
+        .px(px(SITE_X - RIM))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(BODY))
+                .text_color(palette.on_overlay(SECONDARY))
+                .child(words),
+        )
+}
+
 fn site_plate(
     (site, favicon): (SharedString, Option<Arc<Image>>),
     palette: &Palette,
@@ -491,6 +518,7 @@ struct Preview {
     over: u64,
     url: SharedString,
     favicon: Option<Arc<Image>>,
+    note: Option<SharedString>,
     undone: bool,
     archived: Option<u64>,
     link: Point<Pixels>,
@@ -724,6 +752,7 @@ pub fn show(
             over,
             url,
             favicon: None,
+            note: None,
             undone: false,
             archived,
             link,
@@ -802,8 +831,29 @@ pub fn cover_shown(tab: u64, cx: &mut App) {
 
 pub fn set_url(tab: u64, url: SharedString, cx: &mut App) {
     update(cx, |preview, _, cx| {
+        let host = preview.host.clone();
         if let Some(shown) = preview.preview.as_mut().filter(|shown| shown.tab == tab) {
+            let here = |url: &str| url.split('#').next().unwrap_or_default().to_owned();
+            let moved = here(&shown.url) != here(&url);
             shown.url = url;
+            if moved && shown.note.take().is_some() {
+                host.note(shown.window, None, cx);
+            }
+            cx.notify();
+        }
+    });
+}
+
+pub fn media_unsupported(tab: u64, key_system: &str, cx: &mut App) {
+    update(cx, |preview, _, cx| {
+        let host = preview.host.clone();
+        let Some(shown) = preview.preview.as_mut().filter(|shown| shown.tab == tab) else {
+            return;
+        };
+        let words = (!key_system.is_empty() && host.plays_in_tab()).then(|| VIDEO_NOTE.into());
+        if shown.note != words {
+            shown.note.clone_from(&words);
+            host.note(shown.window, words, cx);
             cx.notify();
         }
     });
@@ -1258,6 +1308,7 @@ impl Render for LinkPreview {
         let controls = (!self.host.external_controls(shown.window)).then(|| {
             let site = site_of(&shown.url).to_string();
             let site = (!site.is_empty()).then(|| (site.into(), shown.favicon.clone()));
+            let note = shown.note.clone();
             let lift = shadow(Level::Popover);
             let keep = button(
                 ("link-preview-keep", "icons/maximize.svg", Leave::Keep),
@@ -1280,8 +1331,9 @@ impl Render for LinkPreview {
                 .items_center()
                 .gap(px(BUTTON_GAP))
                 .opacity(pose.card)
-                .children(site.map(|site| site_plate(site, &palette, lift)))
-                .child(div().flex_1())
+                .children(site.map(|site| site_plate(site, &palette, lift.clone())))
+                .child(div().flex_1().min_w_0())
+                .children(note.map(|note| note_plate(note, &palette, lift)))
                 .child(
                     keep.on_hover(cx.listener(|preview, hovered, window, cx| {
                         preview.hover_button(Leave::Keep, *hovered, window.viewport_size(), cx);

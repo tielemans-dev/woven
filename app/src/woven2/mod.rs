@@ -31,6 +31,12 @@ use crate::{bc, ns_view, platform};
 
 pub(crate) use modal::{open_modal, split_field, suggested};
 pub(crate) use peek::peeked_later;
+
+pub(crate) fn peek_note(window: bc::bc_id, note: Option<gpui::SharedString>, cx: &mut App) {
+    if active(window) {
+        pill::peek_note(window, note, cx);
+    }
+}
 pub(crate) use pill::{find, find_next, found, open_site_controls};
 
 struct Live {

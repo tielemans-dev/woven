@@ -11,6 +11,7 @@ struct Recorder {
     opens_at_once: Cell<bool>,
     shown_at_once: Cell<bool>,
     says_drawn: Cell<bool>,
+    plays: Cell<bool>,
     clipped: Cell<Option<(Bounds<Pixels>, f32)>>,
 }
 
@@ -86,6 +87,12 @@ impl Host for Recorder {
             "closed {window} over {} {} {x} {y}{undone}",
             closed.over, closed.url
         ));
+    }
+    fn plays_in_tab(&self) -> bool {
+        self.plays.get()
+    }
+    fn note(&self, window: u64, note: Option<SharedString>, _: &mut App) {
+        self.push(format!("note {window} {note:?}"));
     }
     fn tooltip(&self, tip: Option<(Tip, Anchor)>, _: &mut App) {
         match tip {
@@ -1176,4 +1183,92 @@ fn each_close_logs_its_reason_in_the_checks_words() {
     for (close, said) in closes {
         assert_eq!(words(close), said, "{close:?}");
     }
+}
+
+fn note_of(shown: &mut Shown) -> Option<SharedString> {
+    shown.cx.cx.update(|cx| {
+        update(cx, |preview, _, _| {
+            preview
+                .preview
+                .as_ref()
+                .and_then(|shown| shown.note.clone())
+        })
+        .flatten()
+    })
+}
+
+fn unsupported(shown: &mut Shown, tab: u64, key_system: &str) {
+    shown
+        .cx
+        .cx
+        .update(|cx| media_unsupported(tab, key_system, cx));
+    shown.cx.run_until_parked();
+}
+
+const NOTE: &str =
+    "note 1 Some(\"This site's video needs Safari's engine. Open as Tab to play it.\")";
+
+fn on_safari(cx: &mut TestAppContext) -> Shown {
+    let host = Recorder::default();
+    host.plays.set(true);
+    let mut shown = Shown::on(host, cx);
+    shown.calls();
+    shown
+}
+
+#[gpui::test]
+fn its_page_needing_safaris_engine_says_so_and_other_tabs_are_ignored(cx: &mut TestAppContext) {
+    let mut shown = on_safari(cx);
+    unsupported(&mut shown, 99, "com.widevine.alpha");
+    assert_eq!(note_of(&mut shown), None);
+    assert!(shown.drawn().is_empty());
+    unsupported(&mut shown, TAB, "com.widevine.alpha");
+    assert_eq!(note_of(&mut shown).as_deref(), Some(VIDEO_NOTE));
+    assert_eq!(shown.drawn(), [NOTE]);
+    unsupported(&mut shown, TAB, "com.widevine.alpha");
+    assert!(shown.drawn().is_empty(), "said again");
+}
+
+#[gpui::test]
+fn where_a_kept_page_cant_play_it_the_note_isnt_promised(cx: &mut TestAppContext) {
+    let mut shown = Shown::new(cx);
+    unsupported(&mut shown, TAB, "com.widevine.alpha");
+    assert_eq!(note_of(&mut shown), None);
+}
+
+#[gpui::test]
+fn the_note_clears_as_the_page_needs_nothing_or_moves_on(cx: &mut TestAppContext) {
+    let mut shown = on_safari(cx);
+    unsupported(&mut shown, TAB, "com.widevine.alpha");
+    shown.drawn();
+    unsupported(&mut shown, TAB, "");
+    assert_eq!(note_of(&mut shown), None);
+    assert_eq!(shown.drawn(), ["note 1 None"]);
+    unsupported(&mut shown, TAB, "com.widevine.alpha");
+    shown.drawn();
+    shown
+        .cx
+        .cx
+        .update(|cx| set_url(TAB, "https://www.example.org/a#top".into(), cx));
+    assert_eq!(
+        note_of(&mut shown).as_deref(),
+        Some(VIDEO_NOTE),
+        "same page"
+    );
+    shown
+        .cx
+        .cx
+        .update(|cx| set_url(TAB, "https://www.example.org/b".into(), cx));
+    assert_eq!(note_of(&mut shown), None);
+    assert_eq!(shown.drawn(), ["note 1 None"]);
+}
+
+#[gpui::test]
+fn the_note_doesnt_outlive_its_preview(cx: &mut TestAppContext) {
+    let mut shown = on_safari(cx);
+    unsupported(&mut shown, TAB, "com.widevine.alpha");
+    shown.keys("escape");
+    shown.calls();
+    shown.show(TAB);
+    assert_eq!(note_of(&mut shown), None);
 }
