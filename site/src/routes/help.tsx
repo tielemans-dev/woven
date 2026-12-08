@@ -165,8 +165,8 @@ function Help() {
           types, fills in forms and downloads, but stops before sending a message as you, ordering,
           paying or using your bank. <b>Full access</b> lifts that. The level you pick when you
           start a thread is kept for the next one. Other apps' tasks start at their app's level in
-          Settings › Providers, and a level changed on one task stays with that task alone; the
-          next starts fresh.
+          Settings › Providers, and a level changed on one task stays with that task alone; the next
+          starts fresh.
         </p>
         <p>
           A thread doesn't ask at a step it may not take: it stops there, says so in the thread, and
