@@ -68,7 +68,7 @@ bool Allowed() {
   if (g_scripting->allowed(EventID(), Sender().c_str(), "read")) {
     return true;
   }
-  Refuse(@"Scripts are off in ilo's Settings › Other apps.");
+  Refuse(@"Scripts are off in ilo's Settings › Providers.");
   return false;
 }
 
@@ -235,7 +235,7 @@ void host_set_scripting(const host_scripting* scripting) {
   Why why;
   if (!g_scripting || !g_scripting->focus_space(EventID(), Sender().c_str(), self.window,
                                                 self.ident, why.buffer.data(), why.buffer.size())) {
-    Refuse(g_scripting ? why.text() : @"Scripts are off in ilo's Settings › Other apps.");
+    Refuse(g_scripting ? why.text() : @"Scripts are off in ilo's Settings › Providers.");
   }
   return nil;
 }
@@ -260,7 +260,7 @@ void host_set_scripting(const host_scripting* scripting) {
   Why why;
   if (!g_scripting || !g_scripting->select_tab(EventID(), Sender().c_str(), window, self.ident,
                                                why.buffer.data(), why.buffer.size())) {
-    Refuse(g_scripting ? why.text() : @"Scripts are off in ilo's Settings › Other apps.");
+    Refuse(g_scripting ? why.text() : @"Scripts are off in ilo's Settings › Providers.");
   }
   return nil;
 }
@@ -294,7 +294,7 @@ void host_set_scripting(const host_scripting* scripting) {
 
 - (id)performDefaultImplementation {
   if (!g_scripting) {
-    Refuse(@"Scripts are off in ilo's Settings › Other apps.");
+    Refuse(@"Scripts are off in ilo's Settings › Providers.");
     return nil;
   }
   NSString* kind = self.createClassDescription.className;

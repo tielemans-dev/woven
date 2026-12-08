@@ -187,7 +187,7 @@ fn a_connection_without_a_valid_token_is_refused() {
     assert_eq!(
         answer,
         json!({ "error": "The token isn't one the browser gave. Connect the client again in \
-                          Settings › Other apps." })
+                          Settings › Providers." })
     );
     assert_eq!(guess.read(), None, "a refused connection stayed open");
     let mut early = Client::open(&server);
@@ -672,7 +672,7 @@ fn the_bridge_carries_a_clients_stdio() {
     );
     let said = format!(
         "{0} isn't running, or access for other apps is off. Open {0} and turn it on in Settings › \
-         Other apps.",
+         Providers.",
         env!("PRODUCT_NAME")
     );
     assert_eq!(bridge::off(), said);

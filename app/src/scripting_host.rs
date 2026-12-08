@@ -242,7 +242,7 @@ extern "C" fn new_tab(
 
 fn refusal(refused: &str) -> String {
     match refused {
-        "" | scripts::OFF => format!("Scripts are off in {PRODUCT}'s Settings › Other apps."),
+        "" | scripts::OFF => format!("Scripts are off in {PRODUCT}'s Settings › Providers."),
         why => {
             let mut why = why.to_string();
             why[..1].make_ascii_uppercase();

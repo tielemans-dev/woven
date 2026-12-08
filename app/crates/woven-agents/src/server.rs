@@ -65,7 +65,7 @@ pub enum Side {
 }
 
 pub const UNKNOWN_TOKEN: &str =
-    "The token isn't one the browser gave. Connect the client again in Settings › Other apps.";
+    "The token isn't one the browser gave. Connect the client again in Settings › Providers.";
 
 pub fn side(agent: &str) -> Option<Side> {
     match (

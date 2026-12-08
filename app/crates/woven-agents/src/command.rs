@@ -718,7 +718,7 @@ pub fn renamed(name: &std::ffi::OsStr) -> Option<Printed> {
     Some(Printed {
         out: String::new(),
         err: format!(
-            "This command is now {LINK}. Install it again in {PRODUCT} › Settings › Other apps.\n"
+            "This command is now {LINK}. Install it again in {PRODUCT} › Settings › Providers.\n"
         ),
         code: exit::REFUSED,
     })
@@ -744,7 +744,7 @@ pub fn run(
         return fail(
             exit::UNKNOWN,
             format!(
-                "The {LINK} command isn't installed. Install it in {PRODUCT} › Settings › Other apps."
+                "The {LINK} command isn't installed. Install it in {PRODUCT} › Settings › Providers."
             ),
         );
     };
@@ -1211,7 +1211,7 @@ mod tests {
     #[test]
     fn under_its_old_name_the_command_says_its_new_one() {
         let said = format!(
-            "This command is now {LINK}. Install it again in {PRODUCT} › Settings › Other apps.\n"
+            "This command is now {LINK}. Install it again in {PRODUCT} › Settings › Providers.\n"
         );
         let old = "ilo";
         for name in [
@@ -1242,7 +1242,7 @@ mod tests {
         let printed = run(vec!["tabs".into()], None, None, None, String::new);
         assert_eq!(printed.code, exit::UNKNOWN);
         let said = format!(
-            "The {LINK} command isn't installed. Install it in {PRODUCT} › Settings › Other apps."
+            "The {LINK} command isn't installed. Install it in {PRODUCT} › Settings › Providers."
         );
         assert!(printed.err.contains(&said), "{}", printed.err);
     }

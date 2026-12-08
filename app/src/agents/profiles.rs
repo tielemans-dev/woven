@@ -65,7 +65,7 @@ pub fn cant_use(thread: bool, profile: &str) -> String {
         ),
         false => format!(
             "This app can't use “{profile}”. The user chooses the profiles it may use in \
-             Settings › Other apps."
+             Settings › Providers."
         ),
     }
 }

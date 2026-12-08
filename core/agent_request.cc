@@ -54,7 +54,7 @@ constexpr net::NetworkTrafficAnnotationTag kAgentRequest =
         cookies_allowed: YES
         cookies_store: "user"
         setting:
-          "Settings › Threads and Settings › Other apps: turn either off, or remove the app."
+          "Settings › Threads and Settings › Providers: turn either off, or remove the app."
         policy_exception_justification: "Only for agents the user connected."
       })");
 

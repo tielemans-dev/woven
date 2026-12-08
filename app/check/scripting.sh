@@ -226,7 +226,7 @@ EOF
     expect '^browser: settings tab Other apps$' "a click on Other apps didn't show its section"
   fi
   settings_drew 'Other apps'
-  drawn "switch scripts" > /dev/null || fail "Settings › Other apps drew no switch for scripts"
+  drawn "switch scripts" > /dev/null || fail "Settings › Providers drew no switch for scripts"
   ../tools/window-screenshot.sh "$pid" "$out/scripting-settings.png" || fail "no window to capture"
   quit
   rm -f "$agents_file"

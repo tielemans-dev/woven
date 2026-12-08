@@ -218,7 +218,7 @@ esac
 if BROWSER_AGENT_TOKEN=0 "$bridge" "$socket" < /dev/null > /dev/null 2> "$out/mcp-refused"; then
   fail "the bridge got in without the agent's token"
 fi
-grep -q 'Connect the client again in Settings › Other apps\.' "$out/mcp-refused" ||
+grep -q 'Connect the client again in Settings › Providers\.' "$out/mcp-refused" ||
   fail "a refused bridge said: $(cat "$out/mcp-refused")"
 msix=
 if windows && [ -n "${CHECK_MSIX:-}" ]; then
@@ -2862,13 +2862,13 @@ addEventListener("message", (event) => {
     expect '^browser: settings tab Other apps$' "a click on Other apps didn't show its section"
   fi
   settings_drew 'Other apps'
-  drawn 'request [0-9]* POST' > /dev/null || fail "Settings › Other apps drew no change"
+  drawn 'request [0-9]* POST' > /dev/null || fail "Settings › Providers drew no change"
   refused_id=$(sed -n 's/^browser: settings request \([0-9]*\) POST at .*/\1/p' "$log" | sort -nu | tail -1)
   read_id=$(sed -n 's/^browser: settings request \([0-9]*\) GET at .*/\1/p' "$log" | sort -nu | tail -1)
   [ -n "$read_id" ] && [ -n "$refused_id" ] ||
-    fail "Settings › Other apps didn't list the read and the refused change: $(grep '^browser: settings request ' "$log")"
+    fail "Settings › Providers didn't list the read and the refused change: $(grep '^browser: settings request ' "$log")"
   open_request() {
-    in_sight "request $1 $2" || fail "Settings › Other apps didn't draw request $1"
+    in_sight "request $1 $2" || fail "Settings › Providers didn't draw request $1"
     send clickkey $at
     expect "^browser: settings request $1 opened " "a click on request $1 didn't open it"
     shown=$(sed -n "s/^browser: settings request $1 opened //p" "$log" | tail -1)
@@ -2895,10 +2895,10 @@ addEventListener("message", (event) => {
     expect '^browser: settings tab Other apps$' "a click on Other apps didn't show its section"
   fi
   settings_drew 'Other apps'
-  expect '^browser: settings request [0-9]* [A-Z]* at ' "Settings › Other apps drew no request after the refused overridden POST"
+  expect '^browser: settings request [0-9]* [A-Z]* at ' "Settings › Providers drew no request after the refused overridden POST"
   newest=$(sed -n 's/^browser: settings request \([0-9]*\) \([A-Z]*\) at .*/\1 \2/p' "$log" | sort -n | tail -1)
   [ "${newest#* }" = POST ] && [ "${newest% *}" -gt "$refused_id" ] ||
-    fail "Settings › Other apps didn't name the overridden POST by the method sent: its newest request is $newest"
+    fail "Settings › Providers didn't name the overridden POST by the method sent: its newest request is $newest"
   send clickkey $(drawn "toolbar General")
   expect '^browser: settings tab General$' "a click on General didn't show its section"
   send key w cmd
@@ -3856,7 +3856,7 @@ $(grep 'browser: agent .*download' "$log" | tail -3)"
   expect '^browser: settings tab Other apps$' "a click on Other apps didn't show its section"
   settings_drew 'Other apps'
   grep -q '^browser: settings revoke ' "$log" &&
-    fail "Settings › Other apps listed an answer kept for good to revoke: $(grep '^browser: settings revoke ' "$log" | tail -1)"
+    fail "Settings › Providers listed an answer kept for good to revoke: $(grep '^browser: settings revoke ' "$log" | tail -1)"
   send clickkey $(drawn "toolbar Access")
   expect '^browser: settings tab Access$' "a click on Access didn't show its section"
   settings_drew Access
@@ -4089,8 +4089,8 @@ PAGE
     [ "${newest:-0}" -gt "${had:-0}" ] && break
     sleep 0.1
   done
-  [ "${newest:-0}" -gt "${had:-0}" ] || fail "Settings › Other apps drew no read under the refusals"
-  in_sight "request $newest GET" || fail "Settings › Other apps didn't draw the read under the refusals"
+  [ "${newest:-0}" -gt "${had:-0}" ] || fail "Settings › Providers drew no read under the refusals"
+  in_sight "request $newest GET" || fail "Settings › Providers didn't draw the read under the refusals"
   ../tools/window-screenshot.sh "$pid" "$out/settings-agents-fence-log.png" || fail "no window to capture"
   send key w cmd
   expect '^browser: settings hidden$' "⌘W didn't hide Settings after the refusals' log"
@@ -4611,7 +4611,7 @@ if [ "$driven" = 1 ]; then
     "a change refused at Work on pages and never sent," \
     "refused for its missing sentence before that," \
     "a delete's too," \
-    "each opening in Settings › Other apps to the agent's sentence," \
+    "each opening in Settings › Providers to the agent's sentence," \
     "where it went and what it sent or didn't," \
     "asks a page's beforeunload handler first," \
     "with no dialog," \
@@ -4654,7 +4654,7 @@ if [ "$driven" = 1 ]; then
     "each stop ilo's line with Give Full access on screen as the log draws it ($follows% of its place changed)," \
     "which the keys press," \
     "and each goes through at Full access," \
-    "with no answer kept for Settings › Other apps to list," \
+    "with no answer kept for Settings › Providers to list," \
     "a site off limits refused at Full access too," \
     "its open and each call on a tab that came there$needs_said," \
     "and off takes the socket away;" \
