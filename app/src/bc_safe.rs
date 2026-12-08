@@ -417,6 +417,10 @@ pub fn developer_mode_turn_off_site(profile: Id, site: &str) -> Option<()> {
     Some(())
 }
 
+pub fn set_settings(settings: &bc::bc_settings) {
+    unsafe { bc::bc_set_settings(settings) }
+}
+
 pub fn crash_reports_collector() -> String {
     text(bc::bc_crash_reports_collector)
 }
@@ -427,10 +431,6 @@ pub const SITE_ASK: i32 = bc::BC_SITE_ASK as i32;
 
 pub fn quitting() -> bool {
     unsafe { bc::bc_quitting() }
-}
-
-pub fn little_windows() -> bool {
-    unsafe { bc::bc_little_windows() }
 }
 
 pub fn extensions_report() {
@@ -1771,14 +1771,6 @@ pub fn window_is_maximized(window: Id) -> bool {
     unsafe { bc::bc_window_is_maximized(window) }
 }
 
-pub fn option_reveals_sidebar() -> bool {
-    unsafe { bc::bc_option_reveals_sidebar() }
-}
-
-pub fn haptics() -> bool {
-    unsafe { bc::bc_haptics() }
-}
-
 pub fn tab_close_media_note(tab: Id) {
     unsafe { bc::bc_tab_close_media_note(tab) }
 }
@@ -1809,38 +1801,6 @@ pub fn tab_jump_to_selection(tab: Id) {
 
 pub fn tab_show_autofill(tab: Id, logins: bool) -> bool {
     unsafe { bc::bc_tab_show_autofill(tab, logins) }
-}
-
-macro_rules! prefs {
-    ($($get:ident = $c_get:ident, $set:ident = $c_set:ident: $kind:ty;)*) => {$(
-        pub fn $get() -> $kind {
-            unsafe { bc::$c_get() }
-        }
-
-        pub fn $set(value: $kind) {
-            unsafe { bc::$c_set(value) }
-        }
-    )*};
-}
-
-prefs! {
-    archive_after = bc_archive_after, set_archive_after = bc_set_archive_after: f64;
-    page_zoom = bc_page_zoom, set_page_zoom = bc_set_page_zoom: f64;
-    appearance = bc_appearance, set_appearance = bc_set_appearance: i32;
-    space_header = bc_space_header, set_space_header = bc_set_space_header: bool;
-    restore_windows = bc_restore_windows, set_restore_windows = bc_set_restore_windows: bool;
-    warn_before_quitting = bc_warn_before_quitting,
-        set_warn_before_quitting = bc_set_warn_before_quitting: bool;
-    ask_where_to_save = bc_ask_where_to_save, set_ask_where_to_save = bc_set_ask_where_to_save: bool;
-    unload_idle_tabs = bc_unload_idle_tabs, set_unload_idle_tabs = bc_set_unload_idle_tabs: bool;
-    warn_moving_profiles = bc_warn_moving_profiles,
-        set_warn_moving_profiles = bc_set_warn_moving_profiles: bool;
-    ad_blocking = bc_ad_blocking, set_ad_blocking = bc_set_ad_blocking: bool;
-    notification_prompts = bc_notification_prompts,
-        set_notification_prompts = bc_set_notification_prompts: bool;
-    link_previews = bc_link_previews, set_link_previews = bc_set_link_previews: bool;
-    send_crash_reports = bc_send_crash_reports,
-        set_send_crash_reports = bc_set_send_crash_reports: bool;
 }
 
 #[cfg(test)]

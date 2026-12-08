@@ -77,7 +77,7 @@ class Downloader : public component_updater::ServiceObserver {
       return Set(BC_WIDEVINE_FAILED);
     }
     UserSettings().widevine = true;
-    SessionChanged();
+    SettingsChanged();
     Set(BC_WIDEVINE_DOWNLOADING);
     if (std::ranges::contains(updater->GetComponentIDs(), kComponentId)) {
       Update();
@@ -89,7 +89,7 @@ class Downloader : public component_updater::ServiceObserver {
 
   void Remove() {
     UserSettings().widevine = false;
-    SessionChanged();
+    SettingsChanged();
     if (component_updater::ComponentUpdateService* updater = Updater()) {
       updater->UnregisterComponent(kComponentId);
     }

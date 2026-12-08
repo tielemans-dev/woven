@@ -57,10 +57,6 @@ pub type ResetZoom = unsafe extern "C" fn(bc::bc_id, *const c_char);
 
 pub type TabZoomPercent = unsafe extern "C" fn(bc::bc_id) -> i32;
 
-pub type CookieNoticesHidden = unsafe extern "C" fn() -> bool;
-
-pub type SetCookieNoticesHidden = unsafe extern "C" fn(bool);
-
 entries! {
     kept: Kept;
     keep: Keep;
@@ -73,8 +69,6 @@ entries! {
     profile_zoomed_sites: ProfileLines;
     profile_reset_zoom: ResetZoom;
     tab_zoom_percent: TabZoomPercent;
-    cookie_notices_hidden: CookieNoticesHidden;
-    set_cookie_notices_hidden: SetCookieNoticesHidden;
 }
 
 const KEPT_MOST: usize = 16 * 1024;
@@ -149,15 +143,4 @@ pub fn reset_zoom(profile: bc::bc_id, host: &str) {
 pub fn tab_zoom(tab: bc::bc_id) -> Option<i32> {
     let read = tab_zoom_percent()?;
     Some(unsafe { read(tab) })
-}
-
-pub fn hide_cookie_notices() -> Option<bool> {
-    let read = cookie_notices_hidden()?;
-    Some(unsafe { read() })
-}
-
-pub fn set_hide_cookie_notices(on: bool) {
-    if let Some(set) = set_cookie_notices_hidden() {
-        unsafe { set(on) };
-    }
 }

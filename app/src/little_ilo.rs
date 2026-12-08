@@ -260,7 +260,7 @@ pub(crate) fn open_links_in_little(front: bc::bc_id, urls: Vec<String>, cx: &mut
 }
 
 pub(crate) extern "C" fn dock_little() -> c_int {
-    if !bc_safe::little_windows() {
+    if !browser::user_settings::get(|it| it.little_windows) {
         return -1;
     }
     WINDOWS.with_borrow(|windows| {
@@ -337,7 +337,7 @@ pub(crate) fn little_in_menu_bar() -> bool {
 }
 
 pub(crate) fn little_windows_followed(cx: &mut gpui::App) {
-    little_windows_shown(bc_safe::little_windows(), cx);
+    little_windows_shown(browser::user_settings::get(|it| it.little_windows), cx);
 }
 
 fn little_windows_shown(on: bool, cx: &mut gpui::App) {

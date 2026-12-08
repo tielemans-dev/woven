@@ -65,6 +65,7 @@ rework = ["prod", "woven-core-ffi/rework", "woven-agents/rework"]
 woven-core-ffi = { path = "crates/woven-core-ffi" }
 woven-adblock = { path = "crates/woven-adblock" }
 woven-state = { path = "crates/woven-state" }
+woven-session = { path = "crates/woven-session" }
 woven-agents = { path = "crates/woven-agents" }
 woven-ui = { path = "crates/woven-ui" }
 woven-text-input = { path = "crates/woven-text-input" }

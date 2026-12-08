@@ -759,6 +759,7 @@ dependencies = [
  "woven-adblock",
  "woven-agents",
  "woven-core-ffi",
+ "woven-session",
  "woven-state",
  "woven-text-input",
  "woven-ui",
@@ -7147,6 +7148,13 @@ dependencies = [
  "gpui_platform",
  "proptest",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "woven-session"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

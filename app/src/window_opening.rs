@@ -251,7 +251,7 @@ pub(crate) fn open_window_as(
             }
         });
         window.focus(&shell.focus_handle(cx), cx);
-        let little = bc_safe::little_windows();
+        let little = browser::user_settings::get(|it| it.little_windows);
         shell.update(cx, |shell, cx| shell.set_little_windows(little, cx));
         CX.set(Some(cx.to_async()));
         if let Some(state) = SYNC_STATE.with_borrow_mut(Option::take) {

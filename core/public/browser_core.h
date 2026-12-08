@@ -679,6 +679,49 @@ typedef struct bc_held_page {
   bool captcha;
 } bc_held_page;
 
+// The Settings the core acts on or syncs with other devices. The app keeps them and their file:
+// it gives them with bc_set_settings before bc_main (or from bc_app_host) and again on each change,
+// and hears the core's own changes (a synced setting, a crash report offered, Widevine fetched,
+// the archive note dismissed, an ad-block list chosen) through bc_host.settings_changed. Strings
+// last only for the call; NULL is "not chosen".
+typedef struct bc_settings {
+  double archive_after;
+  double little_archive_after;
+  bool archive_noted;
+  bool little_windows;
+  bool warn_before_quitting;
+  bool restore_windows;
+  bool warn_moving_profiles;
+  bool unload_idle_tabs;
+  bool ad_blocking;
+  // Whether the ad blocker hides cookie notices with uBlock Origin's own cookie-notice lists,
+  // EasyList's and its own. Changing it turns both lists on or off.
+  bool cookie_notices_hidden;
+  // A line for each list turned on or off against its default, as "key\t1" or "key\t0".
+  const char* ad_block_lists;
+  const char* ad_block_filters;
+  bool send_crash_reports;
+  // When the newest crash report offered was made, in ms since the epoch.
+  double crash_report_offered;
+  bool relay_calls;
+  bool link_previews;
+  bool system_engine;
+  bool auto_picture_in_picture;
+  int hover_kinds;
+  bool widevine;
+  bool ask_where_to_save;
+  double page_zoom;
+  bool notification_prompts;
+  // 0 follows the system, 1 is light, 2 dark.
+  int appearance;
+  bool space_header;
+  bool block_third_party_cookies;
+  bool spell_check;
+  // Accept-Language tags joined by commas.
+  const char* languages;
+  double agent_tabs_close_after;
+} bc_settings;
+
 typedef struct bc_host {
   uint32_t size;
   void* context;
@@ -846,7 +889,9 @@ typedef struct bc_host {
   void (*sync_changed)(void* context, const bc_sync_state* state);
   void (*sync_pairing_asked)(void* context, const bc_sync_pairing* pairing);
   void (*sync_devices_changed)(void* context, const bc_sync_device* devices, size_t count);
-  void (*settings_synced)(void* context);
+  // The core changed a setting itself; |settings| are all of them as they are now. Never calls
+  // into the core.
+  void (*settings_changed)(void* context, const bc_settings* settings);
   void (*sidebar_backups_changed)(void* context,
                                   bc_id profile,
                                   const bc_sidebar_backup* backups,
@@ -971,10 +1016,6 @@ typedef struct bc_api {
   void (*profile_reset_zoom)(bc_id profile, const char* host);
   // A tab's zoom in percent, or 0 while it's at its profile's default zoom.
   int (*tab_zoom_percent)(bc_id tab);
-  // Whether the ad blocker hides cookie notices with uBlock Origin's own cookie-notice lists,
-  // EasyList's and its own, on by default. Setting it turns both lists on or off.
-  bool (*cookie_notices_hidden)(void);
-  void (*set_cookie_notices_hidden)(bool on);
 } bc_api;
 
 BC_EXPORT const bc_api* bc_get_api(uint32_t* size);
@@ -1076,8 +1117,6 @@ BC_EXPORT bool bc_agent_release_tab(const char* agent, bc_id tab);
 
 BC_EXPORT size_t bc_agent_disconnected(const char* agent);
 
-BC_EXPORT double bc_agent_tabs_close_after(void);
-BC_EXPORT void bc_set_agent_tabs_close_after(double seconds);
 BC_EXPORT void bc_agent_set_working(const char* agent, bool working);
 BC_EXPORT void bc_agent_pause_media(const char* agent);
 
@@ -1456,48 +1495,18 @@ BC_EXPORT bc_id bc_archive_remove(bc_id archived);
 
 BC_EXPORT size_t bc_archive_undo_remove(bc_id removal);
 
-BC_EXPORT double bc_archive_after(void);
-BC_EXPORT void bc_set_archive_after(double seconds);
-
-BC_EXPORT double bc_little_archive_after(void);
-BC_EXPORT void bc_set_little_archive_after(double seconds);
-
-BC_EXPORT bool bc_little_windows(void);
-BC_EXPORT void bc_set_little_windows(bool on);
+// Takes the app's Settings; see bc_settings. The core acts on what changed.
+BC_EXPORT void bc_set_settings(const bc_settings* settings);
 
 BC_EXPORT bool bc_archive_note(void);
 BC_EXPORT void bc_dismiss_archive_note(void);
 
-BC_EXPORT bool bc_haptics(void);
-BC_EXPORT void bc_set_haptics(bool haptics);
-BC_EXPORT int bc_appearance(void);
-BC_EXPORT void bc_set_appearance(int appearance);
-BC_EXPORT bool bc_space_header(void);
-BC_EXPORT void bc_set_space_header(bool shown);
-BC_EXPORT bool bc_warn_before_quitting(void);
-BC_EXPORT void bc_set_warn_before_quitting(bool warn);
-BC_EXPORT bool bc_restore_windows(void);
-BC_EXPORT void bc_set_restore_windows(bool restore);
-BC_EXPORT bool bc_link_previews(void);
-BC_EXPORT void bc_set_link_previews(bool previews);
-BC_EXPORT bool bc_option_reveals_sidebar(void);
-BC_EXPORT void bc_set_option_reveals_sidebar(bool reveals);
-BC_EXPORT int bc_hover_kinds(void);
-BC_EXPORT void bc_set_hover_kinds(int kinds);
-BC_EXPORT bool bc_warn_moving_profiles(void);
-BC_EXPORT void bc_set_warn_moving_profiles(bool warn);
-BC_EXPORT bool bc_unload_idle_tabs(void);
-BC_EXPORT void bc_set_unload_idle_tabs(bool unload);
 BC_EXPORT void bc_age_tabs_for_testing(double seconds);
 BC_EXPORT bool bc_battery_saver_active(void);
 BC_EXPORT void bc_battery_saver_off_for_now(void);
 BC_EXPORT bool bc_battery_saver_enabled(void);
 BC_EXPORT void bc_set_battery_saver_enabled(bool enabled);
 BC_EXPORT void bc_battery_for_testing(int percent, bool plugged);
-BC_EXPORT bool bc_ad_blocking(void);
-BC_EXPORT void bc_set_ad_blocking(bool on);
-BC_EXPORT bool bc_cookie_notices_hidden(void);
-BC_EXPORT void bc_set_cookie_notices_hidden(bool on);
 BC_EXPORT size_t bc_ad_block_lists(char* lists, size_t capacity);
 BC_EXPORT bool bc_ad_block_lists_locked(void);
 BC_EXPORT void bc_set_ad_block_list(const char* key, bool on);
@@ -1505,26 +1514,7 @@ BC_EXPORT size_t bc_ad_block_filters(char* filters, size_t capacity);
 BC_EXPORT bool bc_ad_block_filters_locked(void);
 BC_EXPORT void bc_set_ad_block_filters(const char* filters);
 
-BC_EXPORT bool bc_ask_where_to_save(void);
-BC_EXPORT void bc_set_ask_where_to_save(bool ask);
-BC_EXPORT double bc_page_zoom(void);
-BC_EXPORT void bc_set_page_zoom(double factor);
-BC_EXPORT bool bc_notification_prompts(void);
-BC_EXPORT void bc_set_notification_prompts(bool on);
-BC_EXPORT bool bc_relay_calls(void);
-BC_EXPORT void bc_set_relay_calls(bool on);
-BC_EXPORT bool bc_auto_picture_in_picture(void);
-BC_EXPORT void bc_set_auto_picture_in_picture(bool on);
-BC_EXPORT bool bc_block_third_party_cookies(void);
-BC_EXPORT void bc_set_block_third_party_cookies(bool block);
-BC_EXPORT bool bc_spell_check(void);
-BC_EXPORT void bc_set_spell_check(bool on);
-BC_EXPORT size_t bc_languages(char* languages, size_t capacity);
-BC_EXPORT bool bc_set_languages(const char* languages);
-
 BC_EXPORT size_t bc_crash_reports_collector(char* host, size_t capacity);
-BC_EXPORT bool bc_send_crash_reports(void);
-BC_EXPORT void bc_set_send_crash_reports(bool send);
 BC_EXPORT void bc_answer_crash_report(bool send);
 
 // |sent| runs after the call returns, on the main thread.

@@ -26,9 +26,6 @@ struct Values {
 
 std::optional<std::string> Languages(std::string_view text);
 
-void Write(const Values& values, base::DictValue& settings);
-Values Read(const base::DictValue& settings);
-
 void ToEntities(const Values& values, std::map<std::string, sync_settings_pb::SettingEntity>& all);
 void FromEntity(const sync_settings_pb::SettingEntity& entity, Values& values);
 

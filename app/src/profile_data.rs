@@ -190,7 +190,13 @@ pub(crate) unsafe extern "C" fn sync_changed(_: *mut c_void, state: *const bc::b
     update_app_later(move |cx| settings::sync_changed(state, cx));
 }
 
-pub(crate) unsafe extern "C" fn settings_synced(_: *mut c_void) {
+pub(crate) unsafe extern "C" fn settings_changed(_: *mut c_void, settings: *const bc::bc_settings) {
+    let Some(settings) = (unsafe { settings.as_ref() }) else {
+        return;
+    };
+    if !browser::user_settings::take_from_core(settings) {
+        return;
+    }
     update_app_later(|cx| {
         little_windows_followed(cx);
         settings::look_followed(cx);

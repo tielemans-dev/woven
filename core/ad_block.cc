@@ -286,7 +286,7 @@ void CarryFiltersOver() {
           }
           if (filters->empty()) {
             UserSettings().ad_block_filters = std::string();
-            SessionChanged();
+            SettingsChanged();
           } else {
             SetAdBlockFilters(*filters);
           }
@@ -876,7 +876,7 @@ void SetAdBlockList(const std::string& key, bool on) {
   } else {
     UserSettings().ad_block_lists[key] = on;
   }
-  SessionChanged();
+  SettingsChanged();
   Apply();
   if (on) {
     UpdateLists();
@@ -888,7 +888,7 @@ void SetCookieNoticesHidden(bool hidden) {
   for (std::string_view key : kCookieNoticeAdBlockLists) {
     UserSettings().ad_block_lists.erase(std::string(key));
   }
-  SessionChanged();
+  SettingsChanged();
   Apply();
   if (hidden) {
     UpdateLists();
@@ -917,7 +917,7 @@ void SetAdBlockFilters(const std::string& filters) {
     return;
   }
   UserSettings().ad_block_filters = std::string(base::TrimWhitespaceASCII(filters, base::TRIM_ALL));
-  SessionChanged();
+  SettingsChanged();
   Apply();
 }
 

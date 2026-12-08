@@ -1,6 +1,7 @@
 use super::*;
 use browser::navigator::{Navigator, Security, SpaceState, TabState, Tabs};
 use browser::shell::LiveSource;
+use browser::user_settings;
 use std::time::Instant;
 
 pub(crate) struct Engine {
@@ -92,11 +93,11 @@ impl Browser for Engine {
     }
 
     fn warn_moving_profiles(&self, _: &mut App) -> bool {
-        bc_safe::warn_moving_profiles()
+        user_settings::get(|it| it.warn_moving_profiles)
     }
 
     fn set_warn_moving_profiles(&self, warn: bool, _: &mut App) {
-        bc_safe::set_warn_moving_profiles(warn);
+        user_settings::change(|it| it.warn_moving_profiles = warn);
     }
 
     fn set_pinned(&self, tab: u64, pinned: bool, _: &mut App) {
@@ -414,7 +415,7 @@ impl Browser for Engine {
     }
 
     fn link_previews(&self) -> bool {
-        LINK_PREVIEWS.get() && bc_safe::link_previews()
+        LINK_PREVIEWS.get() && user_settings::get(|it| it.link_previews)
     }
 
     fn close_preview(&self, over: u64, cx: &mut App) -> bool {
@@ -1371,7 +1372,7 @@ impl Browser for Engine {
     }
 
     fn keep_lone_header(&self, kept: bool, _: &mut App) {
-        bc_safe::set_space_header(kept);
+        user_settings::change(|it| it.space_header = kept);
     }
 
     fn page_moving(&self, moving: bool, _: &mut App) {
@@ -1497,7 +1498,7 @@ impl Browser for Engine {
     }
 
     fn option_reveals_sidebar(&self) -> bool {
-        bc_safe::option_reveals_sidebar()
+        user_settings::get(|it| it.option_reveals_sidebar)
     }
 
     fn saved_sidebar_width(&self) -> Option<f32> {
@@ -1526,7 +1527,7 @@ impl Browser for Engine {
     }
 
     fn detent(&self, _: &mut App) {
-        if bc_safe::haptics() {
+        if user_settings::get(|it| it.haptics) {
             unsafe { platform::host_detent() };
         }
     }
@@ -1600,7 +1601,7 @@ impl Browser for Engine {
     }
 
     fn ad_blocking(&self) -> bool {
-        bc_safe::ad_blocking()
+        user_settings::get(|it| it.ad_blocking)
     }
 
     fn playready_needs(&self) -> shell::PlayReady {
@@ -2041,7 +2042,7 @@ impl Browser for Engine {
 
     fn crash_reports(&self, _: &App) -> Option<bool> {
         let offered = !settings::crash_reports_collector().is_empty();
-        offered.then(bc_safe::send_crash_reports)
+        offered.then(|| user_settings::get(|it| it.send_crash_reports))
     }
 
     fn set_crash_reports(&self, on: bool, cx: &mut App) {
@@ -2228,8 +2229,8 @@ impl Browser for Engine {
 
     fn setting(&self, space: u64, setting: shell::Setting, _: &App) -> Option<bool> {
         match setting {
-            shell::Setting::RestoreWindows => Some(bc_safe::restore_windows()),
-            shell::Setting::AdBlocking => Some(bc_safe::ad_blocking()),
+            shell::Setting::RestoreWindows => Some(user_settings::get(|it| it.restore_windows)),
+            shell::Setting::AdBlocking => Some(user_settings::get(|it| it.ad_blocking)),
             shell::Setting::SavePasswords => {
                 let profile = bc_safe::space_profile(space);
                 bc_safe::profile_offers_to_save(profile, bc::BC_SAVE_PASSWORDS)
@@ -2239,8 +2240,8 @@ impl Browser for Engine {
 
     fn set_setting(&self, space: u64, setting: shell::Setting, on: bool, _: &mut App) {
         match setting {
-            shell::Setting::RestoreWindows => bc_safe::set_restore_windows(on),
-            shell::Setting::AdBlocking => bc_safe::set_ad_blocking(on),
+            shell::Setting::RestoreWindows => user_settings::change(|it| it.restore_windows = on),
+            shell::Setting::AdBlocking => user_settings::change(|it| it.ad_blocking = on),
             shell::Setting::SavePasswords => {
                 let profile = bc_safe::space_profile(space);
                 bc_safe::profile_set_offers_to_save(profile, bc::BC_SAVE_PASSWORDS, on);
@@ -2251,7 +2252,7 @@ impl Browser for Engine {
     fn set_archive_after(&self, space: u64, seconds: f64, _: &mut App) {
         let profile = bc_safe::space_profile(space);
         if !bc_safe::profile_set_archive_after(profile, seconds) {
-            bc_safe::set_archive_after(seconds);
+            user_settings::change(|it| it.archive_after = seconds);
         }
     }
 
@@ -2421,7 +2422,7 @@ impl Browser for Engine {
 
     fn quit(&self, cx: &mut App) {
         cx.defer(save_launch_picture);
-        if !bc_safe::warn_before_quitting() || front().1.is_null() {
+        if !user_settings::get(|it| it.warn_before_quitting) || front().1.is_null() {
             return cx.defer(|_| quit_because("the user's Quit, which had nothing to ask"));
         }
         let question = dialog::Question {
@@ -2437,7 +2438,7 @@ impl Browser for Engine {
                 "Quit, and don’t ask again".into(),
                 Box::new(|_| {
                     log!("browser: warn before quitting off");
-                    bc_safe::set_warn_before_quitting(false);
+                    user_settings::change(|it| it.warn_before_quitting = false);
                     quit_because("the user's Quit, answered");
                 }),
             )),

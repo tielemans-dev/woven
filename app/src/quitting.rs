@@ -97,7 +97,7 @@ pub(crate) fn save_launch_picture(cx: &mut App) {
         return;
     };
     save_launch_frame(window.ui_view);
-    if !bc_safe::restore_windows() {
+    if !browser::user_settings::get(|it| it.restore_windows) {
         forget_launch_pictures();
         log!("browser: launch picture not taken");
         return;

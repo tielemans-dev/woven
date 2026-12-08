@@ -207,7 +207,7 @@ pub(crate) unsafe extern "C" fn tab_link_to_site(
     x: f64,
     y: f64,
 ) -> bool {
-    if !LINK_PREVIEWS.get() || !bc_safe::link_previews() {
+    if !LINK_PREVIEWS.get() || !browser::user_settings::get(|it| it.link_previews) {
         return false;
     }
     let Some(cx) = CX.with_borrow(Clone::clone) else {
