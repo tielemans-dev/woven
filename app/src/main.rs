@@ -208,6 +208,9 @@ thread_local! {
     static MENUS_HELD: Cell<bool> = const { Cell::new(false) };
     static WAYLAND: Cell<bool> = const { Cell::new(false) };
     static APP_TEXT_SURFACE: Cell<*mut c_void> = const { Cell::new(std::ptr::null_mut()) };
+    #[cfg(target_os = "linux")]
+    static ONBOARDING_ON_ACTIVATION: RefCell<Option<(bc::bc_id, Rc<dyn shell::Browser>)>> =
+        const { RefCell::new(None) };
 }
 
 fn log_key(key: *const bc::bc_key, when: &str, route: &str) {
@@ -378,7 +381,7 @@ fn restore_spaces(window: bc::bc_id, shell: WindowHandle<Shell>, cx: &mut App) -
                 .ok()
                 .flatten();
             if let Some(browser) = browser {
-                open_woven_onboarding(window, browser, cx);
+                open_launch_onboarding(window, browser, cx);
             }
         }
         _ => {}
@@ -389,6 +392,25 @@ fn restore_spaces(window: bc::bc_id, shell: WindowHandle<Shell>, cx: &mut App) -
     }
     open_links_in(window, &links);
     restored
+}
+
+fn open_launch_onboarding(window: bc::bc_id, browser: Rc<dyn shell::Browser>, cx: &mut App) {
+    #[cfg(target_os = "linux")]
+    if WAYLAND.get() {
+        log!("browser: onboarding waits for window {window} to be activated");
+        ONBOARDING_ON_ACTIVATION.set(Some((window, browser)));
+        return;
+    }
+    open_woven_onboarding(window, browser, cx);
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn open_onboarding_on_activation(window: bc::bc_id, cx: &mut App) {
+    let waiting = ONBOARDING_ON_ACTIVATION
+        .with_borrow_mut(|waiting| waiting.take_if(|(id, _)| *id == window));
+    if let Some((window, browser)) = waiting {
+        open_woven_onboarding(window, browser, cx);
+    }
 }
 
 pub(crate) fn open_woven_onboarding(

@@ -322,11 +322,13 @@ pub(crate) unsafe extern "C" fn window_resized(
 #[cfg(target_os = "linux")]
 pub(crate) unsafe extern "C" fn window_activated(_: *mut c_void, window: bc::bc_id) {
     if let Some(cx) = CX.with_borrow(Clone::clone) {
+        let app = cx.clone();
         let later = async move {
             if let Some(ui_view) = ui_view_of(window) {
                 link_preview_window::took_keyboard(ui_view);
                 key_window_changed(ui_view);
             }
+            app.update(|cx| open_onboarding_on_activation(window, cx));
         };
         cx.foreground_executor().spawn(later).detach();
     }

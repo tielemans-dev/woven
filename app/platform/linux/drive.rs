@@ -604,6 +604,28 @@ fn keyboard_window() -> Option<Keyboard> {
         .map(|browser| Keyboard::Browser(browser, focus))
 }
 
+fn focused_own_window() -> Option<String> {
+    let x = server()?;
+    let (connection, _) = &*x;
+    let focus = connection.get_input_focus().ok()?.reply().ok()?.focus;
+    let cx = CX.with_borrow(Clone::clone)?;
+    cx.update(|cx| {
+        cx.windows().into_iter().find_map(|handle| {
+            handle
+                .update(cx, |_, window, _| {
+                    let view = crate::ns_view(window) as usize as u32;
+                    let size = window.bounds().size;
+                    within(connection, focus, view).then(|| {
+                        let [width, height] = [f32::from(size.width), f32::from(size.height)];
+                        format!("GPUIWindow {width:.0}x{height:.0}")
+                    })
+                })
+                .ok()
+                .flatten()
+        })
+    })
+}
+
 fn insert(text: &str) -> Option<()> {
     let x = server()?;
     let (connection, _) = &*x;
@@ -2784,7 +2806,8 @@ fn run_command(line: &str) -> Option<()> {
             let first = describe(stacked()?.first().copied());
             let key = match keyboard_window() {
                 Some(Keyboard::Browser(browser, _)) => describe(Some(browser)),
-                _ => "none".to_string(),
+                Some(Keyboard::Overlay(_)) => "none".to_string(),
+                None => focused_own_window().unwrap_or_else(|| "none".to_string()),
             };
             log!("browser: front {first}, main {key}, key {key}, ax focused {key}, ax main {key}");
             Some(())

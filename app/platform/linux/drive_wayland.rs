@@ -532,6 +532,14 @@ fn focused_browser() -> Option<bc::bc_id> {
         .map(|(id, _)| id)
 }
 
+fn focused_own_window() -> Option<String> {
+    let nodes = ours();
+    let node = nodes
+        .iter()
+        .find(|node| node.focused && node.is_settings())?;
+    Some(format!("GPUIWindow {:.0}x{:.0}", node.width, node.height))
+}
+
 pub(crate) fn key_title() -> Option<String> {
     let nodes = ours();
     let focused = nodes.iter().find(|node| node.focused)?;
@@ -1269,7 +1277,10 @@ pub(crate) fn run(action: &str, line: &str) -> Option<Option<()>> {
                 None => "none".to_string(),
             };
             let first = describe(stacked().first().map(|&(id, _)| id));
-            let key = describe(focused_browser());
+            let key = match focused_browser() {
+                Some(id) => describe(Some(id)),
+                None => focused_own_window().unwrap_or_else(|| "none".to_string()),
+            };
             log!("browser: front {first}, main {key}, key {key}, ax focused {key}, ax main {key}");
             Some(())
         }
