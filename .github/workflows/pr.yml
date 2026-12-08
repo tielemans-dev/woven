@@ -574,22 +574,48 @@ jobs:
           git archive "$SHA" engine/series engine/patches | (cd "$RUNNER_TEMP/built" && tar -xf -)
 
       - if: steps.find.outputs.run != ''
+        name: The pack
+        run: |
+          zstd -dc "$RUNNER_TEMP/pack/core-syntax.tar.zst" | (cd "$RUNNER_TEMP/pack" && tar -xf -)
+
+      # The engine's Windows SDK, which the runner's may be older than, as Microsoft
+      # publishes it on NuGet. It stays on the runner, as the pack holds nothing of Microsoft's.
+      - if: steps.find.outputs.run != ''
         name: MSVC's and the Windows SDK's headers
         shell: pwsh
         run: |
+          $toolchain = "$env:RUNNER_TEMP\pack\src\build\vs_toolchain.py"
+          $match = Select-String -Path $toolchain -Pattern '(10\.0\.\d+\.\d+) SDK' | Select-Object -First 1
+          if (-not $match) { Write-Output "::error::The pack's build/vs_toolchain.py names no Windows SDK version."; exit 1 }
+          $version = $match.Matches[0].Groups[1].Value
+          $nupkg = "$env:RUNNER_TEMP\winsdk.nupkg"
+          Invoke-WebRequest -UseBasicParsing -OutFile $nupkg `
+            "https://api.nuget.org/v3-flatcontainer/microsoft.windows.sdk.cpp/$version/microsoft.windows.sdk.cpp.$version.nupkg"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $sdk = "$env:RUNNER_TEMP\winsdk"
+          $zip = [IO.Compression.ZipFile]::OpenRead($nupkg)
+          foreach ($entry in $zip.Entries) {
+            if (-not $entry.FullName.StartsWith('c/Include/') -or $entry.FullName.EndsWith('/')) { continue }
+            $to = Join-Path $sdk $entry.FullName.Substring(2)
+            New-Item -ItemType Directory -Force -Path (Split-Path $to) | Out-Null
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $to, $true)
+          }
+          $zip.Dispose()
+          $include = Get-ChildItem "$sdk\Include" -Directory | Select-Object -First 1
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
             -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           $vars = cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set"
-          $include = ($vars | Where-Object { $_ -like 'INCLUDE=*' }) -replace '^INCLUDE=', ''
-          $sdk = ($vars | Where-Object { $_ -like 'WindowsSDKVersion=*' }) -replace '^WindowsSDKVersion=', ''
-          if (-not $include) { Write-Output "::error::vcvars64.bat set no INCLUDE."; exit 1 }
-          "INCLUDE=$include" >> $env:GITHUB_ENV
-          "Windows SDK $sdk from $vs" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+          $msvc = (($vars | Where-Object { $_ -like 'INCLUDE=*' }) -replace '^INCLUDE=', '').Split(';') |
+            Where-Object { $_ -and $_ -notmatch 'Windows Kits' }
+          if (-not $msvc) { Write-Output "::error::vcvars64.bat set no INCLUDE for MSVC."; exit 1 }
+          $dirs = @($msvc) + @('ucrt', 'um', 'shared', 'winrt', 'cppwinrt' | ForEach-Object { Join-Path $include.FullName $_ })
+          "INCLUDE=$($dirs -join ';')" >> $env:GITHUB_ENV
+          "Windows SDK $version from NuGet, as the pack's build names it, and MSVC from $vs" |
+            Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
 
       - if: steps.find.outputs.run != ''
         name: Check
         run: |
-          zstd -dc "$RUNNER_TEMP/pack/core-syntax.tar.zst" | (cd "$RUNNER_TEMP/pack" && tar -xf -)
           extra=()
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && git rev-parse -q --verify HEAD^1 >/dev/null; then
             git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"

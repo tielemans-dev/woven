@@ -248,12 +248,14 @@ class Errors(unittest.TestCase):
             "../../browser_core/a.cc:3:7: error: expected ';'\n"
             "..\\..\\browser_core\\platform\\win\\b.cc(12,5): fatal error: 'x.h' file not found\n"
             "../../browser_core/c.cc(1,1): warning: unused\n"
+            "C:\\Program Files (x86)\\Windows Kits\\um\\winbase.h(9413,11): error: unknown type\n"
         )
         self.assertEqual(
             core_syntax.errors(err),
             [
                 ("../../browser_core/a.cc", "3", "7", "expected ';'"),
                 ("../../browser_core/platform/win/b.cc", "12", "5", "'x.h' file not found"),
+                ("C:/Program Files (x86)/Windows Kits/um/winbase.h", "9413", "11", "unknown type"),
             ],
         )
 

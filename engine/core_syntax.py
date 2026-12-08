@@ -36,7 +36,8 @@ check --platform linux <pack dir> <checkout> <engine dir>: the same against a Li
 check --platform windows <pack dir> <checkout> <engine dir>: the same against the Windows cross
   build's pack, with clang-cl /Zs on each file that build compiled, platform/win/ included. Run it
   in a Visual Studio developer environment: the pack holds nothing of Microsoft's, so MSVC's and the
-  Windows SDK's headers come from the runner's INCLUDE, and clang-cl from Chromium's package at the
+  Windows SDK's headers come from the runner's INCLUDE (Core's Windows syntax puts the SDK the
+  pack's build/vs_toolchain.py names in it), and clang-cl from Chromium's package at the
   pack's revision (its tools/clang/scripts/update.py), fetched into the pack once. Where the pack
   can't stand for the engine, it exits 3, and the Windows engine's own build is left to compile it.
 """
@@ -81,7 +82,9 @@ def files_under(src, top, keep=lambda name: True, skip=()):
     for d, dirs, files in os.walk(os.path.join(src, top)):
         rel = os.path.relpath(d, src)
         dirs[:] = [x for x in dirs if os.path.normpath(os.path.join(rel, x)) not in skip]
-        yield from (os.path.normpath(os.path.join(rel, f)) for f in files if keep(f))
+        yield from (
+            os.path.normpath(os.path.join(rel, f)).replace(os.sep, "/") for f in files if keep(f)
+        )
 
 
 def pack(src, archive, out=OUT, toolchain=None, linux=False):
@@ -606,7 +609,7 @@ def check(pack_dir, checkout, built=None, linux=False, changed_file=None, window
 
 
 # clang's path:line:col, or clang-cl's path(line,col).
-ERROR = r"^(\S+?)(?::(\d+):(\d+)|\((\d+),(\d+)\)): (?:fatal )?error: (.*)$"
+ERROR = r"^(\S.*?)(?::(\d+):(\d+)|\((\d+),(\d+)\)): (?:fatal )?error: (.*)$"
 
 
 def errors(err):
