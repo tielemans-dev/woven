@@ -228,7 +228,7 @@ expect "^browser: selected $popup\( in .*\)\{0,1\}\$" \
 expect '^browser: window left full screen$' "the window didn't leave full screen as its page closed"
 check_layout "after closing a full-screen page's tab"
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 before=$(today)
 send type "http://localhost:$port/two.html"
 send key return cmd
@@ -238,7 +238,7 @@ kept=$(today | cut -d' ' -f1)
 expect "^browser: page $kept unloaded 1\$" "⌘↩'s tab didn't wait to load"
 expect "^browser: title $kept Two\$" "⌘↩'s tab waiting to load didn't take the page's title from history"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar after ⌘↩"
+bar_hidden "escape didn't close the command bar after ⌘↩"
 grep -q "^browser: loaded $kept " "$log" && fail "⌘↩'s tab loaded before it was shown"
 exec 3>&-
 quit

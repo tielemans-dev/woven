@@ -151,11 +151,9 @@ if (location.search == "?platform") {
       from=$step
       for press in first second; do
         send key t cmd
-        expect '^browser: command bar shown$' \
-          "the $press ⌘T over Chrome's passkey dialog didn't open the command bar"
+        bar_shown "the $press ⌘T over Chrome's passkey dialog didn't open the command bar"
         send key escape
-        expect '^browser: command bar hidden$' \
-          "escape didn't close the command bar the $press ⌘T over Chrome's passkey dialog opened"
+        bar_hidden "escape didn't close the command bar the $press ⌘T over Chrome's passkey dialog opened"
         send state
         [ "$key" = NativeWidgetMacNSWindow ] ||
           fail "the command bar closing over Chrome's passkey dialog gave the keyboard to $key, on" \
@@ -183,10 +181,10 @@ if (location.search == "?platform") {
       group=$(codesign -d --entitlements - --xml "$app" 2>/dev/null |
         grep -o '<string>[^<]*\.webauthn</string>' | head -1 | sed 's/<[^>]*>//g' || true)
       send key t cmd
-      expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+      bar_shown "⌘T didn't open the command bar"
       send type "localhost:$port/passkey.html?platform"
       send key return
-      expect '^browser: command bar hidden$' "going to the passkey page's ?platform didn't close the command bar"
+      bar_hidden "going to the passkey page's ?platform didn't close the command bar"
       await "^browser: title [0-9]* platform \(true\|false\)\$" ||
         fail "the page didn't hear whether the Mac has an authenticator of its own"
       platform=$(grep '^browser: title [0-9]* platform ' "$log" | tail -1 | cut -d' ' -f5)

@@ -56,7 +56,7 @@ expect '^browser: command clear-cache-and-refresh via ui$' "Clear Cache and Refr
 expect "^browser: title $a cookie c cache 2\$" \
   "Clear Cache and Refresh didn't fetch the script again, or lost the cookie: $(grep '^browser: title' "$log" | tail -1)"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+bar_shown "⌘L didn't open the command bar"
 send type clear cookies
 expect '^browser: command bar commands "clear cookies": Clear Cookies and Refresh$' \
   "the command bar didn't find Clear Cookies and Refresh"
@@ -771,7 +771,7 @@ else
     "⌃D with the page focused didn't reach the UI"
   expect "^browser: page $r developer mode 0\$" "⌃D from the page didn't turn Developer Mode off"
   send key l cmd
-  expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+  bar_shown "⌘L didn't open the command bar"
   send type developer
   expect '^browser: command bar commands "developer": ' "the command bar didn't find developer"
   send key left
@@ -787,7 +787,7 @@ else
   expect '^browser: command bar commands "develope ": ' \
     "⌥← and ⌥⌦ in the command bar didn't delete the word before the caret"
   send key escape
-  expect '^browser: command bar hidden$' "escape didn't close the command bar"
+  bar_hidden "escape didn't close the command bar"
   send click 120 650
   send key d ctrl
   expect '^browser: command toggle-developer-mode via ui$' "⌃D with the UI focused didn't run"
@@ -799,7 +799,7 @@ expect "^browser: title $r refused NotAllowedError\$" \
   "the site blocked in Site Controls wasn't refused"
 none_since "^browser: page $r asks http" || fail "the site blocked in Site Controls asked"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+bar_shown "⌘L didn't open the command bar"
 send type site controls
 expect '^browser: command bar commands "site controls": Site Controls$' \
   "the command bar didn't find Site Controls"
@@ -893,7 +893,7 @@ go_from_bar "localhost:$port/drm.html"
 asked "on a reload"
 closed=$tab
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 mark=$(wc -l < "$log")
 send type "localhost:$port/drm.html"
 send key return
@@ -976,9 +976,9 @@ elif [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ]; then
   send click $page_point
   expect "^browser: title $tab pressed 1\$" "a click didn't reach Chromium's page"
   send key l cmd
-  expect '^browser: command bar shown$' "⌘L over Chromium's page didn't open the command bar"
+  bar_shown "⌘L over Chromium's page didn't open the command bar"
   send click $page_point
-  expect '^browser: command bar hidden$' "a click on Chromium's page didn't close the command bar"
+  bar_hidden "a click on Chromium's page didn't close the command bar"
   expect "^browser: title $tab pressed 2\$" \
     "the click that closed the bar didn't reach Chromium's page: $(grep "^browser: title $tab " "$log" | tail -1)"
   in_browser RenderWidgetHostViewCocoa "after a click on Chromium's page closed the command bar"
@@ -993,15 +993,15 @@ elif [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ]; then
   in_browser BrowserCoreWebView "after a click on Safari's engine's page"
   for shortcut in "t new-tab" "l edit-url"; do
     page_shortcut $shortcut
-    expect '^browser: command bar shown$' "$shortcut over Safari's engine didn't open the command bar"
+    bar_shown "$shortcut over Safari's engine didn't open the command bar"
     send key escape
-    expect '^browser: command bar hidden$' "escape didn't close the command bar over Safari's engine"
+    bar_hidden "escape didn't close the command bar over Safari's engine"
     in_browser BrowserCoreWebView "after the command bar over Safari's engine closed"
   done
   send key l cmd
-  expect '^browser: command bar shown$' "⌘L over Safari's engine didn't open the command bar"
+  bar_shown "⌘L over Safari's engine didn't open the command bar"
   send click $page_point
-  expect '^browser: command bar hidden$' "a click on Safari's engine's page didn't close the command bar"
+  bar_hidden "a click on Safari's engine's page didn't close the command bar"
   expect "^browser: title $tab pressed 2\$" \
     "the click that closed the bar didn't reach Safari's engine's page: $(grep "^browser: title $tab " "$log" | tail -1)"
   in_browser BrowserCoreWebView "after a click on Safari's engine's page closed the command bar"
@@ -1067,7 +1067,7 @@ elif [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ]; then
     "Safari's engine's plain session page didn't see what the one before stored"
   reader=$tab
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+  bar_shown "⌘T didn't open the command bar"
   send insert "127.0.0.1:$port/engine.html"
   send key return
   expect "^browser: loaded [0-9]* http://127.0.0.1:$port/engine.html\$" "⌘T to the site kept for Safari's engine loaded nothing"
@@ -1218,12 +1218,12 @@ long_path="notes.txt?$(printf 'a%.0s' $(seq 110))"
 printf '%s' "<title>long link</title><a href=\"${site}$long_path\" style=\"position:fixed;left:100px;top:100px;width:200px;height:40px\"></a>" \
   > "$out/site/long-link.html"
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 long_file=$(native_path "$PWD/$out/site/long-link.html" | sed 's|\\|/|g')
 case "$long_file" in /*) ;; *) long_file="/$long_file" ;; esac
 send type "file://$long_file"
 send key return
-expect '^browser: command bar hidden$' "going to the long link's page didn't close the command bar"
+bar_hidden "going to the long link's page didn't close the command bar"
 expect '^browser: title [0-9]* long link$' "the page with the long link didn't load"
 send move $link_point
 expect "^browser: link target ${site}$long_path\$" "the pointer on the long link reported no address"
@@ -1247,13 +1247,13 @@ await_load
 visited="localhost:$port/drm"
 history_suggested() {
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+  bar_shown "⌘T didn't open the command bar"
   send type "$visited"
   expect_late "^browser: command bar suggestions \"$visited\" in " \
     "the command bar suggested nothing for $visited"
   suggested=$(grep "^browser: command bar suggestions \"$visited\" in " "$log" | tail -1)
   send key escape
-  expect '^browser: command bar hidden$' "escape didn't close the command bar"
+  bar_hidden "escape didn't close the command bar"
   echo "$suggested" | grep -q "localhost:$port/drm.html[^,]* removable"
 }
 history_suggested || fail "the command bar didn't suggest $visited from history: $suggested"
@@ -1413,7 +1413,7 @@ if [ "$drm_done" = "Safari's engine" ]; then
   expect "^browser: loaded $tab http://127.0.0.1:$port/engine.html\$" "⌘R didn't reload the listed host's page"
   expect "^browser: title $tab engine chromium\$" "the listed host turned off went to Safari's engine on a reload"
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+  bar_shown "⌘T didn't open the command bar"
   send insert "127.0.0.1:$port/engine.html?new"
   send key return
   expect "^browser: loaded [0-9]* http://127.0.0.1:$port/engine.html?new\$" "⌘T to the listed host loaded nothing"

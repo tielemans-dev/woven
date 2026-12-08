@@ -139,7 +139,7 @@ for orca_step in $(onboarding_steps); do
 done
 expect '^browser: onboarding done$' "the onboarding didn't end after its last step"
 orca_settled
-expect '^browser: command bar shown$' "the command bar didn't come up after the onboarding"
+bar_shown "the command bar didn't come up after the onboarding"
 orca_mark "command bar after the onboarding"
 orca_settled
 orca_press escape
@@ -152,7 +152,7 @@ orca_press up
 orca_mark "two pages opened"
 for orca_title in First Second; do
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar for the $orca_title page"
+  bar_shown "⌘T didn't open the command bar for the $orca_title page"
   send type "data:text/html,<title>$orca_title</title><p>$orca_title</p>"
   send key return
   expect '^browser: loaded [0-9]* data:text/html' "the $orca_title page didn't load"

@@ -84,7 +84,7 @@ logged '^browser: drive: real press' || fail "CI's desktop gave no real input, w
 send key d cmd
 expect "^browser: pinned $a\$" "⌘D didn't pin the overlays page"
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send insert "$target"
 send key return
 expect "^browser: loaded [0-9]* $target\$" "the folder's page didn't load"
@@ -101,7 +101,7 @@ expect "^browser: selected $a in " "a click on the pinned overlays page didn't s
 bar_command collapse-folders "Collapse All Folders" "collapse all"
 expect "^browser: outline $a $f-\\[$n\\]\$" "the folder didn't close under the pinned page"
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send insert "${site}login.html"
 send key return
 expect '^browser: title [0-9]* login$' "the login page didn't draw"
@@ -133,7 +133,7 @@ open() {
   case "$1" in
     'command bar')
       send key t cmd
-      expect '^browser: command bar shown$' "$2: ⌘T didn't open the command bar"
+      bar_shown "$2: ⌘T didn't open the command bar"
       ;;
     'find bar')
       send click $page_point
@@ -178,7 +178,7 @@ open() {
       ;;
     'site controls')
       send key l cmd
-      expect '^browser: command bar shown$' "$2: ⌘L didn't open the command bar"
+      bar_shown "$2: ⌘L didn't open the command bar"
       send type site controls
       send key return
       expect '^browser: site controls settled$' "$2: Site Controls from the command bar didn't settle"

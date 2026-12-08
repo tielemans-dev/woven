@@ -127,7 +127,7 @@ search() {
     resting_key t "second Space"
   else
     send key t cmd
-    expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+    bar_shown "⌘T didn't open the command bar"
   fi
   send type "Search for $1"
   send key tab

@@ -102,7 +102,7 @@ else
     echo "skip: access's command bar. Browser wasn't the active app, so ⌘T would go elsewhere. The sidebar's tree: $tree"
   else
     send key t cmd
-    expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+    bar_shown "⌘T didn't open the command bar"
     send type docs
     expect '^browser: command bar suggestions "docs"' "the command bar didn't suggest for \"docs\""
     bar="$out/access-bar.txt"
@@ -127,9 +127,9 @@ else
     expect '^browser: menu window at ' "the field's menu didn't take the keyboard"
     send key escape
     expect '^browser: menu closed$' "escape didn't close the field's menu"
-    none_since '^browser: command bar hidden$' || fail "escape in the field's menu closed the bar"
+    no_event ui overlay.hidden command-bar || fail "escape in the field's menu closed the bar"
     send key escape
-    expect '^browser: command bar hidden$' "escape didn't close the command bar"
+    bar_hidden "escape didn't close the command bar"
 
     post rightclick $(row 0)
     expect "^browser: menu shown $(cased 'Copy Link, ')" "a right-click on the tab didn't show its menu"

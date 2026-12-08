@@ -198,7 +198,7 @@ grep -q "^browser: little window $little \(sign-in done\|closed\)" "$log" &&
   fail "a failed sign-in's Little ilo window closed by itself: $(grep "^browser: little window $little " "$log" | tail -1)"
 send window 1
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar for the user's sign-in"
+bar_shown "⌘T didn't open the command bar for the user's sign-in"
 send type "$provider/signin.html?code=user"
 send key return
 await "^browser: loaded [0-9]* $callback?code=user\$" || fail "the user's sign-in page didn't reach its callback"

@@ -24,7 +24,7 @@ open_tab() {
     resting_key t "empty Space"
   else
     send key t cmd
-    expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+    bar_shown "⌘T didn't open the command bar"
   fi
   send type "$1"
   send key return
@@ -67,12 +67,12 @@ open_tab wovenbrowser.com/
 sizes=
 shot 1-page
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send type wiki
 expect '^browser: command bar suggestions "wiki"' "the command bar didn't suggest anything for wiki"
 shot 2-command-bar
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar"
+bar_hidden "escape didn't close the command bar"
 send key 2 cmd
 expect "^browser: selected $wiki in " "⌘2 didn't show the pinned Wikipedia tab"
 shot 3-pinned

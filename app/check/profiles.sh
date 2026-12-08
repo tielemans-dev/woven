@@ -119,7 +119,7 @@ expect '^browser: favorites $' "the first profile's favorite stayed in the other
 send key 1 ctrl
 expect "^browser: space $first in " "⌃1 didn't show the first profile's Space"
 send key t cmd
-expect '^browser: command bar shown$' "⌘T in the first profile's Space didn't open the command bar"
+bar_shown "⌘T in the first profile's Space didn't open the command bar"
 send type "$cookie_page"
 expect "^browser: command bar suggestions \"$cookie_page" "the command bar didn't suggest for the cookie page"
 send key 2 ctrl
@@ -127,7 +127,7 @@ expect '^browser: command bar follows the Space$' "⌃2 with the command bar ope
 expect "^browser: space $second in " "⌃2 with the command bar open didn't show the new profile's Space"
 expect "^browser: command bar suggestions \"$cookie_page" \
   "the command bar didn't ask the new profile again for what was typed"
-none_since '^browser: command bar hidden$' || fail "⌃2 closed the command bar"
+no_event ui overlay.hidden command-bar || fail "⌃2 closed the command bar"
 send key return
 expect '^browser: today [0-9][0-9]*$' "the cookie page didn't open in the new profile's Space"
 b=$(today)
@@ -177,7 +177,7 @@ expect "^browser: little window opened [0-9]* profile $default home $first\$" \
   "⌥⌘N didn't open a Little ilo window in the first profile"
 little=$(grep '^browser: little window opened ' "$log" | tail -1 | cut -d' ' -f5)
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the Little ilo window's command bar"
+bar_shown "⌘L didn't open the Little ilo window's command bar"
 send insert "$cookie_page"
 send key return
 expect "^browser: loaded [0-9]* $cookie_page\$" "the cookie page didn't load in the Little ilo window"
@@ -248,7 +248,7 @@ if [ "$(uname)" = Darwin ] && [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 1
     fail "the Spaces didn't come back in the first profile and the second"
   icon_page() {
     send key t cmd
-    expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+    bar_shown "⌘T didn't open the command bar"
     send insert "$1"
     send key return
     expect "^browser: title [0-9]* $2\$" "$1 didn't open in Safari's engine"
@@ -619,7 +619,7 @@ search_shown() {
   expect "^browser: selected $searched\( in .*\)\{0,1\}\$" "the search's tab $searched wasn't shown"
 }
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send type ilo profiles
 send key return
 expect '^browser: command bar go https://duckduckgo\.com/?q=ilo' \
@@ -631,7 +631,7 @@ send key 2 ctrl
 expect "^browser: space $second in " "⌃2 after ⌘W closed the first Space's search didn't show the second Space"
 expect "^browser: settled space $second\$" "the second Space's page didn't settle"
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send type ilo profiles
 send key return
 expect '^browser: command bar go https://www\.bing\.com/search?q=ilo' \
@@ -677,7 +677,7 @@ send key return
 expect "^browser: removed profile $work personal\$" "the profile wasn't deleted"
 bar_runs() {
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+  bar_shown "⌘T didn't open the command bar"
   send type "$1"
   expect "^browser: command bar lists \"$1\": .*https://duckduckgo.com/" "the core's rows for \"$1\" never came"
   index=$(grep "^browser: command bar lists \"$1\": " "$log" | tail -1 |
@@ -734,10 +734,10 @@ new_note_switch off
 pressed=$((step + 1))
 send key n ctrl shift
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar after ⌃⇧N"
+bar_shown "⌘T didn't open the command bar after ⌃⇧N"
 none_since '^browser: new note https' "$pressed" || fail "⌃⇧N opened a note with New Note off"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar"
+bar_hidden "escape didn't close the command bar"
 post click $(sed -n 's/^browser: space button in window [0-9]* at //p' "$log" | tail -1)
 expect "^browser: menu shown \(.*, \)\{0,1\}$(cased 'New Space…, New Folder…, New Split View'), " \
   "the Space button's menu didn't show with New Note off"

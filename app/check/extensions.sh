@@ -234,7 +234,7 @@ send menu "Check Popup"
 expect "^browser: extension popup $popup\$" "Check Popup's popup didn't show from the menu"
 close_popup "$page_point"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+bar_shown "⌘L didn't open the command bar"
 send type check popup
 await '^browser: command bar commands "check popup": Check Popup$' || true
 ../tools/window-screenshot.sh "$pid" "$out/bar-extension.png" || fail "no window to capture"
@@ -253,7 +253,7 @@ little=$(grep '^browser: little window opened ' "$log" | tail -1 | cut -d' ' -f5
 expect "^browser: window opened $little\$" "the Little ilo window didn't open"
 send window "$(grep -c '^browser: window opened ' "$log")"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar in the Little ilo window"
+bar_shown "⌘L didn't open the command bar in the Little ilo window"
 send insert "data:text/html,<title>little</title>A page in Little ilo"
 send key return
 expect "^browser: extension actions $popup[^ ]* $clicked" "the Little ilo window didn't list the pinned actions"
@@ -396,7 +396,7 @@ send click $(row $((index - 1)))
 expect "^browser: selected $first\( in .*\)\{0,1\}\$" \
   "a click on the first tab's row didn't show it"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+bar_shown "⌘L didn't open the command bar"
 send type site controls
 expect '^browser: command bar commands "site controls": Site Controls$' \
   "the command bar didn't find Site Controls"
@@ -425,7 +425,7 @@ send key escape
 expect '^browser: extension popup none$' "escape didn't close Check Popup's popup"
 site_controls() {
   send key l cmd
-  expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+  bar_shown "⌘L didn't open the command bar"
   send type site controls
   send key return
   expect '^browser: command site-controls via command bar$' "Site Controls didn't run from the bar"
@@ -754,7 +754,7 @@ esac
   fail "the fetched update asked, where Chrome turns it off: $(grep '^browser: dialog shown ' "$log" | tail -1)"
 before=$(today)
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send type "chrome://extensions/?id=$installed"
 send key return
 expect "^browser: loaded [0-9]* chrome://extensions/?id=$installed\$" \

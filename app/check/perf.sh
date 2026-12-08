@@ -183,7 +183,7 @@ send click $page_point
 perf_open() {
   send key t cmd
   bar_step=$step
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar for $1"
+  bar_shown "⌘T didn't open the command bar for $1"
   expect '^browser: command bar first frame in ' "the command bar for $1 logged no first frame"
   send type "$page?$1"
   perf_stamp

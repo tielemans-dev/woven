@@ -286,7 +286,7 @@ onkeydown = async e => {
 };
 </script>' > "$out/site/float.html"
 send key t cmd
-expect '^browser: command bar shown$' "the command bar didn't open for the floating call"
+bar_shown "the command bar didn't open for the floating call"
 send type "${secure}float.html"
 send key return
 expect "^browser: loaded [0-9]* ${secure}float.html\$" "the floating call's page didn't load"
@@ -547,8 +547,7 @@ send window 2
 private_page() {
   if [ -n "${2:-}" ]; then
     send key t cmd
-    expect '^browser: command bar shown$' \
-      "⌘T over the private window's page didn't open the command bar"
+    bar_shown "⌘T over the private window's page didn't open the command bar"
     expect '^browser: new tab plate 1$' \
       "⌘T in the private window didn't give New Tab the selected plate"
   else
@@ -605,7 +604,7 @@ v.onleavepictureinpicture = () => document.title = "landed";
 onkeydown = e => { if (e.key == "m") v.play(); };
 </script>' > "$out/site/card.html"
 send key t cmd
-expect '^browser: command bar shown$' "the command bar didn't open for the card's video"
+bar_shown "the command bar didn't open for the card's video"
 send type "${site}card.html"
 send key return
 expect "^browser: loaded [0-9]* ${site}card.html\$" "the card's video page didn't load"
@@ -683,7 +682,7 @@ v.onleavepictureinpicture = () => document.title = "landed";
 onkeydown = e => e.key == "x" && document.exitPictureInPicture();
 </script>' > "$out/site/video.html"
 send key t cmd
-expect '^browser: command bar shown$' "the command bar didn't open for the video"
+bar_shown "the command bar didn't open for the video"
 send type "${site}video.html"
 send key return
 expect "^browser: loaded [0-9]* ${site}video.html\$" "the video's page didn't load"
@@ -1160,7 +1159,7 @@ requestAnimationFrame(() => setTimeout(() => document.title = "ready"));
   switch_file=$(native_path "$PWD/$out/site/switch.html" | sed 's|\\|/|g')
   case "$switch_file" in /*) ;; *) switch_file="/$switch_file" ;; esac
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar for the switch's video"
+  bar_shown "⌘T didn't open the command bar for the switch's video"
   send type "file://$switch_file"
   send key return
   expect "^browser: title [0-9]* ready\$" "the switch's video page didn't load"

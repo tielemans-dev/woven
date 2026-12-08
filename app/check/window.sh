@@ -230,7 +230,7 @@ EOF
       return 1
     }
     send key l cmd
-    expect '^browser: command bar shown$' "⌘L didn't open the command bar before the scale changed"
+    bar_shown "⌘L didn't open the command bar before the scale changed"
     page_rect
     rect_before=$rect insets_before=$(insets)
     set -- $rect
@@ -257,7 +257,7 @@ EOF
     [ "$bar" = "$bar_before" ] ||
       fail "the command bar's window was $bar back at the display's scale, not $bar_before"
     send key escape
-    expect '^browser: command bar hidden$' "escape didn't close the command bar"
+    bar_hidden "escape didn't close the command bar"
   fi
 fi
 
@@ -377,12 +377,12 @@ expect '^browser: toast settled$' "the note on leaving full screen didn't settle
 ../tools/window-screenshot.sh "$pid" "$out/fullscreen-note.png" || fail "no window to capture"
 check_layout "in full screen"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L in full screen didn't open the command bar"
+bar_shown "⌘L in full screen didn't open the command bar"
 send state
 [ "$key" = GPUIPanel ] || fail "the command bar in full screen didn't get the keyboard, $key did"
 ../tools/window-screenshot.sh "$pid" "$out/fullscreen.png" || fail "no window to capture"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar in full screen"
+bar_hidden "escape didn't close the command bar in full screen"
 post click $(sed -n 's/^browser: space button in window [0-9]* at //p' "$log" | tail -1)
 plus="New Space…, New Folder…, New Split View, New Board, New Note, $(plus_adds)"
 expect "^browser: menu shown \(.*, \)\{0,1\}$(cased "$plus")\$" \
@@ -615,7 +615,7 @@ await_drawn() {
 blue="51 102 204" orange="204 102 51"
 shown_before=$(grep '^browser: selected [0-9]' "$log" | tail -1 | cut -d' ' -f3)
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar for the sized page"
+bar_shown "⌘T didn't open the command bar for the sized page"
 send insert "${site}sized.html"
 send key return
 expect "^browser: loaded [0-9]* ${site}sized.html\$" "the sized page didn't load"
@@ -684,12 +684,12 @@ escape_ms=$(full_screen_times "$timed_escape" "$timed_to" exit)
 
 send key n
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+bar_shown "⌘L didn't open the command bar"
 expect "^browser: loaded [0-9]* ${site}one.html\$" "the page didn't leave when the command bar opened"
 send state
 [ "$key" = GPUIPanel ] || fail "a page that committed under the command bar took the keyboard, $key has it"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar after a page committed under it"
+bar_hidden "escape didn't close the command bar after a page committed under it"
 send state
 in_browser RenderWidgetHostViewCocoa "after the command bar closed over a page that committed under it"
 
@@ -739,9 +739,9 @@ else
 fi
 send doubleclick 110 400
 expect '^browser: command new-tab via sidebar$' "a double-click on the empty sidebar didn't open a new tab"
-expect '^browser: command bar shown$' "a double-click on the empty sidebar didn't open the command bar"
+bar_shown "a double-click on the empty sidebar didn't open the command bar"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar"
+bar_hidden "escape didn't close the command bar"
 
 toggle() {
   expect "^browser: command toggle-sidebar via $1\$" "$3 didn't reach the UI"
@@ -1285,7 +1285,7 @@ record new-tab-toast 6
 for site_name in two.html one.html; do
   before=$(today)
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T with the sidebar hidden didn't open the command bar"
+  bar_shown "⌘T with the sidebar hidden didn't open the command bar"
   send type "http://localhost:$port/$site_name"
   send key return
   [ "$site_name" = two.html ] && toast_step=$step
@@ -1554,7 +1554,7 @@ printf '%s' '<title>keeps escape</title><p>Escape is mine</p><script>let n = 0;
 onkeydown = e => { if (e.key == "Escape") { e.preventDefault(); document.title = "kept " + ++n; } };
 </script>' > "$out/site/keeps-escape.html"
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar for the page that keeps Esc"
+bar_shown "⌘T didn't open the command bar for the page that keeps Esc"
 send insert "${site}keeps-escape.html"
 send key return
 expect "^browser: loaded [0-9]* ${site}keeps-escape.html\$" "the page that keeps Esc didn't load"

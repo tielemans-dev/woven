@@ -701,7 +701,7 @@ ls "$backups"/*.json > /dev/null 2>&1 || fail "the backup isn't in the profile's
 await '^browser: newest sidebar backup ' || fail "Help wasn't given the backup"
 backed_up=$(today | wc -w | tr -d " ")
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send type "${site}notes.txt"
 send key return
 expect "^browser: loaded [0-9]* ${site}notes.txt\$" "the tab opened after the backup didn't load ${site}notes.txt"

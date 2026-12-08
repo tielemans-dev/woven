@@ -84,7 +84,7 @@ ui_width=${content%x*}
 ui_height=${content#*x}
 [ -n "$ui_width" ] && [ -n "$ui_height" ] || fail "the driver didn't give the Little ilo window's size"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar in the Little ilo window"
+bar_shown "⌘L didn't open the command bar in the Little ilo window"
 expect '^browser: command bar opens inside the window$' \
   "⌘L didn't open the command bar inside the Little ilo window"
 refocus
@@ -118,7 +118,7 @@ expect "^browser: title $moved live ada playing [1-9][0-9]*\$" \
 
 send click $((ui_width - 18)) 23
 expect "^browser: command bar lists spaces $home\$" "the chevron didn't list the user's Space $home"
-expect '^browser: command bar shown$' "the chevron didn't open the Spaces menu"
+bar_shown "the chevron didn't open the Spaces menu"
 refocus
 send key down
 refocus
@@ -128,7 +128,7 @@ menu_left=$((ui_width - 248))
   fail "the Spaces menu is at $*, not at $menu_left 43 to 44 and 240 wide in its ${content} UI"
 ../tools/window-screenshot.sh "$pid" "$out/little-spaces.png" all || fail "no window to capture"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the Spaces menu"
+bar_hidden "escape didn't close the Spaces menu"
 none_since "^browser: little window $little put " || fail "escape in the Spaces menu moved the page"
 
 bar_command toggle-developer-mode "Turn off Developer Mode for this site\$" "developer mode"
@@ -212,7 +212,7 @@ expect "^browser: window $little frame -\{0,1\}[0-9]* -\{0,1\}[0-9]* $closed_siz
   "the Little ilo window didn't open at the last one's size: $(grep "^browser: window $little frame" "$log")"
 send window 4
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the second Little ilo window's command bar"
+bar_shown "⌘L didn't open the second Little ilo window's command bar"
 send insert "$site"
 send key return
 expect "^browser: window $little shows [0-9]*\$" "the second Little ilo window didn't show its page"
@@ -272,7 +272,7 @@ if [ "$(uname)" = Darwin ]; then
     expect "^browser: $3 opened [0-9]" "the Dock's $1 didn't open a window"
     docked=$(sed -n "s/^browser: $3 opened \([0-9]*\).*/\1/p" "$log" | tail -1)
     for _ in $(seq 30); do
-      logged '^browser: command bar shown$' && { send key escape; break; }
+      event_now ui overlay.shown command-bar && { send key escape; break; }
       sleep 0.1
     done
     send window "$(grep -c '^browser: window opened ' "$log")"
@@ -476,7 +476,7 @@ expect "^browser: window opened $look\$" "the Little ilo window didn't open"
 look_window=$(grep -c '^browser: window opened ' "$log")
 send window "$look_window"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar in the Little ilo window"
+bar_shown "⌘L didn't open the command bar in the Little ilo window"
 send insert "${site}autofocus.html"
 send key return
 expect "^browser: title [0-9]* ready\$" "the autofocus page didn't draw in the Little ilo window"
@@ -593,7 +593,7 @@ give_way() {
   send window "$number"
   if [ "$2" = escape ]; then
     send key l cmd
-    expect '^browser: command bar shown$' "⌘L didn't open the Little ilo window's command bar ($1)"
+    bar_shown "⌘L didn't open the Little ilo window's command bar ($1)"
     send insert "$site"
     send key return
     expect "^browser: window $little shows [0-9]*\$" "the Little ilo window didn't show its page ($1)"
@@ -652,7 +652,7 @@ expect "^browser: window opened $unused\$" "the Little ilo window didn't open"
 send window 2
 if [ "$active" = 1 ]; then
   send key l cmd
-  expect '^browser: command bar shown$' "⌘L didn't open the command bar in the Little ilo window"
+  bar_shown "⌘L didn't open the command bar in the Little ilo window"
   send insert "${site}notes.txt"
   send key return
   expect "^browser: loaded [0-9]* ${site}notes.txt\$" \
@@ -693,7 +693,7 @@ expect '^browser: little windows off$' "a click on Little ilo's switch didn't tu
 send key w cmd
 expect '^browser: settings hidden$' "⌘W didn't hide Settings"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+bar_shown "⌘L didn't open the command bar"
 send insert "$site"
 send key return
 expect '^browser: title [0-9]* ready$' "the test page didn't draw again"
@@ -726,7 +726,7 @@ l.addEventListener("mouseleave", () => {
 painted(() => document.title = "held ready");
 </script>' > "$out/site/little-held.html"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar for the held press's page"
+bar_shown "⌘L didn't open the command bar for the held press's page"
 send insert "${site}little-held.html"
 send key return
 expect '^browser: title [0-9]* held ready$' "the held press's page didn't draw"
@@ -798,7 +798,7 @@ if [ "$active" = 1 ]; then
   expect "^browser: window opened $video_window\$" "the video's Little ilo window didn't open"
   send window "$(grep -c '^browser: window opened ' "$log")"
   send key l cmd
-  expect '^browser: command bar shown$' "⌘L didn't open the command bar in the Little ilo window"
+  bar_shown "⌘L didn't open the command bar in the Little ilo window"
   send insert "${site}little-video.html"
   send key return
   expect '^browser: title [0-9]* ready$' "the video's page didn't draw"
@@ -826,7 +826,7 @@ if [ "$active" = 1 ]; then
   expect "^browser: window opened $opener\$" "the sign-in's Little ilo window didn't open"
   send window "$(grep -c '^browser: window opened ' "$log")"
   send key l cmd
-  expect '^browser: command bar shown$' "⌘L didn't open the command bar in the Little ilo window"
+  bar_shown "⌘L didn't open the command bar in the Little ilo window"
   send insert "${site}little-opener.html"
   send key return
   expect '^browser: title [0-9]* ready$' "the sign-in's opener didn't draw"

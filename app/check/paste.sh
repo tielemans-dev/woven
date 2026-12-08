@@ -60,16 +60,16 @@ send key a cmd
 send key c cmd
 clip_holds pagecopy9 || fail "⌘C in a page didn't reach the clipboard, which held \"$(read_clip)\""
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't show the command bar"
+bar_shown "⌘T didn't show the command bar"
 paste_over
 expect '^browser: command bar drew "pagecopy9"$' \
   "the command bar didn't paste what a page copied, \"pagecopy9\""
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar"
+bar_hidden "escape didn't close the command bar"
 
 copy_elsewhere barclip2
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't show the command bar"
+bar_shown "⌘T didn't show the command bar"
 paste_over
 expect '^browser: command bar drew "barclip2"$' \
   "the command bar from ⌘T didn't paste another app's copy, \"barclip2\" (#2463)"
@@ -90,25 +90,25 @@ send key x cmd
 expect '^browser: command bar drew ""$' "⌘X didn't cut the command bar's text"
 clip_holds barcut5 || fail "⌘X in the command bar didn't reach another app, which read \"$(read_clip)\""
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar"
+bar_hidden "escape didn't close the command bar"
 
 copy_elsewhere addressclip6
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't show the address field's bar"
+bar_shown "⌘L didn't show the address field's bar"
 paste_over
 expect '^browser: command bar drew "addressclip6"$' \
   "the address field from ⌘L didn't paste another app's copy, \"addressclip6\" (#2463)"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the address field's bar"
+bar_hidden "escape didn't close the address field's bar"
 
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't show the command bar again"
+bar_shown "⌘T didn't show the command bar again"
 send type uicut7
 send key a cmd
 send key x cmd
 clip_holds uicut7 || fail "⌘X in the command bar didn't reach the clipboard, which held \"$(read_clip)\""
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar again"
+bar_hidden "escape didn't close the command bar again"
 send click $page_point
 paste_over
 expect '^browser: title [0-9]* page uicut7$' "a page's field didn't paste what the command bar cut"

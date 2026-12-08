@@ -429,14 +429,14 @@ if [ "$(uname)" = Darwin ] && [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 1
   grep -q ' engine chromium at -$' "$log" && fail "the streaming host's page opened in Chromium, not Safari's engine"
   tab=$(grep '^browser: title [0-9]* scheme ' "$log" | tail -1 | cut -d' ' -f3)
   send key l cmd
-  expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+  bar_shown "⌘L didn't open the command bar"
   send type boost
   expect '^browser: command bar commands "boost": ' "the command bar found nothing for boost"
   offers=$(grep '^browser: command bar commands "boost": ' "$log" | tail -1)
   echo "$offers" | grep -q 'New Boost\|Edit Boost' &&
     fail "the command bar offered a Boost over Safari's engine's page: $offers"
   send key escape
-  expect '^browser: command bar hidden$' "escape didn't close the command bar"
+  bar_hidden "escape didn't close the command bar"
   grep -q "^browser: boost card $tab opened\$" "$log" && fail "a Boost's card opened over Safari's engine's page"
   send click $page_point
   page_says ' at [0-9-]*,[0-9-]*$' "the click didn't reach Safari's engine's page"

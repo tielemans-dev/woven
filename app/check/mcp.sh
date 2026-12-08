@@ -998,9 +998,9 @@ PLATE
     local t=$((step + 1))
     send key t cmd
     send flags
-    expect '^browser: command bar shown$' "⌘T over the thread $1 didn't open the command bar" "$t"
+    bar_shown "⌘T over the thread $1 didn't open the command bar" "$t"
     send key escape
-    expect '^browser: command bar hidden$' "Escape didn't close the command bar opened over the thread $1"
+    bar_hidden "Escape didn't close the command bar opened over the thread $1"
   }
   thread_bar=$step
   thread_t "where stepping back left the keyboard"
@@ -1050,7 +1050,7 @@ WORDS
   send type qzx
   expect '^browser: command bar suggestions "qzx" in ' "letters typed right after ⌘T over the thread didn't reach the bar" "$ahead"
   send key escape
-  expect '^browser: command bar hidden$' "Escape didn't close the bar typed into over the thread"
+  bar_hidden "Escape didn't close the bar typed into over the thread"
   ! sed -n "/^browser: drive $thread_bar: /,\$p" "$log" | grep -q '^browser: task area [0-9]* closed$' ||
     fail "⌘T over the thread, or Escape from its bar, closed the thread"
   closed=$(grep -c '^browser: task area [0-9]* closed$' "$log" || true)
@@ -1072,11 +1072,11 @@ WORDS
   ons=$(grep -c '^browser: ilo keys on ' "$log" || true)
   send key t cmd
   bar_step=$step
-  expect '^browser: command bar shown$' "⌘T from ilo's line didn't open the command bar"
+  bar_shown "⌘T from ilo's line didn't open the command bar"
   send type x
   expect '^browser: command bar suggestions "x" in ' "x typed with the command bar open over ilo's line didn't reach the bar"
   send key escape
-  expect '^browser: command bar hidden$' "Escape didn't close the command bar opened over ilo's line"
+  bar_hidden "Escape didn't close the command bar opened over ilo's line"
   ended=$(sed -n "/^browser: drive $bar_step: /,\$p" "$log" | grep -E '^browser: ilo keys (back|left) by ' | head -1)
   case "$ended" in
     "") fail "the command bar taking the keyboard didn't end the line's keys" ;;

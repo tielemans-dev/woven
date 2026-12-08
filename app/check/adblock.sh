@@ -126,7 +126,7 @@ expect "^browser: title $tab $blocked\$" "the page without fbclid didn't block i
 controls="^browser: site controls http://127.0.0.1:$port: [^;]*; "
 open_site_controls() {
   send key l cmd
-  expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+  bar_shown "⌘L didn't open the command bar"
   send type site controls
   expect '^browser: command bar commands "site controls": Site Controls$' \
     "the command bar didn't find Site Controls"
@@ -353,7 +353,7 @@ done
 if engine_has ../core/ad_block.cc; then
   before=$(today)
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+  bar_shown "⌘T didn't open the command bar"
   send type "chrome://extensions/?id=$ublock"
   send key return
   expect "^browser: loaded [0-9]* chrome://extensions/?id=$ublock\$" \

@@ -291,7 +291,7 @@ done
 expect '^browser: onboarding done$' "the onboarding didn't end after its last step"
 spoken "leaving the last step"
 judging=
-expect '^browser: command bar shown$' "the command bar didn't come up after the onboarding"
+bar_shown "the command bar didn't come up after the onboarding"
 spoken "command bar after the onboarding"
 heard=$(wc -l < "$nvda_log")
 send type exa

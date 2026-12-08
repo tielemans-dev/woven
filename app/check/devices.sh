@@ -59,7 +59,7 @@ EOF
   expect "^browser: title $page hid chosen\$" "the page didn't get the HID device it was given"
   expect "^browser: chooser $page ended\$" "choosing the device didn't end the HID request"
   send key l cmd
-  expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+  bar_shown "⌘L didn't open the command bar"
   send type site controls
   expect '^browser: command bar commands "site controls": Site Controls$' \
     "the command bar didn't find Site Controls"

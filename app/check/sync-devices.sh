@@ -323,7 +323,7 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
     resting_key t "device A window"
   else
     send key t cmd
-    expect '^browser: command bar shown$' "⌘T didn't open A's command bar for busy tab $i"
+    bar_shown "⌘T didn't open A's command bar for busy tab $i"
   fi
   send insert "${site}login.html?busy-$i"
   send key return
@@ -362,7 +362,7 @@ forward
 send key n cmd alt
 expect '^browser: little window opened [0-9]* ' "⌥⌘N didn't open a Little ilo window on A"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar in A's Little ilo window"
+bar_shown "⌘L didn't open the command bar in A's Little ilo window"
 expect '^browser: command bar opens inside the window$' \
   "⌘L didn't open the command bar inside A's Little ilo window"
 expect '^browser: field Search or enter address has the keyboard$' \

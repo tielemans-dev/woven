@@ -1122,6 +1122,16 @@ go_from_bar() {
   send key return
   event_within 10 ui overlay.hidden command-bar || fail "going to $1 didn't close One Field: $event_missed"
 }
+# Waits for One Field's command-bar overlay to show or hide ($1: shown or hidden, $2: the failure's words,
+# $3: the step to read from, default this one).
+bar_event() {
+  local was=$step
+  step=${3:-$step}
+  event_within 10 ui "overlay.$1" command-bar || fail "$2: $event_missed"
+  step=$was
+}
+bar_shown() { bar_event shown "$@"; }
+bar_hidden() { bar_event hidden "$@"; }
 bar_command() {
   send key l cmd
   event_within 10 ui overlay.shown command-bar || fail "⌘L didn't open the command bar: $event_missed"

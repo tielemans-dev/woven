@@ -90,7 +90,7 @@ expect "^browser: title $p cookie private\$" "the private session lost its cooki
 ../tools/window-screenshot.sh "$pid" "$out/private.png" all || fail "no window to capture"
 
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar in the private window"
+bar_shown "⌘T didn't open the command bar in the private window"
 send insert "${site}private-notes.bin"
 send key return
 for _ in $(seq 100); do
@@ -155,7 +155,7 @@ expect "^browser: title $tab cookie none\$" "the new private session had the end
 [ "$(grep -c '^browser: private session ended ' "$log")" = 2 ] ||
   fail "the app heard a session end more than once"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar in the private window"
+bar_shown "⌘L didn't open the command bar in the private window"
 send insert "chrome://customize-chrome-side-panel.top-chrome"
 send key return
 expect "^browser: page $tab trouble network -[0-9]*\$" \
@@ -236,7 +236,7 @@ if [ "$status" = 3 ]; then
     --load-extension="$(app_path "$incognito/allowed"),$(app_path "$incognito/not")"
   await_load
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+  bar_shown "⌘T didn't open the command bar"
   send type "chrome://extensions/?id=$allowed"
   send key return
   expect "^browser: loaded [0-9]* chrome://extensions/?id=$allowed\$" \

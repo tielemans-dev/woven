@@ -52,12 +52,12 @@ left="$x,$y $((half - 10))x$h"
 right="$((x + half)),$y $((w - half))x$h"
 send menu Add Split View
 expect '^browser: command add-split via ui$' "Add Split View didn't run"
-expect '^browser: command bar shown$' "Add Split View didn't open the command bar"
+bar_shown "Add Split View didn't open the command bar"
 read_pages
 [ "$pages" = "WebContentsViewCocoa $left" ] ||
   fail "while a pane is added, the page isn't at $left but at $pages"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar"
+bar_hidden "escape didn't close the command bar"
 read_pages
 [ "$pages" = "$whole" ] || fail "escape didn't give the page its frame back: $pages"
 bar_command add-split "Add Split View" "add split"
@@ -67,23 +67,23 @@ read_pages
 [ "$pages" = "WebContentsViewCocoa $left" ] ||
   fail "Add Split View from the command bar didn't narrow the page to $left but to $pages"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar"
+bar_hidden "escape didn't close the command bar"
 send click 100 148 alt
 expect '^browser: command add-split via sidebar$' \
   "⌥-click on \"+ New Tab\" didn't run Add Split View"
-expect '^browser: command bar shown$' "⌥-click on \"+ New Tab\" didn't open the command bar"
+bar_shown "⌥-click on \"+ New Tab\" didn't open the command bar"
 read_pages
 [ "$pages" = "WebContentsViewCocoa $left" ] ||
   fail "⌥-click on \"+ New Tab\" didn't narrow the page to $left but to $pages"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar"
+bar_hidden "escape didn't close the command bar"
 send click $page_point
 post rightclick $(row 0)
 expect "^browser: menu shown .*$(cased 'Add Split View')" \
   "a right-click on the page's row didn't show Add Split View: $(grep '^browser: menu shown' "$log" | tail -1)"
 send choose "$(cased 'Add Split View')"
 expect "^browser: menu chose $(cased 'Add Split View')\$" "the tab menu didn't choose Add Split View"
-expect '^browser: command bar shown$' "the tab menu's Add Split View didn't open the command bar"
+bar_shown "the tab menu's Add Split View didn't open the command bar"
 read_pages
 [ "$pages" = "WebContentsViewCocoa $left" ] ||
   fail "the tab menu's Add Split View didn't narrow the page to $left but to $pages"
@@ -94,7 +94,7 @@ send type exa
 expect '^browser: command bar drew "exa[^"]*"$' "the tab menu's command bar didn't take typing"
 ../tools/window-screenshot.sh "$pid" "$out/split-tab-menu.png" || fail "no window to capture"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the tab menu's command bar"
+bar_hidden "escape didn't close the tab menu's command bar"
 read_pages
 [ "$pages" = "$whole" ] || fail "escape after the tab menu's Add Split View left the page at $pages"
 send click $page_point
@@ -208,7 +208,7 @@ expect "^browser: panes $a\$" "⌘W on the link's pane didn't leave the page alo
 send click $page_point
 send key + ctrl
 expect '^browser: command add-split via page$' "⌃+ with the page focused didn't reach the UI"
-expect '^browser: command bar shown$' "⌃+ didn't open the command bar"
+bar_shown "⌃+ didn't open the command bar"
 send type "http://localhost:$port/two.html"
 send key return
 expect "^browser: splits $a+[0-9][0-9]*\$" "two.html didn't open beside the page: \"$(splits)\""
@@ -236,9 +236,9 @@ read_pages
   fail "the ring didn't go to the left pane: $pages"
 ../tools/window-screenshot.sh "$pid" "$out/split-left.png" || fail "no window to capture"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L in the left pane didn't open the command bar"
+bar_shown "⌘L in the left pane didn't open the command bar"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar over the left pane"
+bar_hidden "escape didn't close the command bar over the left pane"
 read_keyboard
 [ "$keyboard" = "$left" ] ||
   fail "the command bar closing gave ${keyboard:-nothing} the keyboard, not the focused left pane"
@@ -251,7 +251,7 @@ read_keyboard
   fail "Tab from the ring gave ${keyboard:-nothing} the keyboard, not the focused left pane"
 send key l cmd
 expect '^browser: command edit-url via page$' "⌘L with the left pane focused didn't reach the UI"
-expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+bar_shown "⌘L didn't open the command bar"
 send type "${site}notes.txt"
 send key return
 expect "^browser: loaded $a ${site}notes.txt\$" "the URL typed after ⌘L didn't load in the focused pane"
@@ -456,7 +456,7 @@ expect "^browser: panes $b\$" "⇧⌘Z didn't show the separated page alone"
 beside=alt
 ! windows || beside=winalt
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send type "http://localhost:$port/three.html"
 send key return $beside
 expect "^browser: splits $b+[0-9][0-9]*\$" \

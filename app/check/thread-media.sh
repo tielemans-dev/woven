@@ -95,7 +95,7 @@ exec 3> "$out/drive"
 await '^browser: title [0-9]* ' || fail "the first page didn't load"
 
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send type "Play the band's video"
 send key tab
 expect '^browser: command bar asks an agent$' "⇥ didn't make what was typed a thread"

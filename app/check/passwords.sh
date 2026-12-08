@@ -85,7 +85,7 @@ child=$(sed -n "/^browser: drive $step: /,\$p" "$log" | grep '^browser: layout c
 check_offer "after a resize"
 
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send type "${site#http://}welcome.html"
 send key return
 expect '^browser: offer hidden$' "showing another tab didn't hide the offer"
@@ -93,9 +93,9 @@ expect "^browser: offer $tab gone\$" "showing another tab didn't close Chrome's 
 switch "$(($(pinned | wc -w) + 2)) cmd" "$tab"
 back=$step
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+bar_shown "⌘L didn't open the command bar"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar"
+bar_hidden "escape didn't close the command bar"
 sed -n "/^browser: drive $back: /,\$p" "$log" | grep -q '^browser: offer shown$' &&
   fail "showing the tab again brought its closed offer back"
 grep -q "^browser: key $tab offer\$" "$log" || fail "the offer gave its tab no key"
@@ -157,7 +157,7 @@ expect '^browser: site controls settled$' "the Site Controls the key opened didn
 send key escape
 expect '^browser: site controls hidden$' "escape didn't close the Site Controls the key opened"
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send type "${site#http://}login.html"
 send key return
 expect '^browser: selected [0-9]*\( in .*\)\{0,1\}$' "the login page typed after ⌘T showed no new tab"
@@ -424,9 +424,9 @@ off=$step
 log_in hunter2.off
 expect "^browser: title $tab welcome\$" "the login didn't post"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+bar_shown "⌘L didn't open the command bar"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar"
+bar_hidden "escape didn't close the command bar"
 sed -n "/^browser: drive $off: /,\$p" "$log" | grep -q "^browser: offer $tab " &&
   fail "the login brought an offer with Offer to save passwords off"
 
@@ -598,9 +598,9 @@ expect "^browser: title $tab card\$" "the card page didn't load with payment met
 submit_form 'Grace Hopper' 5555555555554444 11 2031
 expect "^browser: title $tab welcome\$" "the card didn't post with payment methods off"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+bar_shown "⌘L didn't open the command bar"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar"
+bar_hidden "escape didn't close the command bar"
 sed -n "/^browser: drive $off: /,\$p" "$log" | grep -q "^browser: offer $tab " &&
   fail "an address or card brought an offer with Save and fill switched off"
 quit

@@ -280,7 +280,7 @@ idle() {
   expect "^browser: arrangement for $host ([0-9]* bytes) \(New\|Changed\)\$" \
     "$1: the app didn't read the file written outside ilo as one kept off"
   send key l cmd
-  expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+  bar_shown "⌘L didn't open the command bar"
   send type site controls
   expect '^browser: command bar commands "site controls": Site Controls$' \
     "the command bar didn't find Site Controls"

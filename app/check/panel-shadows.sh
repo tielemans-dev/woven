@@ -129,7 +129,7 @@ open_panel() {
       shot "$before"
       opened=$((step + 1))
       send key t cmd
-      expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+      bar_shown "⌘T didn't open the command bar"
       ;;
     'find bar')
       send click $press_point
@@ -196,7 +196,7 @@ panel() {
 }
 
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send insert "${site}white/twin.html"
 send key return
 expect '^browser: title [0-9]* twin$' "the second tab didn't draw"
@@ -286,13 +286,13 @@ bar_out() {
   shot "$before"
   opened=$((step + 1))
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar before $2"
+  bar_shown "⌘T didn't open the command bar before $2"
   shadow_shown 'command bar' "$out/panel-shadows-out-$1.shown.png" 10
 }
 bar_out further "a click further out"
 pressed=$(grep -c "^browser: title $m pressed " "$log" || true)
 send click $press_point
-expect '^browser: command bar hidden$' "a click on the page further out than the bar's margin didn't close it"
+bar_hidden "a click on the page further out than the bar's margin didn't close it"
 for _ in $(seq 50); do
   [ "$(grep -c "^browser: title $m pressed " "$log" || true)" -gt "$pressed" ] && break
   sleep 0.1
@@ -307,7 +307,7 @@ margin_point="$(($1 + $3 / 2)) $(($2 + $4 + 40))"
 [ $(($2 + $4 + 40)) -gt "$page_top" ] && [ $(($2 + $4 + 40)) -lt $((page_bottom - 80)) ] ||
   fail "the command bar's margin, 40 points under its panel at $line, isn't over the page's link, from $page_top to $((page_bottom - 80))"
 send click $margin_point
-expect '^browser: command bar hidden$' "a click in the command bar's margin, at $margin_point, didn't close it as a click outside does"
+bar_hidden "a click in the command bar's margin, at $margin_point, didn't close it as a click outside does"
 expect "^browser: title $m twin\$" "a click in the command bar's margin, at $margin_point, didn't reach the page's link under it"
 shadow_gone 'command bar' "$out/panel-shadows-out-margin.png" "a click in its margin"
 go_to white page ready
@@ -323,7 +323,7 @@ for _ in $(seq 100); do
 done
 grep -q '^cover ' "$out/panel-shadows-cover.log" ||
   fail "another app's window didn't open over ilo's: $(cat "$out/panel-shadows-cover.log")"
-expect '^browser: command bar hidden$' "another app taking the foreground didn't close the command bar" "$covered"
+bar_hidden "another app taking the foreground didn't close the command bar" "$covered"
 taskkill //F //PID "$(cat "/proc/$helper/winpid")" > /dev/null 2>&1 || true
 for _ in $(seq 50); do
   send stack
@@ -335,14 +335,14 @@ shadow_gone 'command bar' "$out/panel-shadows-out-app.png" "another app"
 
 bar_out win-d "Win+D"
 send realkey d win
-expect '^browser: command bar hidden$' "Win+D didn't close the command bar"
+bar_hidden "Win+D didn't close the command bar"
 send realkey d win
 page_hears "once the window was back from Win+D"
 shadow_gone 'command bar' "$out/panel-shadows-out-win-d.png" "Win+D"
 
 bar_out minimize "minimizing"
 send minimize
-expect '^browser: command bar hidden$' "minimizing the window didn't close the command bar"
+bar_hidden "minimizing the window didn't close the command bar"
 send minimize
 page_hears "once the window was back from minimized"
 shadow_gone 'command bar' "$out/panel-shadows-out-minimize.png" "minimizing"
@@ -514,7 +514,7 @@ for name in 'command bar' 'find bar' 'tab switcher' offer; do
       close_panel "$name"
       ;;
     'command bar')
-      expect '^browser: command bar hidden$' "a press on another app's window past the frame didn't close the command bar, as a click further out does" "$pressed_at"
+      bar_hidden "a press on another app's window past the frame didn't close the command bar, as a click further out does" "$pressed_at"
       page_hears "once the other app had the press"
       ;;
     'find bar')
@@ -537,14 +537,14 @@ rest_pointer
 opened=$((step + 1))
 send click 90 50
 expect '^browser: command bar opens over the URL field$' "a click on the URL field at 90,50 didn't open the command bar over the field"
-expect '^browser: command bar shown$' "a click on the URL field didn't open the command bar"
+bar_shown "a click on the URL field didn't open the command bar"
 file="$out/panel-shadows-edge-field-bar"
 if edge 'command bar' "$file" && [ -n "$pressed_at" ]; then
-  expect '^browser: command bar hidden$' "a press on another app's window past the frame didn't close the command bar over the URL field" "$pressed_at"
+  bar_hidden "a press on another app's window past the frame didn't close the command bar over the URL field" "$pressed_at"
   page_hears "once the other app had the press"
 else
   send key escape
-  expect '^browser: command bar hidden$' "Escape didn't close the command bar over the URL field"
+  bar_hidden "Escape didn't close the command bar over the URL field"
 fi
 [ ! -f "$file.shown.raw" ] || edge_gone 'command bar' "$file"
 send place 300 150 760 520
@@ -560,7 +560,7 @@ file="$out/panel-shadows-edge-narrow-command-bar"
 open_panel 'command bar' white "$file"
 shot "$file.png"
 if edge 'command bar' "$file" && [ -n "$pressed_at" ]; then
-  expect '^browser: command bar hidden$' "a press on another app's window past the narrow frame didn't close the command bar" "$pressed_at"
+  bar_hidden "a press on another app's window past the narrow frame didn't close the command bar" "$pressed_at"
   page_hears "once the other app had the press"
 else
   close_panel 'command bar'

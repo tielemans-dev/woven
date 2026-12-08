@@ -149,10 +149,10 @@ before=$(tls)
 page="$plain's page"
 [ "$major" -lt 157 ] || page="Chrome's warning before http"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L on $page didn't open the command bar"
+bar_shown "⌘L on $page didn't open the command bar"
 send type "$nearby:$port"
 send key return
-expect '^browser: command bar hidden$' "going to $nearby:$port didn't close the command bar"
+bar_hidden "going to $nearby:$port didn't close the command bar"
 expect "^browser: page $tab back 1 forward 0 loading 0 http://$nearby:$port/\$" \
   "$nearby:$port didn't come over http: $(grep "^browser: page $tab" "$log" | tail -1)"
 [ "$(tls)" = "$before" ] || fail "$nearby:$port was tried over https"
@@ -326,9 +326,9 @@ agent_steps() {
     agent_at="loaded over http"
   fi
   send key l cmd
-  expect '^browser: command bar shown$' "⌘L in the user's window, with the agent's tab $agent_at, didn't open the command bar"
+  bar_shown "⌘L in the user's window, with the agent's tab $agent_at, didn't open the command bar"
   send key escape
-  expect '^browser: command bar hidden$' "escape didn't close the command bar ⌘L opened in the user's window"
+  bar_hidden "escape didn't close the command bar ⌘L opened in the user's window"
 }
 warning_box() {
   send layout
@@ -373,7 +373,7 @@ requestAnimationFrame(() => requestAnimationFrame(() => document.title = "beside
   beside=$tab
   send menu Add Split View
   expect '^browser: command add-split via ' "Add Split View didn't run"
-  expect '^browser: command bar shown$' "Add Split View didn't open the command bar"
+  bar_shown "Add Split View didn't open the command bar"
   send type "$plain"
   send key return
   opened=$step
@@ -475,7 +475,7 @@ if [ "$major" -ge 157 ]; then
   warned
   send key t cmd
   expect '^browser: command new-tab via ' "⌘T on Chrome's warning before http didn't reach the UI"
-  expect '^browser: command bar shown$' "⌘T on Chrome's warning before http didn't open the command bar"
+  bar_shown "⌘T on Chrome's warning before http didn't open the command bar"
   ran_on_warning new-tab "one ⌘T"
   if [ "$(uname)" = Darwin ]; then
     send state
@@ -486,7 +486,7 @@ if [ "$major" -ge 157 ]; then
   fi
   send key escape
   escaped=$step
-  expect '^browser: command bar hidden$' "escape didn't close the command bar ⌘T opened"
+  bar_hidden "escape didn't close the command bar ⌘T opened"
   send state
   sed -n "/^browser: drive $escaped: /,\$p" "$log" | grep -q "^browser: page $tab back [01] forward [01] loading 1 " &&
     fail "escape closing the command bar over Chrome's warning before http also left the warning"
@@ -518,7 +518,7 @@ if [ "$major" -ge 157 ]; then
   send click $((warning_x + warning_width / 2)) "$below"
   kept=$tab
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T after a click on the page beside Chrome's warning before http didn't open the command bar for a second tab"
+  bar_shown "⌘T after a click on the page beside Chrome's warning before http didn't open the command bar for a second tab"
   send type "$nearby:$port"
   send key return
   expect "^browser: today [0-9][0-9]* $kept\$" "the second tab didn't open over $kept: Today is \"$(today)\""
@@ -530,10 +530,9 @@ if [ "$major" -ge 157 ]; then
   expect_tabs "$kept" "$kept" "after one ⌘W on Chrome's warning before http"
   ran_on_warning close-tab "one ⌘W"
   send key l cmd
-  expect '^browser: command bar shown$' \
-    "⌘L after ⌘W closed a tab on Chrome's warning before http didn't open the command bar over tab $kept, on its own warning (#3167)"
+  bar_shown "⌘L after ⌘W closed a tab on Chrome's warning before http didn't open the command bar over tab $kept, on its own warning (#3167)"
   send key escape
-  expect '^browser: command bar hidden$' "escape didn't close the command bar ⌘L opened after the ⌘W"
+  bar_hidden "escape didn't close the command bar ⌘L opened after the ⌘W"
   away_and_back() {
     rm -f "$out/cover-front" "$out/other-window.log"
     python3 -I -u check/app-windows.py cover "$(cat "/proc/$pid/winpid")" aside \
@@ -581,10 +580,9 @@ if [ "$major" -ge 157 ]; then
     [ "$3" = warning ] ||
       in_browser AccessKitSubclassOfGPUIView "$how, beside $kept's warning before http"
     send key t cmd
-    expect '^browser: command bar shown$' \
-      "⌘T after $how, beside Chrome's warning before http, didn't open the command bar"
+    bar_shown "⌘T after $how, beside Chrome's warning before http, didn't open the command bar"
     send key escape
-    expect '^browser: command bar hidden$' "escape didn't close the command bar ⌘T opened after $how"
+    bar_hidden "escape didn't close the command bar ⌘T opened after $how"
   }
   if windows; then
     back_from_another_app taskbar "$sidebar_point" warning
@@ -632,10 +630,10 @@ if [ "$major" -ge 157 ]; then
   send click $((warning_x + warning_width / 2)) $((warning_y + warning_height + 40))
   clicked=$step
   send key t cmd
-  expect '^browser: command bar shown$' \
+  bar_shown \
     "⌘T after a click on the sidebar, then the page beside Chrome's warning before http, didn't open the command bar: $(since "$clicked" | grep -e '^browser: drive' -e '^browser: command ' | tr '\n' ' ')"
   send key escape
-  expect '^browser: command bar hidden$' "escape didn't close the command bar ⌘T opened beside the warning"
+  bar_hidden "escape didn't close the command bar ⌘T opened beside the warning"
   tab=$kept
   rm -f "$out/site/held.go"
   printf '%s' "<title>held link</title><a id=go href=\"http://$barred/\">$barred</a>
@@ -645,7 +643,7 @@ if [ "$major" -ge 157 ]; then
     "the page whose link waits for /held didn't load: $(grep "^browser: loaded $tab " "$log" | tail -1)"
   served "^GET chromium [^ ]*/held " "the page's wait for /held didn't reach the check's server"
   send key l cmd
-  expect '^browser: command bar shown$' "⌘L didn't open the command bar over the page whose link waits"
+  bar_shown "⌘L didn't open the command bar over the page whose link waits"
   opened=$step
   before=$(tls)
   touch "$out/site/held.go"
@@ -653,14 +651,14 @@ if [ "$major" -ge 157 ]; then
   expect "^browser: loaded $tab chrome-error://chromewebdata/\$" \
     "Chrome's warning before http for $barred didn't load under the command bar"
   send state
-  none_since '^browser: command bar hidden$' "$opened" ||
+  ! (step=$opened && event_now ui overlay.hidden command-bar) ||
     fail "the command bar closed as Chrome's warning before http first showed under it: $(since "$opened" | grep -e '^browser: drive' -e '^browser: command bar' | tr '\n' ' ')"
   send type "$nearby:$port"
   send key return
   returned=$step
   expect "^browser: command bar go http://$nearby:$port/\$" \
     "Return in the command bar, over the warning that first showed under it, didn't go from the bar: $(since "$returned" | grep -e '^browser: drive' -e '^browser: command ' -e "^browser: page $tab " | tr '\n' ' ')"
-  expect '^browser: command bar hidden$' "going to $nearby:$port from the bar over the warning didn't close it"
+  bar_hidden "going to $nearby:$port from the bar over the warning didn't close it"
   expect "^browser: loaded $tab http://$nearby:$port/\$" \
     "$nearby:$port, typed in the bar over the warning, didn't load: $(grep "^browser: loaded $tab " "$log" | tail -1)"
   if since "$returned" | grep -q -e "^browser: loaded $tab http://$barred/\$" \

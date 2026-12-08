@@ -80,7 +80,7 @@ expect "^browser: loaded $tab ${site}busy.html\$" "Reload didn't load the hung p
 none_since "page $tab trouble crashed" || fail "a page Reload ended showed the crash card"
 
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send insert "${site}index.html"
 send key return
 expect "^browser: today [0-9]* $tab\$" "the second tab didn't open over the first"
@@ -118,7 +118,7 @@ expect "^browser: loaded $tab ${site}busy.html\$" "the tab behind didn't load on
 none_since "trouble crashed" || fail "the tab behind showed the crash card"
 
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+bar_shown "⌘L didn't open the command bar"
 send insert "https://nothing.invalid/"
 send key return
 expect '^browser: command bar go https://nothing.invalid/$' "the bar didn't go to the address typed with its scheme"
@@ -160,7 +160,7 @@ send key space
 
 free=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+bar_shown "⌘L didn't open the command bar"
 send insert "http://127.0.0.1:$free/"
 send key return
 expect "^browser: page $tab trouble network -102\$" "a port with no server wasn't refused"
@@ -298,7 +298,7 @@ $(tail -3 "$out/network.log")"
 }
 network offline
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+bar_shown "⌘L didn't open the command bar"
 send insert "${site}index.html"
 send key return
 expect "^browser: page $tab trouble network -106\$" "offline, a load wasn't ERR_INTERNET_DISCONNECTED"
@@ -319,7 +319,7 @@ expect "^browser: loaded $tab ${site}index.html\$" "the page didn't load once th
 expect "^browser: page $tab trouble fine\$" "the page that came back wasn't fine"
 network offline
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+bar_shown "⌘L didn't open the command bar"
 send insert "${site}index.html"
 send key return
 expect "^browser: page $tab trouble network -106\$" "offline again, a load wasn't ERR_INTERNET_DISCONNECTED"
@@ -340,7 +340,7 @@ exec 4>&-
 wait "$network" || fail "DevTools' session ended badly: $(cat "$out/network.log")"
 
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+bar_shown "⌘L didn't open the command bar"
 send insert "chrome://dino"
 send key return
 expect "^browser: page $tab trouble network -106\$" "chrome://dino didn't open the offline page"
@@ -348,7 +348,7 @@ send click $page_point
 send key space
 expect "browser: tab $tab game running\$" "Space didn't start a run at chrome://dino"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar over a run"
+bar_shown "⌘L didn't open the command bar over a run"
 expect "browser: tab $tab game over\$" "the run at chrome://dino didn't end with the command bar open"
 run="$(grep -E "browser: tab $tab game (running|over)\$" "$log" | tail -2 |
   sed -E 's|^[^/]*/([0-9]{2})([0-9]{2})([0-9.]+):.*|\1 \2 \3|' |
@@ -359,7 +359,7 @@ loads=$(tail -n +"$second_run" "$log" | grep -c "^browser: loaded $tab ${site}in
 [ "$loads" = 1 ] ||
   fail "the page loaded $loads times after ⌘R mid-run: the held auto-reload came back over the user's"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar"
+bar_hidden "escape didn't close the command bar"
 
 for _ in 1 2 3 4; do
   [ -z "$(today)" ] && break

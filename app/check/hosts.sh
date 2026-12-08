@@ -26,7 +26,7 @@ grep -q 'update\.googleapis\.com' "$netlog" ||
 go_from_bar "${site#http://}scheme.html"
 expect '^browser: title [0-9]* scheme ' "the run's own page didn't load"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+bar_shown "⌘L didn't open the command bar"
 send type "weather in lisbon"
 expect '^browser: command bar ' "the command bar didn't take what was typed"
 suggested="not sent"

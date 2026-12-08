@@ -93,14 +93,14 @@ done
 grep -q "^browser: title $board (a Board)\$" "$log" ||
   fail "the Board's title line doesn't say \"(a Board)\": $(grep "^browser: title $board " "$log" | tail -1)"
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send insert 'data:text/html,<title>away</title>'
 send key return
 expect '^browser: loaded [0-9]* data:text/html,<title>away</title>$' "the page to leave the Board for didn't load"
 send state
 in_browser RenderWidgetHostViewCocoa "after ↩ in ⌘T's bar over a Board"
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send type pant
 expect "^browser: command bar puts tab $board first\$" \
   "the command bar didn't put the Board's tab first for the start of its name: $(grep '^browser: command bar suggestions ' "$log" | tail -1)"
@@ -141,7 +141,7 @@ send key r cmd
 expect "^browser: loaded $board chrome://board/$id\$" "⌘R didn't load the Board again"
 serve
 send key l cmd
-expect '^browser: command bar shown$' "⌘L on the Board didn't open the command bar"
+bar_shown "⌘L on the Board didn't open the command bar"
 send type "${site}page.html"
 send key return
 expect "^browser: loaded $board ${site}page.html\$" "the Board's tab didn't load the page typed in the bar"
@@ -444,7 +444,7 @@ garden=$made_id
 garden_tab=$tab
 send type "plum cherry"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L right after typing in the Board didn't open the command bar"
+bar_shown "⌘L right after typing in the Board didn't open the command bar"
 send type dup
 expect '^browser: command bar commands "dup": Duplicate Board' "the command bar over a Board didn't put Duplicate Board first for dup"
 send key return
@@ -515,12 +515,12 @@ for each in light dark; do
       "View › Appearance didn't make the window $each for the Duplicate pictures"
   fi
   send key l cmd
-  expect '^browser: command bar shown$' "⌘L didn't open the command bar for its $each picture"
+  bar_shown "⌘L didn't open the command bar for its $each picture"
   send type dup
   expect '^browser: command bar commands "dup": Duplicate Board' "the command bar didn't put Duplicate Board first for dup, $each"
   ../tools/window-screenshot.sh "$pid" "$out/board-duplicate-bar-$each.png" all || fail "no window to capture"
   send key escape
-  expect '^browser: command bar hidden$' "escape didn't close the command bar of the $each picture"
+  bar_hidden "escape didn't close the command bar of the $each picture"
   bar_command view-boards "View Boards…" "view boards"
   expect '^browser: library shown$' "View Boards… didn't open the Library for its $each picture"
   send key down
@@ -568,7 +568,7 @@ cat > "$boards/$markup/board.json" <<'EOF'
 ]}
 EOF
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send insert "chrome://board/$markup"
 send key return
 expect "^browser: loaded [0-9]* chrome://board/$markup\$" "the Board with markup didn't load"
@@ -602,7 +602,7 @@ taken_off() {
 put_picture 120
 first=$(tail -1 "$boards/$landing/arrived")
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send insert "chrome://board/$landing"
 send key return
 expect "^browser: loaded [0-9]* chrome://board/$landing\$" "the Board with a picture waiting didn't load"
@@ -644,7 +644,7 @@ json.dump({"version": 1, "camera": {"x": 0, "y": 0, "zoom": 1}, "cards": cards},
 PYEOF2
 before=$(cksum < "$boards/$large/board.json")
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send insert "chrome://board/$large"
 send key return
 expect "^browser: loaded [0-9]* chrome://board/$large\$" "the Board over 4 MiB didn't load"
@@ -659,7 +659,7 @@ other=$(printf 'd%.0s' $(seq 32))
 mkdir -p "$boards/$other"
 printf '[]' > "$boards/$other/board.json"
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send insert "chrome://board/$other"
 send key return
 expect "^browser: loaded [0-9]* chrome://board/$other\$" "the Board whose file holds [] didn't load"
@@ -681,13 +681,13 @@ camera() {
     "$boards/$twice/board.json"
 }
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send insert "chrome://board/$twice"
 send key return
 expect "^browser: loaded [0-9]* chrome://board/$twice\$" "the Board to open in two tabs didn't load"
 first=$(grep "^browser: loaded [0-9]* chrome://board/$twice\$" "$log" | tail -1 | cut -d' ' -f3)
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar over the Board's tab"
+bar_shown "⌘T didn't open the command bar over the Board's tab"
 send insert "chrome://board/$twice"
 send key return
 expect "^browser: loaded [0-9]* chrome://board/$twice\$" "the Board's address didn't load in a second tab"
@@ -762,7 +762,7 @@ moved_to() {
   fail "$2 left the cards at $(places), not $1"
 }
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar for the Board to walk"
+bar_shown "⌘T didn't open the command bar for the Board to walk"
 send insert "chrome://board/$walk"
 send key return
 expect "^browser: loaded [0-9]* chrome://board/$walk\$" "the Board to walk with the keyboard didn't load"
@@ -807,7 +807,7 @@ pid=$!
 exec 3> "$out/drive"
 await '^browser: restored in ' || fail "the relaunch didn't restore the Spaces"
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar after the relaunch"
+bar_shown "⌘T didn't open the command bar after the relaunch"
 send type pant
 expect '^browser: command bar puts tab [0-9]* first$' \
   "the command bar didn't put the Board's tab first after the relaunch: $(grep '^browser: command bar suggestions ' "$log" | tail -1)"
@@ -826,7 +826,7 @@ written=$(names_said 'shelves|kitchen|pantry|日本語|loft')
 [ -z "$written" ] || fail "the relaunch's log says what a Board holds or its name: $written"
 ../tools/window-screenshot.sh "$pid" "$out/board-relaunched.png" || fail "no window to capture"
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar after the relaunch"
+bar_shown "⌘T didn't open the command bar after the relaunch"
 send insert "chrome://board/$other"
 send key return
 expect "^browser: loaded [0-9]* chrome://board/$other\$" "the Board whose file holds [] didn't load after the relaunch"

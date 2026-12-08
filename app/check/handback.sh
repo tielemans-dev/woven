@@ -243,7 +243,7 @@ open_in() {
     }
     little_input "open the command bar"
     send key l cmd
-    expect '^browser: command bar shown$' "⌘L didn't open the command bar in Little ilo"
+    bar_shown "⌘L didn't open the command bar in Little ilo"
     little_input "type the address"
     send insert "$2"
     little_input "press return"

@@ -79,9 +79,9 @@ leave_onboarding() {
   send key return
   expect '^browser: onboarding left 6$' "Return didn't leave the last step"
   expect '^browser: onboarding done$' "Return at the last step didn't end the onboarding"
-  expect '^browser: command bar shown$' "the onboarding didn't end with the command bar"
+  bar_shown "the onboarding didn't end with the command bar"
   send key escape
-  expect '^browser: command bar hidden$' "Esc didn't close the command bar the onboarding ended with"
+  bar_hidden "Esc didn't close the command bar the onboarding ended with"
 }
 privacy() {
   send menu Settings…

@@ -10,7 +10,7 @@ exec 3> "$out/drive"
 await_load
 move_sidebar() {
   send key t cmd
-  expect '^browser: command bar shown$' "Ctrl+T didn't open the command bar"
+  bar_shown "Ctrl+T didn't open the command bar"
   send type move sidebar
   expect "^browser: command bar commands \"move sidebar\": Move Sidebar to the $1\$" \
     "the command bar didn't list only Move Sidebar to the $1: $(grep '^browser: command bar commands' "$log" | tail -1)"
@@ -167,7 +167,7 @@ grep -q '^browser: launch picture shown$' "$log" ||
 side_buttons "relaunched" right
 
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send type move sidebar
 expect '^browser: command bar commands "move sidebar": Move Sidebar to the Left$' \
   "the command bar didn't list only Move Sidebar to the Left: $(grep '^browser: command bar commands' "$log" | tail -1)"

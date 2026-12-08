@@ -105,7 +105,7 @@ go_to() {
 open_page() {
   before=$(today)
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+  bar_shown "⌘T didn't open the command bar"
   send type "$1"
   send key return
   expect "^browser: today [0-9][0-9]*${before:+ $before}\$" "the tab for $1 didn't open at the top of Today"
@@ -115,7 +115,7 @@ open_page() {
 }
 type_for() {
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+  bar_shown "⌘T didn't open the command bar"
   send type "$1"
   for _ in $(seq 100); do
     listed "$1" | grep -q "$2" && break
@@ -144,7 +144,7 @@ listed ranking | grep -qx "$one" ||
   fail "the page shown isn't the last row for \"ranking\": $shown_rows"
 [ "$(listed ranking | head -1)" != "$one" ] || fail "the page shown leads the rows for \"ranking\": $shown_rows"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar"
+bar_hidden "escape didn't close the command bar"
 
 open_page https://github.com/a/ "Pull requests · ilo"
 go_to https://github.com/b/ "Pull requests · ilo"
@@ -157,7 +157,7 @@ github_rows=$(listed "pull requests" | grep -c '^https://github.com/' || true)
 [ "$github_rows" = 1 ] ||
   fail "the command bar listed $github_rows GitHub rows for \"pull requests\", not one: $(listed "pull requests" | tr '\n' ' ')"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar"
+bar_hidden "escape didn't close the command bar"
 
 for name in alpha beta gamma delta; do
   open_page "${site}rise-$name.html" "Rise $name"
@@ -170,7 +170,7 @@ risen=$(listed rise | head -4 | tr '\n' ' ')
 want="${site}rise-delta.html tab $rise_delta https://duckduckgo.com/?q=rise ${site}rise-gamma.html tab $rise_gamma ${site}rise-beta.html tab $rise_beta "
 [ "$risen" = "$want" ] || fail "the rows for \"rise\" start \"$risen\", not \"$want\""
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar"
+bar_hidden "escape didn't close the command bar"
 
 closed="${site}place-closed.html"
 visited="${site}place-visited.html"
@@ -191,7 +191,7 @@ case "; $said;" in
 *) fail "the row for $visited, visited in a tab that then went elsewhere, doesn't end \"Visited today\": the rows say \"$said\", listed $(listed place | tr '\n' ' ')" ;;
 esac
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar"
+bar_hidden "escape didn't close the command bar"
 
 exec 3>&-
 quit

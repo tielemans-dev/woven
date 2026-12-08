@@ -84,7 +84,7 @@ awk "BEGIN { d = $1 - $2; exit !(d <= 1 && d >= -1) }" ||
   fail "the Blank Window's name starts at x $1, not on the tab titles' column at x $2"
 
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar in the Blank Window"
+bar_shown "⌘T didn't open the command bar in the Blank Window"
 send insert "${site}?kept"
 send key return
 expect "^browser: loaded [0-9]* ${site}?kept\$" "the Blank Window didn't load its second page"

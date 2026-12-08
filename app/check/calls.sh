@@ -74,7 +74,7 @@ expect "^browser: title $a in a call\$" "Allow didn't give the call the camera a
 expect "^browser: page $a camera 1 microphone 1 sharing 0 shared 0\$" \
   "the call's tab didn't show it uses the camera"
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 before=$(today)
 send type "${site}calls.html?behind"
 send key return cmd
@@ -82,7 +82,7 @@ expect "^browser: command bar behind ${site}calls.html?behind\$" "⌘↩ didn't 
 expect "^browser: today [0-9][0-9]* $before\$" "⌘↩'s tab didn't open at the top of Today"
 expect "^browser: page $(today | cut -d' ' -f1) unloaded 1\$" "⌘↩'s tab didn't wait to load"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar after ⌘↩"
+bar_hidden "escape didn't close the command bar after ⌘↩"
 opened() {
   send click $page_point
   send key o

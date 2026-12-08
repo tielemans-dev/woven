@@ -68,7 +68,8 @@ expect '^browser: command new-tab via sidebar$' "a click on \"+ New Tab\" in the
 expect '^browser: resting field has the keyboard$' "a click on \"+ New Tab\" didn't give the new window's resting bar the caret"
 send click 600 600
 send window 2
-since "$new_tab_at" | grep -q '^browser: \(command bar shown\|new tab plate 1\)$' &&
+{ since "$new_tab_at" | grep -q '^browser: new tab plate 1$' ||
+  (step=$new_tab_at && event_now ui overlay.shown command-bar); } &&
   fail "\"+ New Tab\" or a click on the card opened the floating bar over the new window's resting bar"
 
 send key , cmd
@@ -207,7 +208,7 @@ check_layout "back in the first window"
 ../tools/window-screenshot.sh "$pid" "$out/windows-closed.png" || fail "no window to capture"
 
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send type "http://localhost:$port/one.html"
 send key return shift
 expect "^browser: command bar window http://localhost:$port/one.html" "⇧↩ didn't open one.html in a window"
@@ -222,7 +223,7 @@ none_since "^browser: window $first shows" || fail "⇧↩ changed what the firs
 
 send window 1
 send key t cmd
-expect '^browser: command bar shown$' "⌘T in the first window didn't open the command bar"
+bar_shown "⌘T in the first window didn't open the command bar"
 send type localh
 suggested="^browser: command bar suggestions \"localh\" in .* ms: .*http://localhost:$port/one.html tab $c"
 expect "$suggested" "the command bar didn't suggest the tab ⇧↩'s window shows"
@@ -241,21 +242,21 @@ counting "after Switch to Tab"
 
 send window 3
 send key t cmd
-expect '^browser: command bar shown$' "⌘T in ⇧↩'s window didn't open the command bar"
+bar_shown "⌘T in ⇧↩'s window didn't open the command bar"
 send key w cmd shift
 expect "^browser: window closed $third\$" "⇧⌘W with the command bar up didn't close ⇧↩'s window"
-expect '^browser: command bar hidden$' "the command bar didn't hide with its window"
+bar_hidden "the command bar didn't hide with its window"
 send window 1
 send key t cmd
-expect '^browser: command bar shown$' "⌘T after its window closed under it didn't open the command bar"
+bar_shown "⌘T after its window closed under it didn't open the command bar"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar"
+bar_hidden "escape didn't close the command bar"
 
 webkit_moved=
 if [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ]; then
   before=$(today)
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar for the drm page"
+  bar_shown "⌘T didn't open the command bar for the drm page"
   send type "127.0.0.1:$port/drm.html"
   send key return
   expect "^browser: today [0-9][0-9]* $before\$" "the drm page's tab didn't open at the top of Today"
@@ -332,7 +333,7 @@ fi
 serve
 open_site() {
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar for $1"
+  bar_shown "⌘T didn't open the command bar for $1"
   send insert "$site$1"
   send key return
   expect "^browser: loaded [0-9]* $site$1\$" "$1 didn't load"
@@ -463,7 +464,7 @@ else
         fail "the command bar's shadow isn't at the bar's level over the window $1: $levels"
     }
     send key l cmd
-    expect '^browser: command bar shown$' "⌘L didn't open the command bar for Stay On Top"
+    bar_shown "⌘L didn't open the command bar for Stay On Top"
     send menu "Stay On Top"
     expect '^browser: stays on top 1$' "Window › Stay On Top didn't keep the window on top"
     shadow_levels "on top"
@@ -472,7 +473,7 @@ else
     expect '^browser: stays on top 0$' "Window › Stay On Top didn't let the window go back"
     shadow_levels "let go"
     send key escape
-    expect '^browser: command bar hidden$' "escape didn't close the command bar after Stay On Top"
+    bar_hidden "escape didn't close the command bar after Stay On Top"
   fi
   bar_command stay-on-top "Stay On Top" "stay on top"
   expect '^browser: stays on top 1$' "Stay On Top didn't keep the window on top"
@@ -482,10 +483,10 @@ else
     "the fourth window in front came over the one on top: $(grep '^browser: order' "$log" | tail -1)"
   send window 1
   send key l cmd
-  expect '^browser: command bar shown$' "⌘L didn't open the command bar over the window on top"
+  bar_shown "⌘L didn't open the command bar over the window on top"
   ../tools/window-screenshot.sh "$pid" "$out/stay-on-top.png" all || fail "no window to capture"
   send key escape
-  expect '^browser: command bar hidden$' "escape didn't close the command bar over the window on top"
+  bar_hidden "escape didn't close the command bar over the window on top"
   if windows; then
     send key s cmd
     expect '^browser: sidebar hidden$' "⌘S didn't hide the sidebar of the window on top"
@@ -532,7 +533,7 @@ if [ "$(uname)" = Linux ] || { windows && engine_has ../core/main_delegate.cc; }
     expect_late "^browser: $2 opened [0-9]" "the launch with $1 opened no $2"
     launched=$(sed -n "s/^browser: $2 opened \([0-9]*\).*/\1/p" "$log" | tail -1)
     for _ in $(seq 30); do
-      logged '^browser: command bar shown$' && { send key escape; break; }
+      event_now ui overlay.shown command-bar && { send key escape; break; }
       sleep 0.1
     done
     send window "$(grep -c '^browser: window opened ' "$log")"
@@ -584,7 +585,7 @@ if [ "$(uname)" = Darwin ] || windows || x11; then
   send window 1
   send place $left 40 $wide 700
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar for the tab to drag"
+  bar_shown "⌘T didn't open the command bar for the tab to drag"
   send insert "$(echo "$site" | sed 's/127\.0\.0\.1/localhost/')autofocus.html"
   send key return
   expect '^browser: title [0-9]* ready$' "the page to drag didn't draw"

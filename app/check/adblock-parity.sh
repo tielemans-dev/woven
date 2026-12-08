@@ -242,7 +242,7 @@ while read -r url <&4; do
   first=
   for go in 1 2; do
     send key l cmd
-    expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+    bar_shown "⌘L didn't open the command bar"
     send type "$url"
     started=$(ms)
     first=${first:-$started}

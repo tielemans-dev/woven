@@ -647,7 +647,7 @@ EOF
         agents="Codex, Claude"
       fi
       send key t cmd
-      expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+      bar_shown "⌘T didn't open the command bar"
       send type "$asked"
       send key tab
       expect '^browser: command bar asks an agent$' "⇥ didn't make what was typed a task"
@@ -1160,7 +1160,7 @@ if (back && !asked.has("hold")) location.replace(back + "?code='"$code"'&state="
   send key w cmd
   expect '^browser: settings hidden$' "⌘W didn't hide Settings"
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+  bar_shown "⌘T didn't open the command bar"
   send type "Find a flight in the box"
   send key tab
   expect '^browser: command bar asks an agent$' "⇥ didn't make what was typed a task"
@@ -1176,12 +1176,12 @@ if (back && !asked.has("hold")) location.replace(back + "?code='"$code"'&state="
     send click $press
     expect '^browser: menu window hidden$' "a press at $press left the model menu's window up" "$opened"
     menu_window_gone "a press at $press closed the model menu"
-    if ! logged '^browser: command bar hidden$' "$opened"; then
+    if ! (step=$opened && event_now ui overlay.hidden command-bar); then
       send key escape
-      expect '^browser: command bar hidden$' "escape didn't close the command bar after the model menu"
+      bar_hidden "escape didn't close the command bar after the model menu"
     fi
     send key t cmd
-    expect '^browser: command bar shown$' "⌘T didn't open the command bar again"
+    bar_shown "⌘T didn't open the command bar again"
     send type "Find a flight in the box"
     send key tab
     expect '^browser: command bar asks an agent$' "⇥ didn't make what was typed a task again"
@@ -1235,7 +1235,7 @@ PY
     fail "the system doesn't say the task's claude ($boxed_pid) is sandboxed"
   ../tools/window-screenshot.sh "$pid" "$out/task-boxed.png" || fail "no window to capture"
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar for Codex"
+  bar_shown "⌘T didn't open the command bar for Codex"
   send type "Find a flight with codex"
   send key tab
   expect '^browser: command bar asks an agent$' "⇥ didn't make what was typed a task for Codex"

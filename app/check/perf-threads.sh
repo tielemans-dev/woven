@@ -100,7 +100,7 @@ threads_launch() {
 }
 threads_open() {
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar for $1"
+  bar_shown "⌘T didn't open the command bar for $1"
   send type "$page?$1"
   send key return
   expect_late "^browser: title [0-9]* $1 fcp " "$1 didn't paint in its new tab"
@@ -108,7 +108,7 @@ threads_open() {
 }
 threads_ask() {
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar for a thread"
+  bar_shown "⌘T didn't open the command bar for a thread"
   send type "Pick a seat"
   send key tab
   expect '^browser: command bar asks an agent$' "⇥ didn't make what was typed a thread"

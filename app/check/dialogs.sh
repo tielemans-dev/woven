@@ -109,7 +109,7 @@ send key l
 expect "^browser: title $page waiting\$" "\"l\" in the page didn't start waiting for /held"
 served "127.0.0.1:$port/held" "the page didn't ask for /held"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+bar_shown "⌘L didn't open the command bar"
 send type wait
 expect '^browser: command bar rows for "wait" in ' "what was typed didn't reach the command bar"
 touch "$out/site/held.go"
@@ -122,7 +122,7 @@ expect '^browser: command bar rows for "waiting" in ' "keys typed as the alert c
 sed -n "/^browser: drive $waited: /,\$p" "$log" | grep -q '^browser: dialog shown' &&
   fail "the page's alert showed while the command bar had the keyboard"
 send key escape
-expect '^browser: command bar hidden$' "Esc didn't close the command bar"
+bar_hidden "Esc didn't close the command bar"
 expect '^browser: dialog shown .* says$' "the alert didn't show once the command bar closed"
 expect '^browser: dialog settled$' "the alert that waited didn't settle"
 answer return accept "alerted later"
@@ -143,12 +143,12 @@ touch "$out/site/held.go"
 expect "^browser: title $page held back\$" "the page's \"h\" handler didn't end"
 expect "^browser: \[keys\] a character the page didn't keep: " \
   "the page's \"h\" didn't come back to the app once its handler returned"
-expect '^browser: command bar shown$' "⌘L didn't open the command bar once the page answered it"
+bar_shown "⌘L didn't open the command bar once the page answered it"
 send type x
 expect '^browser: command bar rows for "x" in ' \
   "the page's \"h\" reached the command bar, or what was typed didn't"
 send key escape
-expect '^browser: command bar hidden$' "Esc didn't close the command bar"
+bar_hidden "Esc didn't close the command bar"
 
 open_from_bar "http://localhost:$port/one.html"
 other=$tab
@@ -227,7 +227,7 @@ split_rests() {
   if [ -z "$shared" ]; then
     send menu Add Split View
     expect '^browser: command add-split via ' "Add Split View didn't run ($2)"
-    expect '^browser: command bar shown$' "Add Split View didn't open the command bar ($2)"
+    bar_shown "Add Split View didn't open the command bar ($2)"
     send type "$1"
     send key return
   else
@@ -325,10 +325,9 @@ split_rests() {
       "after ⌃⇧2 from the alert the page beside didn't have the keys ($2): the keyboard is in $key, on $focus"
   }
   send key t cmd
-  expect '^browser: command bar shown$' \
-    "⌘T from the page beside the resting alert didn't open the command bar ($2): $(since | grep -e '^browser: drive' -e '^browser: key' -e '^browser: dialog' | tail -6 | tr '\n' ' ')"
+  bar_shown "⌘T from the page beside the resting alert didn't open the command bar ($2): $(since | grep -e '^browser: drive' -e '^browser: key' -e '^browser: dialog' | tail -6 | tr '\n' ' ')"
   send key escape
-  expect '^browser: command bar hidden$' "Escape didn't close the command bar opened beside the resting alert ($2)"
+  bar_hidden "Escape didn't close the command bar opened beside the resting alert ($2)"
   none_since '^browser: dialog live$' "$at" ||
     fail "the command bar opened from the page beside brought the resting alert live ($2)"
   stayed "the alert left its pane while the command bar was open beside it ($2)" "$at"
@@ -403,9 +402,9 @@ if [ "$(uname)" = Linux ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
     post key escape
     send keyonreturn l cmd
     expect "^browser: page $page dialog answered cancel\$" "Esc didn't stay on the page" $((step - 1))
-    expect '^browser: command bar shown$' "⌘L as the dialog closed reached no page (#1711)"
+    bar_shown "⌘L as the dialog closed reached no page (#1711)"
     send key escape
-    expect '^browser: command bar hidden$' "Esc didn't close the command bar"
+    bar_hidden "Esc didn't close the command bar"
   done
 fi
 leave
@@ -443,9 +442,9 @@ for round in $(seq 20); do
   case $round in
   *5)
     send key t cmd
-    expect '^browser: command bar shown$' "round $round: ⌘T didn't open the command bar"
+    bar_shown "round $round: ⌘T didn't open the command bar"
     send key escape
-    expect '^browser: command bar hidden$' "round $round: Esc didn't close the command bar"
+    bar_hidden "round $round: Esc didn't close the command bar"
     ;;
   *0)
     post rightclick $(row 0)
@@ -796,7 +795,7 @@ expect "^browser: page $held unloaded 1\$" \
 open_from_bar "${site}alerts.html"
 favorite=$tab
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar"
+bar_shown "⌘T didn't open the command bar"
 send type favorite tab
 expect '^browser: command bar commands "favorite tab": Favorite Tab' \
   "the command bar didn't find Favorite Tab"

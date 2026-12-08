@@ -23,7 +23,7 @@ board_index() {
 board_open() {
   before=$(today)
   send key t cmd
-  expect '^browser: command bar shown$' "⌘T didn't open the command bar for $2"
+  bar_shown "⌘T didn't open the command bar for $2"
   send insert "$1"
   send key return
   expect "^browser: today [0-9][0-9]* $before\$" "$2 didn't open at the top of Today"

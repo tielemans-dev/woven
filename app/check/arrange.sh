@@ -492,7 +492,7 @@ send key r cmd
 expect "^browser: loaded $tab $url\$" "⌘R didn't reload the page"
 shows "$own" "the file edited outside ilo was placed"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+bar_shown "⌘L didn't open the command bar"
 send type site controls
 expect '^browser: command bar commands "site controls": Site Controls$' \
   "the command bar didn't find Site Controls"
@@ -534,11 +534,11 @@ grep "^browser: title $private " "$log" | tail -1 | grep -q " col $kept_column s
   fail "the private window's page wasn't arranged: $(grep "^browser: title $private " "$log" | tail -1)"
 ../tools/window-screenshot.sh "$pid" "$out/arrange-private.png" || fail "no window to capture"
 send key l cmd
-expect '^browser: command bar shown$' "⌘L didn't open the command bar in the private window"
+bar_shown "⌘L didn't open the command bar in the private window"
 send type "edit boost"
 typed=$step
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the private window's command bar"
+bar_hidden "escape didn't close the private window's command bar"
 none_since 'command bar commands "edit boost": Edit Boost' "$typed" ||
   fail "the private window's command bar offered Edit Boost"
 send key w cmd shift
