@@ -564,6 +564,17 @@ unsafe extern "C" fn started(_: *mut c_void) {
         cx.set_global(menu::field_menu(show_over.clone()));
         cx.set_global(menu::entries_menu(show_over));
         browser::over_host::bridge(hosts::prepare_over, cx);
+        cx.on_action(|run: &shell::Run, cx| match run.0 {
+            shell::Command::NewWindow => {
+                window_opening::reopen_window("the New Window command", cx)
+            }
+            shell::Command::Quit
+                if !WINDOWS.with_borrow(|windows| windows.iter().any(|w| w.regular())) =>
+            {
+                quit_because("the user's Quit, with no window to ask in")
+            }
+            _ => {}
+        });
         cx.on_action(|_: &Hide, cx| cx.hide());
         cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
         cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());

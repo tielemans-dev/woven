@@ -690,8 +690,34 @@ if [ "$(uname)" = Darwin ]; then
 fi
 
 post key w cmd shift
-exec 3>&-
-await "^browser: window closed $first\$" || fail "⇧⌘W didn't close the last window"
-exited
+if [ "$(uname)" = Darwin ]; then
+  # A Mac app stays running with no window: the Dock icon brings one back on the
+  # Spaces as they were, and ⌘Q quits. Reopening the Spaces needs the engine
+  # with the session kept in memory (#4406); the close itself does not.
+  await "^browser: window closed $first\$" || fail "⇧⌘W didn't close the last window"
+  await '^browser: the last window closed, and the app keeps running without one$' ||
+    fail "closing the last window didn't leave the app running"
+  sleep 1 # a quit after the close would show by now
+  kill -0 "$pid" 2>/dev/null || fail "closing the last window quit the app (#4406)"
+  post reopen
+  await '^browser: no window left, so the Dock icon opens one' || fail "a click on the Dock icon opened no window"
+  await '^browser: window [0-9]* reopened with the Spaces as they were$' ||
+    fail "the window the Dock icon opened didn't bring the Spaces back"
+  post key q cmd
+  for _ in $(seq 50); do
+    kill -0 "$pid" 2>/dev/null || break
+    if grep -q '^browser: dialog settled$' "$log"; then
+      post key return
+      break
+    fi
+    sleep 0.1
+  done
+  exited
+  closes_in_a_row="$closes_in_a_row, and on a Mac the last window's close leaves the app running, the Dock icon opens one with the Spaces, and ⌘Q quits"
+else
+  exec 3>&-
+  await "^browser: window closed $first\$" || fail "⇧⌘W didn't close the last window"
+  exited
+fi
 forget_engine_sites
-echo "ok: ⌘N opens a window on the same Spaces with no page, whose card shows its one line, and "+ New Tab" there gives its resting bar the caret with no bar over it, which never takes another window's page on a Space switch, is the one other apps take for the window in front with the first in full screen, the Spaces menu acts on it, a click on a row moves its page there live and the window it left draws a picture of the page, a click on which takes the page back, a window switching away from the page gives it back to the one with its picture and keeps the keyboard, ⇧⌘W gives the closed window's tabs back to the other, live, and quits from the last, ⇧↩ in the command bar opens a new window, and Switch to Tab brings forward the window showing the tab${webkit_moved:-}${dragged_out:-}${closes_in_a_row}. Each stage of a page's move between windows: $out/handover-summary.txt. Windows: $out/windows-new.png, $out/empty-window.png, $out/windows-moved.png, $out/windows-pictured.png, $out/windows-pictured-back.png, $out/windows-handed-back.png, $out/windows-closed.png, $out/windows-shift-return.png, $out/windows-switch.png${webkit_moved:+, $out/windows-webkit-pictured.png}"
+echo "ok: ⌘N opens a window on the same Spaces with no page, whose card shows its one line, and "+ New Tab" there gives its resting bar the caret with no bar over it, which never takes another window's page on a Space switch, is the one other apps take for the window in front with the first in full screen, the Spaces menu acts on it, a click on a row moves its page there live and the window it left draws a picture of the page, a click on which takes the page back, a window switching away from the page gives it back to the one with its picture and keeps the keyboard, ⇧⌘W gives the closed window's tabs back to the other, live, and quits from the last (on a Mac, leaves the app running), ⇧↩ in the command bar opens a new window, and Switch to Tab brings forward the window showing the tab${webkit_moved:-}${dragged_out:-}${closes_in_a_row}. Each stage of a page's move between windows: $out/handover-summary.txt. Windows: $out/windows-new.png, $out/empty-window.png, $out/windows-moved.png, $out/windows-pictured.png, $out/windows-pictured-back.png, $out/windows-handed-back.png, $out/windows-closed.png, $out/windows-shift-return.png, $out/windows-switch.png${webkit_moved:+, $out/windows-webkit-pictured.png}"

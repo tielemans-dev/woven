@@ -279,7 +279,13 @@ pub(crate) extern "C" fn dock_chosen(item: c_int) {
         if item == 0 {
             return new_little_window("dock", cx);
         }
+        if item == 5 {
+            return window_opening::reopen_window("the Dock icon", cx);
+        }
         if item == 3 || item == 4 {
+            if item == 3 && !WINDOWS.with_borrow(|windows| windows.iter().any(|w| w.regular())) {
+                return window_opening::reopen_window("the Dock menu", cx);
+            }
             return new_window_in_front(item == 4, "dock", cx);
         }
         let shown = item == 1;

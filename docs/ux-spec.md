@@ -78,6 +78,14 @@ One rule for every ⌘W on the shown tab (Today, pinned, favorite, a tab in a fo
 
 Cross-cutting rule (ours; Arc undoes only Clear and Delete Space, owner's call): ⌘Z / ⇧⌘Z undo and redo across the window's one 100-edit history covering tab close, Clear, move, pin/unpin, favorite, folder, split, rename, Space delete/reorder and archive actions. Edit menu names the step ("Undo Move to Space") and falls back to the page's undo when empty. Private windows keep undo in memory only; quitting ends history. Only irreversible actions ask before acting (Clear History, deleting a profile, removing an extension, clearing kept agent threads).
 
+### Quit and the last window
+
+"Window" means a browser window, not a tab. Owner's call (27 Nov, #4406), and the platform layer decides the rest:
+
+- **macOS:** closing the last browser window (close button, ⇧⌘W, or ⌘W on an empty Space, whose composer page ⌘W closes) leaves woven running with no window and the Dock icon live, as Mac apps do. Its pages are closed for real, and the Spaces with their tabs are kept as they were before the first tab went. A click on the Dock icon or ⌘N opens one window on those Spaces and their tabs, and saving starts again. A close that a page's "Leave site?" calls off keeps the window and saves as before.
+- **⌘Q** asks "Quit {product}?" while a window is open (Settings can switch the ask off), and quits at once from no window. Spaces.json is kept as it was before the last tab went, so the next launch brings the same Spaces back.
+- **Linux and Windows:** closing the last browser window quits, with no ask, as before.
+
 ### Deliberate non-goals
 
 Calls decided against Arc or Dia so they aren't re-added by accident:

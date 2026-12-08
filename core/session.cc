@@ -101,6 +101,13 @@ std::vector<SavedWindow>& LoadedWindows() {
   static base::NoDestructor<std::vector<SavedWindow>> windows;
   return *windows;
 }
+void UseFrames(std::vector<SavedWindow> windows) {
+  LoadedWindows() = std::move(windows);
+  if (!UserSettings().restore_windows && !LoadedWindows().empty()) {
+    LoadedWindows().erase(LoadedWindows().begin() + 1, LoadedWindows().end());
+    LoadedWindows().front().fullscreen = false;
+  }
+}
 std::vector<bc_id>& RestoredSpaces() {
   static base::NoDestructor<std::vector<bc_id>> spaces;
   return *spaces;
@@ -1229,15 +1236,26 @@ class Saver : public base::ImportantFileWriter::BackgroundDataSerializer {
       writer_.ScheduleWriteWithBackgroundDataSerializer(this);
       writer_.DoScheduledWrite();
       keep_.Keep();
+      if (!browser_shutdown::IsTryingToQuit()) {
+        // A closed last window leaves the app running on Mac, and the next
+        // window puts back what was open as the first of them closed.
+        snapshot_ = Collect();
+        UseFrames(snapshot_->windows);
+      }
     }
   }
 
   void Resume(const SessionKeepRule::Windows& windows) {
     if (keep_.Resume(windows)) {
       fprintf(stderr, "browser: session saved again after a close was called off\n");
+      snapshot_.reset();
       Changed();
+      sync_spaces::Changed();
     }
   }
+
+  bool has_snapshot() const { return snapshot_.has_value(); }
+  std::optional<Saved> TakeSnapshot() { return std::exchange(snapshot_, std::nullopt); }
 
   bool kept() const { return !keep_.saves(); }
 
@@ -1377,11 +1395,7 @@ class Saver : public base::ImportantFileWriter::BackgroundDataSerializer {
       }
       LoadClosedWindows(std::exchange(saved->closed_windows, {}));
       UserSettings() = saved->settings;
-      LoadedWindows() = std::exchange(saved->windows, {});
-      if (!UserSettings().restore_windows && !LoadedWindows().empty()) {
-        LoadedWindows().erase(LoadedWindows().begin() + 1, LoadedWindows().end());
-        LoadedWindows().front().fullscreen = false;
-      }
+      UseFrames(std::exchange(saved->windows, {}));
     }
     ApplyAdBlocking();
     ApplyAutoPictureInPicture();
@@ -1434,6 +1448,7 @@ class Saver : public base::ImportantFileWriter::BackgroundDataSerializer {
   std::optional<Saved> loaded_;
   SessionKeepRule keep_;
   std::map<std::string, Sidebar> sidebars_;
+  std::optional<Saved> snapshot_;
 };
 
 Saver* g_saver = nullptr;
@@ -1452,7 +1467,11 @@ void SessionChanged() {
   if (g_saver) {
     g_saver->Changed();
   }
-  sync_spaces::Changed();
+  if (!SessionKept()) {
+    // While a closed window's session is kept, Spaces are emptying out and
+    // come back with the next window: other devices are not told of that.
+    sync_spaces::Changed();
+  }
   sync_settings::Changed();
 }
 
@@ -1738,21 +1757,74 @@ void LaterProfileArrived(const std::string& dir, Profile* profile) {
 
 bool RestoreSavedSession(Window& window);
 
+bool ReopenSavedSession(Window& window);
+
 }
 
 bool RestoreSession(Window& window) {
-  const bool restored = RestoreSavedSession(window);
+  const bool reopening = g_saver && g_saver->has_snapshot() &&
+                         std::ranges::none_of(Window::All(), [&window](const Window* each) {
+                           return each != &window && !each->own_space();
+                         });
+  const bool restored = reopening ? ReopenSavedSession(window) : RestoreSavedSession(window);
+  if (reopening) {
+    ResumeSession();
+  }
   DeleteStaleSessionData();
   return restored;
 }
 
 namespace {
 
+void PutBackSession(Window& window, Saved* saved);
+
 bool RestoreSavedSession(Window& window) {
   std::optional<Saved> saved = g_saver ? g_saver->TakeLoaded() : std::nullopt;
   if (!saved || !StartProfile() || !Space::All().empty()) {
     return false;
   }
+  PutBackSession(window, &*saved);
+  return true;
+}
+
+// Brings back what was open when the last window closed, in place of what that
+// close left of it, with the Spaces of agents as they are.
+bool ReopenSavedSession(Window& window) {
+  std::optional<Saved> saved = g_saver->TakeSnapshot();
+  if (!saved || !StartProfile()) {
+    return false;
+  }
+  std::vector<int> moved;
+  std::vector<SavedSpace> staying;
+  for (SavedSpace& space : saved->spaces) {
+    moved.push_back(space.agent ? -1 : static_cast<int>(staying.size()));
+    if (!space.agent) {
+      staying.push_back(std::move(space));
+    }
+  }
+  if (staying.empty()) {
+    return false;
+  }
+  saved->spaces = std::move(staying);
+  for (SavedWindow& each : saved->windows) {
+    const size_t at = static_cast<size_t>(each.space);
+    each.space = at < moved.size() ? moved[at] : -1;
+  }
+  for (bc_id tab : Favorites::All()) {
+    if (!Favorites::SpaceOf(tab)) {
+      Window::CloseTab(tab);
+    }
+  }
+  for (Space* space : Space::All()) {
+    if (!space->agent() && !space->own()) {
+      Space::Delete(space->id());
+    }
+  }
+  PutBackSession(window, &*saved);
+  return true;
+}
+
+void PutBackSession(Window& window, Saved* saved) {
   std::vector<bc_id> favorites;
   for (const SavedTab& saved_tab : saved->favorites) {
     const bc_id tab = favorites.emplace_back(Tab::Restore(saved_tab.profile, saved_tab));
@@ -1781,7 +1853,6 @@ bool RestoreSavedSession(Window& window) {
     }
   }
   g_saver->ListSidebars();
-  return true;
 }
 
 }

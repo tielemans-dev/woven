@@ -329,6 +329,11 @@ hang_stacks() {
       -e ': No such file or directory$'
 }
 exited() {
+  if [ "$(uname)" = Darwin ] && kill -0 "$pid" 2>/dev/null &&
+    grep -q '^browser: the last window closed, and the app keeps running without one$' "$log"; then
+    # A Mac app stays running when its last window closes (#4406): quit it from the Dock.
+    post quit 2>/dev/null || true
+  fi
   exec 3>&-
   ticks=$((${1:-10} * 2))
   sampler=

@@ -1550,6 +1550,12 @@ bool Run(const std::string& line, void (^done)(void)) {
     }
     return false;
   }
+  if (action == "quit") {
+    // Quit from the Dock, which asks nothing, for a run with no window to quit from.
+    [NSApp terminate:nil];
+    done();
+    return true;
+  }
   if (action == "reopen") {
     NSAppleEventDescriptor* reopen = [NSAppleEventDescriptor
         appleEventWithEventClass:kCoreEventClass

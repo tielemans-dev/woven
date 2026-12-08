@@ -337,8 +337,12 @@ pub(crate) fn open_window_as(
             .update(cx, |shell, _, cx| shell.set_space(space, cx))
             .ok();
     }
-    let first = from.is_none();
+    let first = from.is_none() && !LAUNCHED.replace(true);
+    let reopening = from.is_none() && own.is_none() && !first;
     let restored = first && restore_spaces(id, window, cx);
+    if reopening {
+        reopen_spaces(id);
+    }
     #[cfg(target_os = "linux")]
     let full_screen_later =
         restored && wayland_size.is_some() && unsafe { bc::bc_window_is_full_screen(id) };
@@ -446,6 +450,37 @@ thread_local! {
     pub(crate) static FINISHED_LAUNCHING: Cell<bool> = const { Cell::new(false) };
     pub(crate) static AFTER_LAUNCH: RefCell<Option<Box<dyn FnOnce(&mut App)>>> = const { RefCell::new(None) };
     pub(crate) static OVERLAYS: RefCell<Option<Box<dyn FnOnce(&mut App)>>> = const { RefCell::new(None) };
+}
+
+thread_local! {
+    static LAUNCHED: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(crate) fn keeps_running_without_window() -> bool {
+    cfg!(target_os = "macos")
+}
+
+pub(crate) fn reopen_window(from: &str, cx: &mut App) {
+    let open = WINDOWS.with_borrow(|windows| windows.iter().any(BrowserWindow::regular));
+    if open || !keeps_running_without_window() || !LAUNCHED.get() || unsafe { bc::bc_quitting() } {
+        return;
+    }
+    log!("browser: no window left, so {from} opens one with the Spaces as they were");
+    open_window(None, None, cx);
+}
+
+fn reopen_spaces(window: bc::bc_id) {
+    if unsafe { bc::bc_window_restore(window) } {
+        leave_agent_space(window);
+        log!("browser: window {window} reopened with the Spaces as they were");
+        return;
+    }
+    log!("browser: window {window} reopened with no Spaces kept");
+    let home = ids(bc::bc_spaces)
+        .into_iter()
+        .find(|&space| name(bc::bc_space_agent, space).is_empty());
+    let space = home.unwrap_or_else(|| create_space("Space 1", 0));
+    unsafe { bc::bc_window_show_space(window, space) };
 }
 
 pub(crate) fn overlays_now(cx: &mut App) {
@@ -819,6 +854,9 @@ pub(crate) unsafe extern "C" fn window_closed(_: *mut c_void, id: bc::bc_id) {
     if left == 0 || (!own && !regular) {
         match browser::woven2_onboarding::is_open() {
             true => log!("browser: onboarding is open, so closing the last window doesn't quit"),
+            false if keeps_running_without_window() => {
+                log!("browser: the last window closed, and the app keeps running without one")
+            }
             false => quit_because("the last window closed"),
         }
     }

@@ -50,6 +50,20 @@ TEST(SessionKeepRule, StaysKeptWhenNoRegularWindowIsLeft) {
   EXPECT_FALSE(rule.saves());
 }
 
+TEST(SessionKeepRule, ALastWindowClosedStaysKeptUntilTheNextOneOpens) {
+  SessionKeepRule rule;
+  EXPECT_TRUE(rule.Keep());
+  // The app keeps running with no window, and what it kept is what comes back.
+  EXPECT_FALSE(rule.Resume({}));
+  EXPECT_FALSE(rule.saves());
+  // The window that brings the Spaces back starts saving again, once.
+  EXPECT_TRUE(rule.Resume(kCalledOff));
+  EXPECT_TRUE(rule.saves());
+  EXPECT_FALSE(rule.Resume(kCalledOff));
+  // A second close keeps the session as it is then.
+  EXPECT_TRUE(rule.Keep());
+}
+
 TEST(SessionKeepRule, ResumingASavingSessionWritesNothing) {
   SessionKeepRule rule;
   EXPECT_FALSE(rule.Resume(kCalledOff));

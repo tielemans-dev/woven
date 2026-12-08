@@ -2785,6 +2785,7 @@ bool host_window_shown(void* ui_view) {
 static int (*g_dock_little)(void);
 static void (*g_dock_chosen)(int);
 static IMP g_engine_dock_menu;
+static void InstallReopen();
 
 @interface DockItems : NSObject
 - (void)chose:(NSMenuItem*)item;
@@ -2848,6 +2849,7 @@ void host_add_dock_items(int (*little)(void), void (*chosen)(int item)) {
   g_dock_little = little;
   g_dock_chosen = chosen;
   g_dock_items = [[DockItems alloc] init];
+  InstallReopen();
   const SEL selector = @selector(applicationDockMenu:);
   if (Method method = class_getInstanceMethod(kind, selector)) {
     g_engine_dock_menu = method_setImplementation(method, (IMP)DockMenu);
@@ -5962,6 +5964,17 @@ static BOOL (*g_engine_reopen)(id, SEL, NSApplication*, BOOL);
 
 static BOOL ReopenToFirstRun(id self, SEL selector, NSApplication* app, BOOL visible) {
   if (!g_first_run) {
+    bool minimized = false;
+    for (NSWindow* window in NSApp.windows) {
+      minimized = minimized || window.miniaturized;
+    }
+    if (!visible && !minimized && g_dock_chosen) {
+      // A click on the Dock icon with no window open brings back one, with the
+      // Spaces as they were, and not a window of the engine's own.
+      HostUserActed();
+      g_dock_chosen(5);
+      return NO;
+    }
     return g_engine_reopen ? g_engine_reopen(self, selector, app, visible) : YES;
   }
   if (g_first_run.visible) {
@@ -5973,23 +5986,32 @@ static BOOL ReopenToFirstRun(id self, SEL selector, NSApplication* app, BOOL vis
   return NO;
 }
 
+static void InstallReopen() {
+  static bool once = false;
+  if (once) {
+    return;
+  }
+  once = true;
+  const SEL selector = @selector(applicationShouldHandleReopen:hasVisibleWindows:);
+  Class kind = object_getClass(NSApp.delegate);
+  if (Method method = kind ? class_getInstanceMethod(kind, selector) : nullptr) {
+    g_engine_reopen = (BOOL (*)(id, SEL, NSApplication*, BOOL))method_setImplementation(
+        method, (IMP)ReopenToFirstRun);
+  } else if (kind) {
+    class_addMethod(kind, selector, (IMP)ReopenToFirstRun,
+                    protocol_getMethodDescription(@protocol(NSApplicationDelegate), selector, NO,
+                                                  YES)
+                        .types);
+  }
+}
+
 void host_add_first_run(void* first_run_view) {
   g_first_run_view = (__bridge NSView*)first_run_view;
   g_first_run = g_first_run_view.window;
   static bool once = false;
   if (!once) {
     once = true;
-    const SEL selector = @selector(applicationShouldHandleReopen:hasVisibleWindows:);
-    Class kind = object_getClass(NSApp.delegate);
-    if (Method method = kind ? class_getInstanceMethod(kind, selector) : nullptr) {
-      g_engine_reopen = (BOOL (*)(id, SEL, NSApplication*, BOOL))method_setImplementation(
-          method, (IMP)ReopenToFirstRun);
-    } else if (kind) {
-      class_addMethod(kind, selector, (IMP)ReopenToFirstRun,
-                      protocol_getMethodDescription(@protocol(NSApplicationDelegate), selector, NO,
-                                                    YES)
-                          .types);
-    }
+    InstallReopen();
     [NSNotificationCenter.defaultCenter
         addObserverForName:NSWindowWillCloseNotification
                     object:nil
