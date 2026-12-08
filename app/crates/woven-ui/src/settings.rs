@@ -2,13 +2,14 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, BoxShadow, ClickEvent, Context, ElementId, FocusHandle, Focusable, FontWeight,
-    KeyDownEvent, PathBuilder, Render, SharedString, Stateful, Subscription, Window, canvas, div,
-    point, prelude::*, px, relative, rgba, svg,
+    AnyElement, App, BoxShadow, ClickEvent, Context, ElementId, Entity, FocusHandle, Focusable,
+    FontWeight, KeyDownEvent, PathBuilder, Render, SharedString, Stateful, Subscription, Window,
+    canvas, div, point, prelude::*, px, relative, rgba, svg,
 };
 use woven_agents::tier::Tier;
 use woven_primitives as wp;
 use woven_primitives::prelude::{Key, Primitive};
+use woven_primitives::text::{TextEvent, TextInput};
 
 use crate::cell::line;
 use crate::edge_sense::Slimming;
@@ -809,6 +810,13 @@ pub enum Request {
     Close,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Typing {
+    Search,
+    Filter,
+    Draft(Pref),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SettingsState {
     pub room: SettingsRoom,
@@ -921,14 +929,36 @@ impl SettingsState {
         self.query = query.to_owned();
     }
 
+    pub fn typing(&self) -> Typing {
+        match (&self.draft, self.room) {
+            (Some((pref, _)), _) => Typing::Draft(*pref),
+            (None, SettingsRoom::ActivityLog) if self.query.is_empty() => Typing::Filter,
+            _ => Typing::Search,
+        }
+    }
+
+    pub fn typed(&self) -> &str {
+        match (self.typing(), &self.draft) {
+            (Typing::Draft(_), Some((_, text))) => text,
+            (Typing::Filter, _) => &self.activity_query,
+            _ => &self.query,
+        }
+    }
+
     fn typing_into(&mut self) -> &mut String {
-        if let Some((_, text)) = &mut self.draft {
-            return text;
+        match (self.typing(), &mut self.draft) {
+            (Typing::Draft(_), Some((_, text))) => text,
+            (Typing::Filter, _) => &mut self.activity_query,
+            _ => &mut self.query,
         }
-        match self.room == SettingsRoom::ActivityLog && self.query.is_empty() {
-            true => &mut self.activity_query,
-            false => &mut self.query,
-        }
+    }
+
+    pub fn retype(&mut self, text: &str) -> bool {
+        let text: String = text.chars().filter(|c| !c.is_control()).collect();
+        let into = self.typing_into();
+        let changed = *into != text;
+        *into = text;
+        changed
     }
 
     pub fn type_text(&mut self, typed: &str) {
@@ -1515,7 +1545,9 @@ pub struct SettingsView {
     host: Rc<dyn SettingsHost>,
     state: SettingsState,
     focus_handle: FocusHandle,
-    refocus: Option<Subscription>,
+    input: Option<Entity<TextInput>>,
+    drafting: bool,
+    watching: Vec<Subscription>,
 }
 
 type Listener = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -1526,8 +1558,83 @@ impl SettingsView {
             host,
             state,
             focus_handle: cx.focus_handle(),
-            refocus: None,
+            input: None,
+            drafting: false,
+            watching: Vec::new(),
         }
+    }
+
+    fn input(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<TextInput> {
+        if let Some(input) = &self.input {
+            return input.clone();
+        }
+        let input = cx.new(|cx| TextInput::new(window, cx));
+        self.watching = vec![
+            cx.subscribe_in(&input, window, Self::typed),
+            cx.on_focus(&self.focus_handle, window, Self::focus_input),
+            cx.on_focus_lost(window, Self::focus_input),
+        ];
+        self.input = Some(input.clone());
+        input
+    }
+
+    fn focus_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(input) = &self.input {
+            window.focus(&input.focus_handle(cx), cx);
+        }
+    }
+
+    fn typed(
+        &mut self,
+        input: &Entity<TextInput>,
+        event: &TextEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            TextEvent::Changed => {
+                let text = input.read(cx).text().to_owned();
+                if self.state.retype(&text) {
+                    cx.notify();
+                }
+            }
+            TextEvent::Submitted => {
+                let change = self.state.commit();
+                self.apply(change, cx);
+            }
+            _ => {}
+        }
+    }
+
+    fn sync_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = self.input(window, cx);
+        let typing = self.state.typing();
+        let typed = self.state.typed().to_owned();
+        let (placeholder, label) = match typing {
+            Typing::Search => ("", "Search settings"),
+            Typing::Filter => (ACTIVITY_HINT, "Filter activity"),
+            Typing::Draft(pref) => (draft_words(pref).0, pref.label()),
+        };
+        input.update(cx, |input, cx| {
+            if input.text() != typed {
+                input.set_text(&typed, window, cx);
+            }
+            input.set_placeholder(placeholder, cx);
+            input.set_label(Some(label.into()), cx);
+            let _ = input.focus_handle(cx).tab_stop(typing != Typing::Search);
+        });
+        let drafting = matches!(typing, Typing::Draft(_));
+        let began = drafting && !self.drafting;
+        self.drafting = drafting;
+        if began || self.focus_handle.is_focused(window) {
+            cx.defer_in(window, Self::focus_input);
+        }
+    }
+
+    fn typing_at(&self, at: Typing) -> Option<Entity<TextInput>> {
+        (self.state.typing() == at)
+            .then(|| self.input.clone())
+            .flatten()
     }
 
     pub fn state(&self) -> &SettingsState {
@@ -1577,21 +1684,28 @@ impl SettingsView {
             return;
         }
         let keystroke = &event.keystroke;
+        let key = keystroke.key.as_str();
         let command = keystroke.modifiers.platform || keystroke.modifiers.control;
-        if keystroke.key == "space"
-            && !keystroke.modifiers.modified()
-            && !self.focus_handle.is_focused(window)
-        {
+        let typing = (self.input.as_ref()).is_some_and(|input| input.read(cx).is_focused(window));
+        let settings_key = matches!(key, "escape" | "up" | "down") || (command && key == "w");
+        if typing && !settings_key {
             return;
         }
-        if keystroke.key == "enter" {
+        if key == "space" && !keystroke.modifiers.modified() {
+            return;
+        }
+        if key == "enter" {
             let change = self.state.commit();
             self.apply(change, cx);
             return cx.stop_propagation();
         }
         let typed = keystroke.key_char.as_deref();
-        if let Some(request) = self.state.key(keystroke.key.as_str(), command, typed) {
+        if let Some(request) = self.state.key(key, command, typed) {
             self.host.request(request, cx);
+        }
+        let printable = typed.is_some_and(|typed| typed.chars().any(|c| !c.is_control()));
+        if !typing && !command && (printable || key == "backspace") {
+            self.focus_input(window, cx);
         }
         cx.notify();
         cx.stop_propagation();
@@ -1794,10 +1908,10 @@ impl SettingsView {
     }
 
     fn pref_row(&self, theme: &'static Theme, pref: Pref, cx: &mut Context<Self>) -> AnyElement {
-        if let Some((drafted, text)) = self.state.draft()
+        if let Some((drafted, _)) = self.state.draft()
             && drafted == pref
         {
-            return self.draft_row(theme, pref, text, cx);
+            return self.draft_row(theme, pref, cx);
         }
         let control = self.state.get(pref);
         if control == Control::Add {
@@ -1841,17 +1955,8 @@ impl SettingsView {
         }
     }
 
-    fn draft_row(
-        &self,
-        theme: &'static Theme,
-        pref: Pref,
-        text: &str,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (hint, act) = match pref {
-            Pref::AddLinkRule => ("github.com", "Add"),
-            _ => ("bank.example", "Block"),
-        };
+    fn draft_row(&self, theme: &'static Theme, pref: Pref, cx: &mut Context<Self>) -> AnyElement {
+        let act = draft_words(pref).1;
         let field = div()
             .flex_1()
             .min_w_0()
@@ -1864,14 +1969,8 @@ impl SettingsView {
             .border(px(HAIR))
             .border_color(rgba(theme.hair))
             .text_size(px(12.5))
-            .text_color(rgba(match text.is_empty() {
-                true => theme.ink3,
-                false => theme.ink,
-            }))
-            .child(SharedString::from(match text.is_empty() {
-                true => hint.to_owned(),
-                false => text.to_owned(),
-            }));
+            .text_color(rgba(theme.ink))
+            .children(self.typing_at(Typing::Draft(pref)));
         div()
             .id(("woven-draft", pref as usize))
             .w_full()
@@ -2284,10 +2383,6 @@ impl SettingsView {
 
     fn activity(&self, theme: &'static Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let query = self.state.activity_query();
-        let words: SharedString = match query.is_empty() {
-            true => "Filter by domain, thread, or action…".into(),
-            false => query.to_owned().into(),
-        };
         let search = div()
             .flex_1()
             .min_w_0()
@@ -2301,12 +2396,14 @@ impl SettingsView {
             .border(px(HAIR))
             .border_color(rgba(theme.hair))
             .text_size(px(12.5))
-            .text_color(rgba(match query.is_empty() {
-                true => theme.ink3,
-                false => theme.ink,
-            }))
+            .text_color(rgba(theme.ink))
             .child(icon(Icon::Search, 13., theme.ink3))
-            .child(div().min_w_0().truncate().child(words));
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .children(self.typing_at(Typing::Filter)),
+            );
         let filter = dropdown(
             theme,
             "woven-activity-filter",
@@ -2398,13 +2495,34 @@ impl SettingsView {
             .child(
                 div()
                     .flex_none()
+                    .relative()
                     .text_size(px(TITLE))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgba(theme.ink))
-                    .child(title),
+                    .child(title)
+                    .children(self.typing_at(Typing::Search).map(|input| {
+                        div()
+                            .id("woven-settings-search")
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .h_full()
+                            .w(px(0.))
+                            .overflow_hidden()
+                            .child(input)
+                    })),
             )
             .children(sections)
             .into_any_element()
+    }
+}
+
+const ACTIVITY_HINT: &str = "Filter by domain, thread, or action…";
+
+fn draft_words(pref: Pref) -> (&'static str, &'static str) {
+    match pref {
+        Pref::AddLinkRule => ("github.com", "Add"),
+        _ => ("bank.example", "Block"),
     }
 }
 
@@ -2825,11 +2943,7 @@ impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme_of(window);
         crate::skin::wear(glass::dark(theme), window, cx);
-        if self.refocus.is_none() {
-            self.refocus = Some(cx.on_focus_lost(window, |view, window, cx| {
-                window.focus(&view.focus_handle, cx)
-            }));
-        }
+        self.sync_input(window, cx);
         let surface = self.state.prefs.surface;
         let rail = self.rail(theme, cx);
         let pane = self.pane(theme, cx);
@@ -2863,7 +2977,7 @@ impl Render for SettingsView {
 mod tests {
     use std::cell::RefCell;
 
-    use gpui::{Modifiers, TestAppContext, VisualTestContext, size};
+    use gpui::{EntityInputHandler, Modifiers, TestAppContext, VisualTestContext, size};
     use woven_primitives::test_support::{keys, press, tap};
 
     use super::*;
@@ -3759,13 +3873,157 @@ mod tests {
             view.read_with(cx, |view, _| view.state().results()),
             Some(vec![Pref::WebRtcPublicOnly])
         );
-        let root = view.read_with(cx, |view, _| view.focus_handle.clone());
-        assert!(cx.update(|window, _| root.is_focused(window)));
+        let input = typing_input(&view, cx);
+        assert!(cx.update(|window, cx| input.read(cx).is_focused(window)));
         keys(cx, "space r e l a y");
         assert_eq!(
             view.read_with(cx, |view, _| view.state().query().to_owned()),
             "webrtc relay"
         );
+    }
+
+    const COMMAND: &str = match cfg!(target_os = "macos") {
+        true => "cmd",
+        false => "ctrl",
+    };
+
+    fn typing_input(
+        view: &gpui::Entity<SettingsView>,
+        cx: &mut VisualTestContext,
+    ) -> gpui::Entity<TextInput> {
+        view.read_with(cx, |view, _| view.input.clone().expect("settings types"))
+    }
+
+    fn compose(input: &gpui::Entity<TextInput>, text: &str, cx: &mut VisualTestContext) {
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.replace_and_mark_text_in_range(None, text, None, window, cx)
+            })
+        });
+        cx.run_until_parked();
+    }
+
+    fn query(view: &gpui::Entity<SettingsView>, cx: &mut VisualTestContext) -> String {
+        view.read_with(cx, |view, _| view.state().query().to_owned())
+    }
+
+    #[gpui::test]
+    fn search_composes_through_an_input_method_and_escape_waits_for_the_commit(
+        cx: &mut TestAppContext,
+    ) {
+        let (view, host, cx) = sized(cx);
+        let input = typing_input(&view, cx);
+        assert!(
+            cx.update(|window, cx| input.read(cx).is_focused(window)),
+            "settings opens typing into search"
+        );
+        compose(&input, "くら", cx);
+        assert_eq!(query(&view, cx), "くら");
+        assert!(input.read_with(cx, |input, _| input.composing()));
+        keys(cx, "escape");
+        assert_eq!(
+            query(&view, cx),
+            "くら",
+            "escape leaves composing to the IME"
+        );
+        assert!(host.requests.borrow().is_empty());
+        cx.simulate_input("クラッシュ");
+        cx.run_until_parked();
+        assert_eq!(query(&view, cx), "クラッシュ");
+        assert!(!input.read_with(cx, |input, _| input.composing()));
+        keys(cx, "escape");
+        assert_eq!(query(&view, cx), "");
+        assert_eq!(input.read_with(cx, |input, _| input.text().to_owned()), "");
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("webrtc".into()));
+        keys(cx, &format!("{COMMAND}-v"));
+        assert_eq!(
+            view.read_with(cx, |view, _| view.state().results()),
+            Some(vec![Pref::WebRtcPublicOnly])
+        );
+        keys(cx, &format!("{COMMAND}-a backspace"));
+        assert_eq!(query(&view, cx), "");
+        keys(cx, "escape");
+        assert_eq!(*host.requests.borrow(), [Request::Close]);
+    }
+
+    #[gpui::test]
+    fn a_draft_types_in_its_own_field_submits_on_enter_and_cancels_on_escape(
+        cx: &mut TestAppContext,
+    ) {
+        let (view, host, cx) = sized(cx);
+        view.update(cx, |view, cx| view.press(Pref::AddLinkRule, cx));
+        cx.run_until_parked();
+        let input = typing_input(&view, cx);
+        assert!(cx.update(|window, cx| input.read(cx).is_focused(window)));
+        assert_eq!(
+            input.read_with(cx, |input, _| input.placeholder().to_string()),
+            "github.com"
+        );
+        keys(cx, "f i g m a .");
+        compose(&input, "c", cx);
+        keys(cx, "enter");
+        assert!(host.changes.borrow().is_empty(), "enter waits for the IME");
+        cx.simulate_input("com");
+        cx.run_until_parked();
+        assert_eq!(
+            view.read_with(cx, |view, _| view
+                .state()
+                .draft()
+                .map(|(_, t)| t.to_owned())),
+            Some("figma.com".to_owned())
+        );
+        keys(cx, "enter");
+        assert_eq!(*host.changes.borrow(), [Change::LinkRules]);
+        assert!(view.read_with(cx, |view, _| view.state().draft().is_none()));
+        assert!(drawn("figma.com", &view, cx));
+        view.update(cx, |view, cx| view.press(Pref::AddLinkRule, cx));
+        cx.run_until_parked();
+        keys(cx, "x y z escape");
+        assert!(view.read_with(cx, |view, _| view.state().draft().is_none()));
+        assert!(
+            host.requests.borrow().is_empty(),
+            "escape ends the draft only"
+        );
+        assert!(cx.update(|window, cx| input.read(cx).is_focused(window)));
+        assert_eq!(input.read_with(cx, |input, _| input.text().to_owned()), "");
+        keys(cx, "v p n");
+        assert_eq!(query(&view, cx), "vpn", "typing searches again");
+    }
+
+    #[gpui::test]
+    fn the_activity_filter_is_a_real_field(cx: &mut TestAppContext) {
+        let (view, host, cx) = sized(cx);
+        view.update(cx, |view, cx| {
+            view.update_state(cx, |state| {
+                state.activity = vec![
+                    entry("Claude", "click", ""),
+                    entry("Codex", "type", "Look only"),
+                ];
+                state.open(SettingsRoom::ActivityLog);
+            })
+        });
+        cx.run_until_parked();
+        let input = typing_input(&view, cx);
+        assert_eq!(
+            input.read_with(cx, |input, _| input.placeholder().to_string()),
+            ACTIVITY_HINT
+        );
+        compose(&input, "こ", cx);
+        cx.simulate_input("codex");
+        cx.run_until_parked();
+        let shown = |view: &gpui::Entity<SettingsView>, cx: &mut VisualTestContext| {
+            view.read_with(cx, |view, _| view.state().activity_shown().len())
+        };
+        assert_eq!(
+            view.read_with(cx, |view, _| view.state().activity_query().to_owned()),
+            "codex"
+        );
+        assert_eq!(query(&view, cx), "");
+        assert_eq!(shown(&view, cx), 1);
+        keys(cx, "backspace backspace backspace backspace backspace");
+        assert_eq!(shown(&view, cx), 2);
+        keys(cx, "escape");
+        assert_eq!(*host.requests.borrow(), [Request::Close]);
     }
 }
 
