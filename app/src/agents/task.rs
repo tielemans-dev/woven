@@ -3317,7 +3317,12 @@ impl Agents {
     }
 
     fn pages_of(&self, session: &Session, space: u64, cx: &App) -> Vec<u64> {
-        let tabs = self.browser.space_tab_ids(space, cx);
+        let mut tabs = self.browser.space_tab_ids(space, cx);
+        for member in session.members().filter(|_| !session.joined.is_empty()) {
+            for own in self.browser.agent_spaces(member) {
+                tabs.extend(self.browser.space_tab_ids(own, cx));
+            }
+        }
         session
             .tabs
             .iter()
