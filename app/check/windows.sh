@@ -98,11 +98,14 @@ counting "with two windows"
 
 send window 1
 send fullscreen
-expect '^browser: window entered full screen$' "the first window didn't go full screen"
+event_within 10 ui shell.fullscreen "$first" state=in ||
+  fail "the first window didn't go full screen: $event_missed"
 send key t cmd
-expect '^browser: command bar shown$' "⌘T didn't open the command bar in full screen"
+event_within 10 ui overlay.shown command-bar ||
+  fail "⌘T didn't open the command bar in full screen: $event_missed"
 send key escape
-expect '^browser: command bar hidden$' "escape didn't close the command bar in full screen"
+event_within 10 ui overlay.hidden command-bar ||
+  fail "escape didn't close the command bar in full screen: $event_missed"
 in_front() {
   for _ in $(seq 50); do
     send front
@@ -123,12 +126,13 @@ else
   echo "skip: the full-screen window's Space coming forward, and the desktop's coming back: elsewhere full screen is no Space of its own."
 fi
 if [ "$(uname)" = Linux ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
-  logged '^browser: window left full screen$' "$forward" ||
+  (step=$forward && event_within 10 ui shell.fullscreen "$first" state=out) ||
     fail "the first window stayed full screen under sway as the second came forward"
 else
   send fullscreen
   left=$step
-  expect '^browser: window left full screen$' "the first window didn't leave full screen"
+  event_within 10 ui shell.fullscreen "$first" state=out ||
+    fail "the first window didn't leave full screen: $event_missed"
 fi
 if [ "$(uname)" = Darwin ]; then
   expect '^browser: desktop space changed$' \
@@ -542,7 +546,8 @@ fi
 
 send window 1
 send fullscreen
-expect '^browser: window entered full screen$' "the first window didn't go full screen for ⌘N"
+event_within 10 ui shell.fullscreen "$first" state=in ||
+  fail "the first window didn't go full screen for ⌘N: $event_missed"
 send key n cmd
 new_in=$step
 expect '^browser: window opened [0-9]' "⌘N in full screen didn't open a window"
@@ -555,11 +560,12 @@ send key w cmd shift
 expect "^browser: window closed $full_new\$" "⇧⌘W didn't close ⌘N's full-screen window"
 send window 1
 if [ "$(uname)" = Linux ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
-  logged '^browser: window left full screen$' "$new_in" ||
+  (step=$new_in && event_within 10 ui shell.fullscreen "$first" state=out) ||
     fail "the first window stayed full screen under sway as ⌘N's went full screen"
 else
   send fullscreen
-  expect '^browser: window left full screen$' "the first window didn't leave full screen after ⌘N's"
+  event_within 10 ui shell.fullscreen "$first" state=out ||
+    fail "the first window didn't leave full screen after ⌘N's: $event_missed"
 fi
 
 x11() { [ "$(uname)" = Linux ] && [ -z "${WAYLAND_DISPLAY:-}" ]; }

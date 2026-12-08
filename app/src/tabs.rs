@@ -219,9 +219,13 @@ pub(crate) unsafe extern "C" fn tab_loaded(_: *mut c_void, tab: bc::bc_id, url: 
     match browser::agents::sign_in::quiet(tab) {
         true => {
             log!("browser: loaded {tab} (a sign-in's page)");
+            browser::drive_events::page_loaded(tab, None);
             unsafe { bc::bc_tab_forget_page(tab) };
         }
-        false => log!("browser: loaded {tab} {url}"),
+        false => {
+            log!("browser: loaded {tab} {url}");
+            browser::drive_events::page_loaded(tab, Some(&url));
+        }
     }
     let owned = url.to_string();
     update_app_later(move |cx| {

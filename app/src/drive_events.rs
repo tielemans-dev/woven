@@ -37,13 +37,21 @@ pub enum DriveEvent {
     StepBegin,
     StepDone,
     StepRefused,
+    ShellFullscreen,
+    OverlayShown,
+    OverlayHidden,
+    PageLoaded,
 }
 
 impl DriveEvent {
-    pub const ALL: [DriveEvent; 3] = [
+    pub const ALL: [DriveEvent; 7] = [
         DriveEvent::StepBegin,
         DriveEvent::StepDone,
         DriveEvent::StepRefused,
+        DriveEvent::ShellFullscreen,
+        DriveEvent::OverlayShown,
+        DriveEvent::OverlayHidden,
+        DriveEvent::PageLoaded,
     ];
 
     pub fn name(self) -> &'static str {
@@ -51,6 +59,10 @@ impl DriveEvent {
             DriveEvent::StepBegin => "step.begin",
             DriveEvent::StepDone => "step.done",
             DriveEvent::StepRefused => "step.refused",
+            DriveEvent::ShellFullscreen => "shell.fullscreen",
+            DriveEvent::OverlayShown => "overlay.shown",
+            DriveEvent::OverlayHidden => "overlay.hidden",
+            DriveEvent::PageLoaded => "page.loaded",
         }
     }
 
@@ -156,8 +168,7 @@ pub fn encode(line: &mut Vec<u8>, text: &str) {
     }
 }
 
-pub fn events_path(drive: Option<OsString>, events: Option<OsString>, pid: u32) -> Option<PathBuf> {
-    drive?;
+pub fn events_path(events: Option<OsString>, pid: u32) -> Option<PathBuf> {
     let mut path = events.filter(|events| !events.is_empty())?;
     path.push(format!(".{pid}"));
     Some(path.into())
@@ -169,11 +180,7 @@ static STEP: AtomicU64 = AtomicU64::new(0);
 fn channel() -> Option<&'static Channel> {
     CHANNEL
         .get_or_init(|| {
-            let path = events_path(
-                std::env::var_os("BROWSER_DRIVE"),
-                std::env::var_os("BROWSER_DRIVE_EVENTS"),
-                std::process::id(),
-            )?;
+            let path = events_path(std::env::var_os("BROWSER_DRIVE_EVENTS"), std::process::id())?;
             Channel::open(&path).ok()
         })
         .as_ref()
@@ -231,6 +238,41 @@ pub fn step_done(step: u64, key: &str, focus: &str, active: bool, marked: &str) 
 
 pub fn step_refused(step: u64) {
     send_in(step, Layer::Driver, DriveEvent::StepRefused, "-", &[]);
+}
+
+pub fn shell_full_screen(window: u64, entered: bool) {
+    if on() {
+        let state = if entered { "in" } else { "out" };
+        send(
+            Layer::Ui,
+            DriveEvent::ShellFullscreen,
+            &window.to_string(),
+            &[("state", state)],
+        );
+    }
+}
+
+pub fn overlay_shown(name: &str, fields: &[(&str, &str)]) {
+    send(Layer::Ui, DriveEvent::OverlayShown, name, fields);
+}
+
+pub fn overlay_hidden(name: &str) {
+    send(Layer::Ui, DriveEvent::OverlayHidden, name, &[]);
+}
+
+pub fn page_loaded(tab: u64, url: Option<&str>) {
+    if on() {
+        let fields: &[(&str, &str)] = match &url {
+            Some(url) => &[("url", url)],
+            None => &[],
+        };
+        send(
+            Layer::Core,
+            DriveEvent::PageLoaded,
+            &tab.to_string(),
+            fields,
+        );
+    }
 }
 
 #[cfg(test)]
@@ -349,15 +391,60 @@ mod tests {
     }
 
     #[test]
-    fn nothing_opens_unless_the_driver_and_the_file_are_both_named() {
-        let drive = Some(OsString::from("1"));
-        let events = Some(OsString::from("/tmp/events-run"));
-        assert_eq!(events_path(None, events.clone(), 7), None);
-        assert_eq!(events_path(drive.clone(), None, 7), None);
-        assert_eq!(events_path(drive.clone(), Some(OsString::new()), 7), None);
+    fn nothing_opens_unless_the_file_is_named() {
+        assert_eq!(events_path(None, 7), None);
+        assert_eq!(events_path(Some(OsString::new()), 7), None);
         assert_eq!(
-            events_path(drive, events, 7),
+            events_path(Some(OsString::from("/tmp/events-run")), 7),
             Some(PathBuf::from("/tmp/events-run.7"))
+        );
+    }
+
+    #[test]
+    fn the_shell_the_overlays_and_the_core_name_their_events() {
+        assert_eq!(
+            line(
+                5,
+                4,
+                Layer::Ui,
+                DriveEvent::ShellFullscreen,
+                "3",
+                &[("state", "in")]
+            ),
+            "5 4 ui shell.fullscreen 3 state=in\n"
+        );
+        assert_eq!(
+            line(
+                6,
+                4,
+                Layer::Ui,
+                DriveEvent::OverlayShown,
+                "command-bar",
+                &[("window", "3"), ("placement", "Address")]
+            ),
+            "6 4 ui overlay.shown command-bar window=3 placement=Address\n"
+        );
+        assert_eq!(
+            line(
+                7,
+                5,
+                Layer::Ui,
+                DriveEvent::OverlayHidden,
+                "command-bar",
+                &[]
+            ),
+            "7 5 ui overlay.hidden command-bar\n"
+        );
+        assert_eq!(
+            line(
+                8,
+                5,
+                Layer::Core,
+                DriveEvent::PageLoaded,
+                "12",
+                &[("url", "https://a.test/b c")]
+            ),
+            "8 5 core page.loaded 12 url=https://a.test/b%20c\n"
         );
     }
 

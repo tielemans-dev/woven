@@ -34,7 +34,7 @@ fi
 quit
 kill "$tls" 2> /dev/null || true
 tls=
-loaded=$(grep '^browser: loaded' "$log" | cut -d' ' -f4-)
+loaded=$loaded_url
 grep -qxF "wikipedia: GET $loaded" "$out/wikipedia-tls.log" ||
   fail "$loaded loaded, but not from the run's server: $(grep -v '^wikipedia: ' "$out/wikipedia-tls.log" | tail -3)"
 echo "ok: $loaded loaded from the run's own server, quit cleanly.$icons$sized" \

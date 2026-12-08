@@ -43,6 +43,8 @@ pub(super) enum Shown {
     },
 }
 
+const BAR_OVERLAY: &str = "command-bar";
+
 impl Shown {
     fn window(self) -> bc::bc_id {
         match self {
@@ -328,6 +330,9 @@ impl Modal {
             return;
         };
         log!("browser: ui2 modal hidden");
+        if let Shown::Field { .. } = shown {
+            browser::drive_events::overlay_hidden(BAR_OVERLAY);
+        }
         self.stage = None;
         self.thread = None;
         self.placed = None;
@@ -800,6 +805,15 @@ fn field_with(
         }
         window_of.resize(size(px(viewport.0), px(viewport.1)));
         show(ui_view, full(viewport));
+        if browser::drive_events::on() {
+            browser::drive_events::overlay_shown(
+                BAR_OVERLAY,
+                &[
+                    ("window", &window.to_string()),
+                    ("placement", &format!("{placement:?}")),
+                ],
+            );
+        }
         cx.notify();
     });
     super::pill::set_hidden(window, placement == Placement::Address, cx);

@@ -2782,8 +2782,14 @@ impl Shell {
         }
     }
 
+    fn take_full_screen(&mut self, entered: bool) {
+        if std::mem::replace(&mut self.full_screen, entered) != entered {
+            crate::drive_events::shell_full_screen(self.browser.window(), entered);
+        }
+    }
+
     pub fn set_full_screen(&mut self, entered: bool, cx: &mut Context<Self>) {
-        self.full_screen = entered;
+        self.take_full_screen(entered);
         self.opening_heard(entered, cx);
         if entered == self.page_fullscreen && self.page_held.take().is_some() {
             let line = format!("browser: page laid in place, full screen {}", entered as u8);
@@ -2839,7 +2845,7 @@ impl Shell {
             }
             match full_screen {
                 true => {
-                    self.full_screen = true;
+                    self.take_full_screen(true);
                     cx.spawn(async move |shell, cx| {
                         shell
                             .update(cx, |shell, cx| {

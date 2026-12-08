@@ -106,21 +106,30 @@ EVENT_WAIT = re.compile(r"(?:^|[;&|!(]|\bthen|\bdo|\belse)\s*"
                         r"(?:event|event_now|no_event|event_within\s+\S+)\s+(\S+)\s+(\S+)")
 
 
+FOR_PEOPLE = {"step.begin"}
+
+
 def drive_event_names():
     text = read(DRIVE_EVENTS)
     names = set(re.findall(r'DriveEvent::\w+ => "([^"]+)"', text))
     layers = set(re.findall(r'Layer::\w+ => "([^"]+)"', text))
     found = []
+    waited = set()
     for path in tracked(*RUNS):
         for n, (_, code) in enumerate(run_lines(path)):
             for wait in EVENT_WAIT.finditer(code):
                 layer, name = wait.groups()
                 if not re.fullmatch(r"[a-z]+", layer) or not re.fullmatch(r"[a-z][a-z.]*", name):
                     continue
+                waited.add(name)
                 if layer not in layers or name not in names:
                     found.append((path, n + 1, f"a wait on {layer} {name}, which isn't a Layer and "
                                   f"a DriveEvent in {DRIVE_EVENTS}: add it there, or wait on one "
                                   "that is"))
+    for name in sorted(names - waited - FOR_PEOPLE):
+        at = text.find(f'=> "{name}"')
+        found.append((DRIVE_EVENTS, text[:at].count("\n") + 1, f"no run waits on {name}: wait on "
+                      "it, or drop it from DriveEvent"))
     return found
 
 

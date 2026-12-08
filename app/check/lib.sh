@@ -303,9 +303,11 @@ forget_appearance() {
   ! grep -q '"appearance":[12]' "$saved" ||
     fail "the profile kept its saved appearance, $(grep -o '"appearance":[0-9]*' "$saved")"
 }
+# Waits for a page of this launch to load, in any step, and sets $loaded_url, still encoded.
 await_load() {
-  await '^browser: load' || fail "the page didn't finish loading"
-  grep -q '^browser: loaded' "$log" || fail "the page didn't load"
+  local step=0
+  event_within 30 core page.loaded '*' || fail "the page didn't load: $event_missed"
+  loaded_url=$(field url)
 }
 stage() {
   grep '^browser: quit: ' "$log" | tail -1 | cut -c16- | grep . || echo "none"
@@ -569,15 +571,16 @@ drive_events_file() {
   [ -n "${events_stem:-}" ] && [ -n "$own" ] && drive_events="$events_stem.$own"
   return 0
 }
-# Sets $event to the first event of layer $1 named $2 about $3, sent in this step or later, whose
-# fields include each key=value after $3. Reads once; fails only if there is none.
+# Sets $event to the first event of layer $1 named $2 about $3 (or about anything, for '*'), sent
+# in this step or later, whose fields include each key=value after $3. Reads once; fails only if
+# there is none.
 event_now() {
   local layer=$1 name=$2 subject=$3
   shift 3
   drive_events_file
   [ -n "$drive_events" ] && [ -f "$drive_events" ] || return 1
   event=$(awk -v step="$step" -v layer="$layer" -v name="$name" -v subject="$subject" -v want="$*" '
-    $2 >= step + 0 && $3 == layer && $4 == name && $5 == subject {
+    $2 >= step + 0 && $3 == layer && $4 == name && (subject == "*" || $5 == subject) {
       n = split(want, w, " "); ok = 1
       for (i = 1; i <= n; i++) {
         found = 0
@@ -1112,15 +1115,16 @@ await_active() {
 go_from_bar() {
   [ "$(uname)" != Darwin ] || await_active "ilo wasn't the active app to type $1 in the command bar"
   send key l cmd
-  expect '^browser: ui2 field shown Address$' "⌘L didn't open One Field over the address"
+  event_within 10 ui overlay.shown command-bar placement=Address ||
+    fail "⌘L didn't open One Field over the address: $event_missed"
   expect '^browser: field Search or enter an address has the keyboard$' "⌘L didn't give One Field the keyboard"
   send type "$1"
   send key return
-  expect '^browser: ui2 modal hidden$' "going to $1 didn't close One Field"
+  event_within 10 ui overlay.hidden command-bar || fail "going to $1 didn't close One Field: $event_missed"
 }
 bar_command() {
   send key l cmd
-  expect '^browser: command bar shown$' "⌘L didn't open the command bar"
+  event_within 10 ui overlay.shown command-bar || fail "⌘L didn't open the command bar: $event_missed"
   send type "$3"
   expect "^browser: command bar commands \"$3\": $2" "the command bar didn't find $2 first"
   send key return
