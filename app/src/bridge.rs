@@ -10,7 +10,13 @@ fn main() {
         std::process::exit(2);
     };
     let token = std::env::var(bridge::TOKEN).unwrap_or_default();
-    let ran = bridge::run(socket.as_ref(), &token, std::io::stdin(), std::io::stdout());
+    let ran = bridge::run(
+        socket.as_ref(),
+        &token,
+        bridge::conversation(),
+        std::io::stdin(),
+        std::io::stdout(),
+    );
     if let Err(why) = ran {
         eprintln!("{why}");
         std::process::exit(1);

@@ -673,12 +673,10 @@ fn initialize(shared: &Shared, number: u64, agent: &str, params: &Value) -> Valu
     let client = named("/clientInfo/title")
         .or_else(|| named("/clientInfo/name"))
         .unwrap_or_default();
-    let conversation = (super::clients::Client::from_id(agent)
-        == Some(super::clients::Client::Command))
-    .then(|| named("/conversation"))
-    .flatten()
-    .filter(|key| key.len() <= MAX_KEY)
-    .map(conversation);
+    let conversation = super::clients::Client::from_id(agent)
+        .and_then(|_| named("/conversation"))
+        .filter(|key| key.len() <= MAX_KEY)
+        .map(conversation);
     if let Some(connection) = shared.connections.lock().unwrap().get_mut(&number) {
         connection.initialized = true;
         connection.conversation = conversation;

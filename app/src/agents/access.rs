@@ -169,8 +169,16 @@ impl Agents {
         if site.is_empty() {
             return;
         }
-        let who = (self.task(key).and_then(|task| task.session.as_ref()))
-            .map_or_else(|| key.to_string(), |session| session.agent.clone());
+        let who = self.task(key).map_or_else(
+            || key.to_string(),
+            |task| {
+                let asked = (task.stops.iter())
+                    .rfind(|stop| !stop.settled && stop.at == site)
+                    .map(|stop| stop.agent.clone());
+                let session = task.session.as_ref().map(|session| session.agent.clone());
+                asked.or(session).unwrap_or_else(|| key.to_string())
+            },
+        );
         let answers = self.answers_of(&who);
         self.grants
             .entry(answers.clone())
@@ -181,11 +189,11 @@ impl Agents {
         let Some(task) = self.task_mut(key) else {
             return cx.notify();
         };
-        for stop in &mut task.stops {
+        for stop in task.stops.iter_mut().filter(|stop| stop.agent == who) {
             stop.settled = true;
         }
         let (agent, connection) = match &task.session {
-            Some(session) => (session.agent.clone(), session.connection),
+            Some(session) => (who.clone(), session.connection),
             None => (task.agent.clone(), 0),
         };
         let runs = task.road.is_some() && task.ended.is_none();
@@ -247,9 +255,10 @@ impl Agents {
         let tab = act.page();
         if let Some(task) = key.as_deref().and_then(|key| self.task_mut(key)) {
             let (after, traced) = (task.messages.len(), task.trace.len());
-            match (task.stops.iter_mut()).find(|stop| stop.same(tab, &at, why, tier)) {
+            match (task.stops.iter_mut()).find(|stop| stop.same(&act.agent, tab, &at, why, tier)) {
                 Some(stop) => stop.count += 1,
                 None => task.stops.push(Stop {
+                    agent: act.agent.clone(),
                     tab,
                     at: at.clone(),
                     site: tier::plain(&site),

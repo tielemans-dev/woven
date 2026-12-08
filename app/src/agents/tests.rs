@@ -10528,6 +10528,7 @@ mod tasks {
         let now = std::time::Instant::now();
         let url = "https://www.maat.pt/en/visit";
         let failed = Traced {
+            agent: String::new(),
             call: 1,
             did: tools::Did {
                 tool: "open_tab".into(),
@@ -10581,6 +10582,7 @@ mod tasks {
         let why = |error: &str, kind: Option<Kind>| {
             let now = std::time::Instant::now();
             let failed = Traced {
+                agent: String::new(),
                 call: 1,
                 did: tools::Did {
                     tool: "click".into(),
@@ -10847,6 +10849,7 @@ mod tasks {
             pages: Vec::new(),
         };
         let step = |tool: &str, after, started, ended: Option<u64>| Traced {
+            agent: String::new(),
             call: 1,
             did: tools::Did {
                 tool: tool.into(),
@@ -10938,6 +10941,7 @@ mod tasks {
             pages: Vec::new(),
         };
         let step = |tool: &str, started, ended: u64| Traced {
+            agent: String::new(),
             call: 1,
             did: tools::Did {
                 tool: tool.into(),
@@ -11004,6 +11008,7 @@ mod tasks {
             message(Who::Agent, "Tasca has 8:00 free.", 4),
         ];
         let trace = vec![Traced {
+            agent: String::new(),
             call: 1,
             did: tools::Did {
                 tool: "open_tab".into(),
@@ -11094,6 +11099,7 @@ mod tasks {
             pages: Vec::new(),
         };
         let trace = vec![Traced {
+            agent: String::new(),
             call: 1,
             did: tools::Did {
                 tool: "open_tab".into(),
@@ -11146,6 +11152,7 @@ mod tasks {
         let start = std::time::Instant::now();
         let at = |seconds: u64| start + Duration::from_secs(seconds);
         let step = |tool: &str, tab: u64, target: &str, seconds: u64| Traced {
+            agent: String::new(),
             call: 1,
             did: tools::Did {
                 tool: tool.into(),
@@ -15715,6 +15722,252 @@ mod sessions {
         assert_eq!(shown.len(), 1, "{shown:?}");
         assert_ne!(shown[0].agent, cleared);
         assert_eq!(shown[0].dot, Dot::Working);
+    }
+
+    fn switching(cx: &mut TestAppContext) -> (Entity<Agents>, Rc<Made>) {
+        let (browser, configs) = (Made::with_agent_space(), Arc::new(Configs::default()));
+        (browser.agent_spaces.borrow_mut()).insert(Client::Codex.id().into(), 3);
+        (browser.tabs.borrow_mut()).push((21, 2, "Example", "https://example.net/"));
+        (browser.tabs.borrow_mut()).push((31, 3, "Docs", "https://docs.example/"));
+        let agents = agents(&browser, &configs, None, cx);
+        agents.update(cx, |agents, cx| {
+            agents.connect(Client::ClaudeCode, cx);
+            agents.connect(Client::Codex, cx);
+        });
+        cx.run_until_parked();
+        (agents, browser)
+    }
+
+    fn over_mcp(
+        agents: &Entity<Agents>,
+        (client, conversation): (Client, u64),
+        id: u64,
+        tool: &str,
+        arguments: Value,
+        cx: &mut TestAppContext,
+    ) -> mpsc::Receiver<ToolResult> {
+        let agent = client.id();
+        hello_on(agents, agent, conversation, client.name(), cx);
+        let (reply, answer) = mpsc::channel();
+        let call = Call {
+            id,
+            agent: agent.into(),
+            connection: conversation,
+            tool: tool.into(),
+            arguments,
+            reply,
+            at: std::time::Instant::now(),
+        };
+        agents.update(cx, |agents, cx| agents.handle(Event::Call(call), cx));
+        let event = Event::Answered {
+            agent: agent.into(),
+            id,
+            at: std::time::Instant::now(),
+            error: None,
+            kind: None,
+            image: None,
+            notes: None,
+        };
+        agents.update(cx, |agents, cx| agents.handle(event, cx));
+        answer
+    }
+
+    fn space_of(browser: &Made, tab: u64) -> u64 {
+        (browser.tabs.borrow().iter())
+            .find(|each| each.0 == tab)
+            .map_or(0, |each| each.1)
+    }
+
+    #[gpui::test]
+    fn mcp_agents_switching_in_one_conversation_continue_one_thread_with_its_tabs(
+        cx: &mut TestAppContext,
+    ) {
+        let (agents, browser) = switching(cx);
+        let key = server::CONVERSATIONS + 1;
+        let (claude, codex) = ((Client::ClaudeCode, key), (Client::Codex, key));
+        over_mcp(&agents, claude, 1, "read_page", json!({ "tab": 21 }), cx);
+        let shown = cards(&agents, cx);
+        assert_eq!(shown.len(), 1, "{shown:?}");
+        let thread = shown[0].agent.clone();
+        assert_eq!(space_of(&browser, 21), 2);
+
+        let looked = over_mcp(&agents, codex, 2, "snapshot", json!({ "tab": 21 }), cx);
+        assert!(
+            (looked.try_recv()).map_or(true, |answer| !answer.error),
+            "the second agent was refused its thread's tab"
+        );
+        let shown = cards(&agents, cx);
+        assert_eq!(shown.len(), 1, "a switch began a thread: {shown:?}");
+        assert_eq!(shown[0].agent, thread);
+        assert_eq!(shown[0].dot, Dot::Working);
+        assert_eq!(space_of(&browser, 21), 3, "the tab stayed with the first");
+        let talk = conversation(&agents, &thread, cx);
+        let pages: Vec<u64> = talk.tabs.iter().map(|tab| tab.0).collect();
+        assert_eq!(pages, [21]);
+
+        over_mcp(&agents, claude, 3, "snapshot", json!({ "tab": 21 }), cx);
+        assert_eq!(cards(&agents, cx).len(), 1);
+        assert_eq!(space_of(&browser, 21), 2, "the tab didn't come back");
+        assert_eq!(space_of(&browser, 31), 3, "a tab out of the thread moved");
+    }
+
+    #[gpui::test]
+    fn mcp_agents_in_two_conversations_keep_two_threads_and_their_tabs(cx: &mut TestAppContext) {
+        let (agents, browser) = switching(cx);
+        let claude = (Client::ClaudeCode, server::CONVERSATIONS + 1);
+        let codex = (Client::Codex, server::CONVERSATIONS + 2);
+        over_mcp(&agents, claude, 1, "read_page", json!({ "tab": 21 }), cx);
+        over_mcp(&agents, codex, 2, "read_page", json!({ "tab": 31 }), cx);
+        assert_eq!(cards(&agents, cx).len(), 2);
+        assert_eq!(space_of(&browser, 21), 2);
+        assert_eq!(space_of(&browser, 31), 3);
+    }
+
+    #[gpui::test]
+    fn a_finished_thread_reopens_for_the_next_mcp_agent_with_its_tabs(cx: &mut TestAppContext) {
+        let (agents, browser) = switching(cx);
+        let key = server::CONVERSATIONS + 1;
+        over_mcp(
+            &agents,
+            (Client::ClaudeCode, key),
+            1,
+            "read_page",
+            json!({ "tab": 21 }),
+            cx,
+        );
+        over_mcp(&agents, (Client::ClaudeCode, key), 2, "done", json!({}), cx);
+        let first = cards(&agents, cx).remove(0);
+        assert_eq!(first.dot, Dot::Done);
+        over_mcp(
+            &agents,
+            (Client::Codex, key),
+            3,
+            "snapshot",
+            json!({ "tab": 21 }),
+            cx,
+        );
+        let shown = cards(&agents, cx);
+        assert_eq!(shown.len(), 1, "{shown:?}");
+        assert_eq!(
+            (shown[0].agent.clone(), shown[0].dot),
+            (first.agent, Dot::Working)
+        );
+        assert_eq!(space_of(&browser, 21), 3);
+    }
+
+    #[gpui::test]
+    fn a_grant_goes_to_the_agent_that_was_asked_not_the_thread(cx: &mut TestAppContext) {
+        use crate::agents::tier::{Stop, Why};
+        let (agents, _) = switching(cx);
+        let key = server::CONVERSATIONS + 1;
+        over_mcp(
+            &agents,
+            (Client::ClaudeCode, key),
+            1,
+            "read_page",
+            json!({ "tab": 21 }),
+            cx,
+        );
+        over_mcp(
+            &agents,
+            (Client::Codex, key),
+            2,
+            "read_page",
+            json!({ "tab": 21 }),
+            cx,
+        );
+        let thread = cards(&agents, cx).remove(0).agent.to_string();
+        let stop = |agent: &str| Stop {
+            agent: agent.into(),
+            tab: 21,
+            at: "example.net".into(),
+            site: "example.net".into(),
+            doing: "clicking".into(),
+            kind: "clicking".into(),
+            why: Why::Act,
+            tier: Tier::Look,
+            count: 1,
+            appeared: std::time::Instant::now(),
+            after: 0,
+            traced: 0,
+            settled: false,
+            pays: false,
+        };
+        agents.update(cx, |agents, _| {
+            let task = agents.task_mut(&thread).expect("its task");
+            task.stops.extend([stop("claude-code"), stop("codex")]);
+        });
+        agents.update(cx, |agents, cx| {
+            agents.allow_site(&thread, "example.net", cx)
+        });
+        let (claude, codex, covered) = agents.read_with(cx, |agents, _| {
+            (
+                agents.grants("claude-code"),
+                agents.grants("codex"),
+                (
+                    agents.said_always("claude-code", "example.net", Why::Act),
+                    agents.said_always("codex", "example.net", Why::Act),
+                ),
+            )
+        });
+        assert_eq!(codex, [("example.net".into(), true)], "the asked agent");
+        assert!(claude.is_empty(), "a grant crossed to another agent");
+        assert_eq!(covered, (false, true));
+        let open = agents.read_with(cx, |agents, _| agents.stops(&thread));
+        let open: Vec<_> = open.iter().map(|stop| stop.agent.as_str()).collect();
+        assert_eq!(open, ["claude-code"], "the other agent's ask was settled");
+    }
+
+    #[gpui::test]
+    fn each_step_of_a_shared_thread_names_its_agent(cx: &mut TestAppContext) {
+        let (agents, _) = switching(cx);
+        let key = server::CONVERSATIONS + 1;
+        over_mcp(
+            &agents,
+            (Client::ClaudeCode, key),
+            1,
+            "read_page",
+            json!({ "tab": 21 }),
+            cx,
+        );
+        over_mcp(
+            &agents,
+            (Client::Codex, key),
+            2,
+            "snapshot",
+            json!({ "tab": 21 }),
+            cx,
+        );
+        over_mcp(
+            &agents,
+            (Client::ClaudeCode, key),
+            3,
+            "snapshot",
+            json!({ "tab": 21 }),
+            cx,
+        );
+        let thread = cards(&agents, cx).remove(0).agent.to_string();
+        let named: Vec<(u64, String)> = agents.read_with(cx, |agents, _| {
+            let task = agents.task(&thread).expect("its task");
+            (task.trace.iter())
+                .map(|step| (step.call, step.agent.clone()))
+                .collect()
+        });
+        assert_eq!(
+            named,
+            [
+                (1, "claude-code".to_string()),
+                (2, "codex".to_string()),
+                (3, "claude-code".to_string())
+            ]
+        );
+        for agent in ["claude-code", "codex"] {
+            let logged = log(&agents, agent, cx);
+            assert!(
+                !logged.is_empty(),
+                "{agent} has no entry in the activity log"
+            );
+        }
     }
 
     fn thread_named(agents: &Entity<Agents>, name: &str, cx: &mut TestAppContext) -> String {

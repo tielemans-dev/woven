@@ -343,7 +343,7 @@ impl Agents {
         let line = opened.card_line();
         for task in self.tasks.tasks.iter_mut().rev() {
             let theirs = task.agent == agent
-                || (task.session.as_ref()).is_some_and(|session| session.agent == agent);
+                || (task.session.as_ref()).is_some_and(|session| session.has(agent));
             let step = (task.trace.iter_mut().rev()).find(|step| {
                 step.call == call && step.did.tool == "open_tab" && step.opened_in.is_none()
             });

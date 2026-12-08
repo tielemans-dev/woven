@@ -374,6 +374,7 @@ pub enum Opens {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Traced {
     pub call: u64,
+    pub agent: String,
     pub did: tools::Did,
     pub after: usize,
     pub started: Instant,
@@ -466,6 +467,7 @@ pub struct Writing {
 
 pub struct Session {
     pub agent: String,
+    pub(super) joined: Vec<String>,
     pub connection: u64,
     pub tabs: Vec<u64>,
     pub(super) orders: usize,
@@ -478,6 +480,20 @@ pub struct Session {
     passed: bool,
     pub(super) stopped: Option<Instant>,
     pub(super) withheld: bool,
+}
+
+impl Session {
+    pub(super) fn has(&self, agent: &str) -> bool {
+        self.agent == agent || self.joined.iter().any(|each| each == agent)
+    }
+
+    pub(super) fn of(&self, agent: &str, connection: u64) -> bool {
+        self.connection == connection && (self.has(agent) || super::in_conversation(connection))
+    }
+
+    pub(super) fn members(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.agent.as_str()).chain(self.joined.iter().map(String::as_str))
+    }
 }
 
 impl Task {
@@ -1409,17 +1425,23 @@ impl Agents {
     }
 
     fn task_question(&self, task: &Task) -> Option<Question> {
-        let (from, first) = match &task.session {
-            Some(session) => (session.agent.as_str(), self.session_prompt(session)?),
-            None => (task.agent.as_str(), self.first_prompt(&task.agent)?),
+        let (from, first): (Box<dyn Fn(&str) -> bool>, u64) = match &task.session {
+            Some(session) => (
+                Box::new(|from| session.has(from)),
+                self.session_prompt(session)?,
+            ),
+            None => (
+                Box::new(|from| task.agent == from),
+                self.first_prompt(&task.agent)?,
+            ),
         };
-        (self.question()).filter(|question| question.from == from && question.id == first)
+        (self.question()).filter(|question| from(&question.from) && question.id == first)
     }
 
     fn session_prompt(&self, session: &Session) -> Option<u64> {
         let ours = |tab: u64, held: &super::Held| match self.page_task(&held.agent, tab) {
             Some(task) => (task.session.as_ref()).is_some_and(|its| std::ptr::eq(its, session)),
-            None => held.agent == session.agent && session.calls.contains(&held.call),
+            None => session.has(&held.agent) && session.calls.contains(&held.call),
         };
         (self.held.iter())
             .filter(|&(&tab, held)| held.reply.is_some() && ours(tab, held))
@@ -2596,6 +2618,7 @@ impl Agents {
                 let now = Instant::now();
                 task.trace.push(Traced {
                     call: 0,
+                    agent: String::new(),
                     did: tools::Did {
                         tool: "thought".into(),
                         text: page::clip(&text, THOUGHT_MOST),
@@ -3086,8 +3109,10 @@ impl Agents {
         task.waiting = None;
         task.steered = 0;
         if let Some(session) = &task.session {
-            let client = session.agent.clone();
-            self.stop_agent(&client, cx);
+            let clients: Vec<String> = session.members().map(String::from).collect();
+            for client in clients {
+                self.stop_agent(&client, cx);
+            }
             cx.notify();
             return;
         }
@@ -3402,7 +3427,7 @@ impl Agents {
                 cx,
             )
         };
-        self.trace(&key, call.id, did, call.at, cx);
+        self.trace(&key, &call.agent, call.id, did, call.at, cx);
         let opens = match tool {
             "open_tab" => true,
             tools::SEARCHED => tools::tab_argument(&call.arguments) == Ok(None),
@@ -3434,7 +3459,7 @@ impl Agents {
             Some(tab),
             cx,
         );
-        self.trace(&key, call, did, Instant::now(), cx);
+        self.trace(&key, agent, call, did, Instant::now(), cx);
     }
 
     pub(super) fn trace_step(
@@ -3470,15 +3495,17 @@ impl Agents {
         if let Some(before) = before {
             before.ended = Some(now);
         }
-        self.trace(&key, call, did, now, cx);
+        self.trace(&key, agent, call, did, now, cx);
     }
 
-    fn trace(&mut self, key: &str, call: u64, did: tools::Did, at: Instant, cx: &App) {
+    fn trace(&mut self, key: &str, agent: &str, call: u64, did: tools::Did, at: Instant, cx: &App) {
         let in_space = |agents: &Self, tab: u64| {
             let session = agents.task(key).and_then(|task| task.session.as_ref());
             session.is_some_and(|session| {
                 let space = agents.browser.space_of(tab, cx);
-                space != 0 && agents.browser.agent_spaces(&session.agent).contains(&space)
+                space != 0
+                    && (session.members())
+                        .any(|member| agents.browser.agent_spaces(member).contains(&space))
             })
         };
         let left = did.tab.and_then(|tab| self.left_at(key, tab));
@@ -3491,7 +3518,8 @@ impl Agents {
         };
         let stopped = |agents: &Self, tab: u64| {
             let session = agents.task(key).and_then(|task| task.session.as_ref());
-            session.is_some_and(|session| agents.withheld(&session.agent, tab))
+            session
+                .is_some_and(|session| session.members().any(|member| agents.withheld(member, tab)))
         };
         let page = did
             .tab
@@ -3509,6 +3537,7 @@ impl Agents {
         let after = task.messages.len();
         task.trace.push(Traced {
             call,
+            agent: agent.into(),
             did,
             after,
             started: at,
@@ -3647,9 +3676,7 @@ impl Agents {
         }
         (self.tasks.tasks.iter()).find(|task| {
             task.state == State::Working
-                && (task.session.as_ref()).is_some_and(|session| {
-                    session.agent == agent && session.connection == connection
-                })
+                && (task.session.as_ref()).is_some_and(|session| session.of(agent, connection))
         })
     }
 
@@ -3657,13 +3684,13 @@ impl Agents {
         (self.tasks.tasks.iter()).find(|task| {
             task.state == State::Working
                 && (task.session.as_ref())
-                    .is_some_and(|session| session.agent == agent && session.tabs.contains(&tab))
+                    .is_some_and(|session| session.has(agent) && session.tabs.contains(&tab))
         })
     }
 
     fn held_to<'a>(&'a self, agent: &'a str) -> impl Iterator<Item = &'a Task> {
         (self.tasks.tasks.iter()).filter(move |task| {
-            (task.session.as_ref()).is_some_and(|session| session.agent == agent && !session.passed)
+            (task.session.as_ref()).is_some_and(|session| session.has(agent) && !session.passed)
         })
     }
 
@@ -3703,8 +3730,7 @@ impl Agents {
         };
         for task in &mut self.tasks.tasks {
             let (picked, ended) = (task.agent == key, task.state != State::Working);
-            if let Some(session) = (task.session.as_mut()).filter(|session| session.agent == agent)
-            {
+            if let Some(session) = (task.session.as_mut()).filter(|session| session.has(&agent)) {
                 session.passed = !picked && ended;
             }
         }
@@ -3749,7 +3775,7 @@ impl Agents {
     pub(super) fn session_of(&self, agent: &str, call: u64) -> Option<&Task> {
         (self.tasks.tasks.iter()).find(|task| {
             (task.session.as_ref())
-                .is_some_and(|session| session.agent == agent && session.calls.contains(&call))
+                .is_some_and(|session| session.has(agent) && session.calls.contains(&call))
         })
     }
 
@@ -3843,9 +3869,7 @@ impl Agents {
         let given = super::request::plain(client);
         let under_way = (self.tasks.tasks.iter()).any(|task| {
             task.state == State::Working
-                && (task.session.as_ref()).is_some_and(|session| {
-                    session.agent == agent && session.connection == connection
-                })
+                && (task.session.as_ref()).is_some_and(|session| session.of(agent, connection))
         });
         let (name, nameless) = match Client::from_id(agent) {
             Some(Client::Command) if under_way => return,
@@ -3909,7 +3933,7 @@ impl Agents {
     pub(super) fn holder(&self, agent: &str, tab: u64) -> u64 {
         (self.tasks.tasks.iter().rev())
             .filter_map(|task| task.session.as_ref())
-            .find(|session| session.agent == agent && session.tabs.contains(&tab))
+            .find(|session| session.has(agent) && session.tabs.contains(&tab))
             .map_or(0, |session| session.connection)
     }
 
@@ -3925,16 +3949,17 @@ impl Agents {
         Client::from_id(&call.agent)?;
         let live = (self.tasks.tasks.iter_mut()).find(|task| {
             task.state == State::Working
-                && (task.session.as_ref()).is_some_and(|session| {
-                    session.agent == call.agent && session.connection == call.connection
-                })
+                && (task.session.as_ref())
+                    .is_some_and(|session| session.of(&call.agent, call.connection))
         });
         if let Some(task) = live {
             let session = task.session.as_mut().expect("a session, as found");
             session.calls.push(call.id);
             session.idle = None;
             session.quiet = None;
-            return Some(task.agent.clone());
+            let key = task.agent.clone();
+            self.admit(&key, &call.agent, cx);
+            return Some(key);
         }
         if matches!(call.tool.as_str(), "list_tabs" | "list_profiles" | "done") {
             return None;
@@ -3949,6 +3974,7 @@ impl Agents {
         if super::in_conversation(call.connection)
             && let Some(key) = self.reopened(call, cx)
         {
+            self.admit(&key, &call.agent, cx);
             return Some(key);
         }
         self.tasks.next += 1;
@@ -3962,6 +3988,7 @@ impl Agents {
         log!("browser: session {key} of agent {} as {name}", call.agent);
         let session = Session {
             agent: call.agent.clone(),
+            joined: Vec::new(),
             connection: call.connection,
             tabs: Vec::new(),
             orders: 0,
@@ -4038,13 +4065,41 @@ impl Agents {
         Some(key)
     }
 
+    fn admit(&mut self, key: &str, agent: &str, cx: &mut Context<Self>) {
+        let Some(session) = self.task_mut(key).and_then(|task| task.session.as_mut()) else {
+            return;
+        };
+        if !session.has(agent) {
+            session.joined.push(agent.into());
+            log!("browser: {agent} joined session {key}");
+        }
+        if session.joined.is_empty() {
+            return;
+        }
+        let (tabs, members): (Vec<u64>, Vec<String>) = (
+            session.tabs.clone(),
+            session.members().map(String::from).collect(),
+        );
+        let mine = self.space(agent, cx);
+        if mine == 0 {
+            return;
+        }
+        for tab in tabs {
+            let from = self.browser.space_of(tab, cx);
+            let theirs =
+                (members.iter()).any(|member| self.browser.agent_spaces(member).contains(&from));
+            if from != mine && from != 0 && theirs && !self.held.contains_key(&tab) {
+                self.browser.move_tab(tab, mine, cx);
+            }
+        }
+    }
+
     fn reopened(&mut self, call: &super::Call, cx: &mut Context<Self>) -> Option<String> {
         let at = self.tasks.tasks.iter().rposition(|task| {
             matches!(task.state, State::Done { .. })
                 && !task.dismissed
-                && (task.session.as_ref()).is_some_and(|session| {
-                    session.agent == call.agent && session.connection == call.connection
-                })
+                && (task.session.as_ref())
+                    .is_some_and(|session| session.of(&call.agent, call.connection))
         })?;
         let key = self.tasks.tasks[at].agent.clone();
         let elsewhere = |tab: &u64| {
@@ -4053,7 +4108,7 @@ impl Agents {
                     && (other.session.as_ref()).is_some_and(|session| {
                         session.tabs.contains(tab)
                             && (other.state == State::Working
-                                || (session.withheld && session.agent == call.agent))
+                                || (session.withheld && session.has(&call.agent)))
                     })
             })
         };
@@ -4147,15 +4202,16 @@ impl Agents {
             let (logged_as, connection, answers) = match (&task.session, task.cli()) {
                 (Some(session), _) => {
                     let agent = session.agent.clone();
-                    (agent.clone(), session.connection, agent)
+                    let members = session.members().map(String::from).collect();
+                    (members, session.connection, agent)
                 }
-                (None, Some(cli)) => (task.agent.clone(), 0, super::task_answers(cli)),
-                (None, None) => (task.agent.clone(), 0, task.agent.clone()),
+                (None, Some(cli)) => (vec![task.agent.clone()], 0, super::task_answers(cli)),
+                (None, None) => (vec![task.agent.clone()], 0, task.agent.clone()),
             };
             let (from, to) = (task.started, task.ended.unwrap_or_else(SystemTime::now));
             let entries = (self.log.iter())
                 .filter(|entry| {
-                    entry.agent == logged_as
+                    logged_as.iter().any(|each| *each == entry.agent)
                         && (entry.connection == connection || entry.connection == 0)
                         && entry.at >= from
                         && entry.at <= to
@@ -4230,7 +4286,7 @@ impl Agents {
             if task
                 .session
                 .as_ref()
-                .is_some_and(|session| session.agent == agent)
+                .is_some_and(|session| session.has(agent))
             {
                 task.space = space;
             }
@@ -4240,9 +4296,7 @@ impl Agents {
     pub(super) fn end_session(&mut self, agent: &str, connection: u64, cx: &mut Context<Self>) {
         let live = (self.tasks.tasks.iter()).find(|task| {
             task.state == State::Working
-                && (task.session.as_ref()).is_some_and(|session| {
-                    session.agent == agent && session.connection == connection
-                })
+                && (task.session.as_ref()).is_some_and(|session| session.of(agent, connection))
         });
         if let Some(key) = live.map(|task| task.agent.clone()) {
             self.session_done(&key, cx);
@@ -4254,7 +4308,7 @@ impl Agents {
         let mut stopped = Vec::new();
         let live = (self.tasks.tasks.iter_mut()).filter(|task| {
             matches!(task.state, State::Working | State::Asking { .. })
-                && (task.session.as_ref()).is_some_and(|session| session.agent == agent)
+                && (task.session.as_ref()).is_some_and(|session| session.has(agent))
         });
         for task in live {
             task.state = State::Stopped;
@@ -4275,22 +4329,20 @@ impl Agents {
     pub(super) fn withheld(&self, agent: &str, tab: u64) -> bool {
         (self.tasks.tasks.iter())
             .filter_map(|task| task.session.as_ref())
-            .any(|session| {
-                session.withheld && session.agent == agent && session.tabs.contains(&tab)
-            })
+            .any(|session| session.withheld && session.has(agent) && session.tabs.contains(&tab))
     }
 
     pub(super) fn session_page(&self, agent: &str, tab: u64) -> bool {
         (self.tasks.tasks.iter())
             .filter_map(|task| task.session.as_ref())
-            .any(|session| session.agent == agent && session.tabs.contains(&tab))
+            .any(|session| session.has(agent) && session.tabs.contains(&tab))
     }
 
     pub(super) fn came_before_stop(&self, agent: &str, at: Instant) -> bool {
         (self.tasks.tasks.iter())
             .filter_map(|task| task.session.as_ref())
             .any(|session| {
-                session.agent == agent && session.stopped.is_some_and(|stopped| at <= stopped)
+                session.has(agent) && session.stopped.is_some_and(|stopped| at <= stopped)
             })
     }
 
@@ -4332,7 +4384,7 @@ impl Agents {
         let live = (self.tasks.tasks.iter()).find(|task| {
             task.state == State::Working
                 && (task.session.as_ref())
-                    .is_some_and(|session| session.agent == agent && session.calls.contains(&call))
+                    .is_some_and(|session| session.has(agent) && session.calls.contains(&call))
         });
         let Some(task) = live else {
             return SaidDone::NoTask;
@@ -4446,8 +4498,10 @@ impl Agents {
             session.quiet = None;
         }
         log!("browser: session {key} done");
-        let agent = (task.session.as_ref()).map(|session| session.agent.clone());
-        if let Some(agent) = agent {
+        let members: Vec<String> = (task.session.as_ref())
+            .map(|session| session.members().map(String::from).collect())
+            .unwrap_or_default();
+        for agent in members {
             self.command_gone(&agent, cx);
         }
         cx.notify();
@@ -4456,7 +4510,7 @@ impl Agents {
     fn command_gone(&mut self, agent: &str, cx: &mut Context<Self>) {
         let still = (self.tasks.tasks.iter()).any(|task| {
             task.state == State::Working
-                && (task.session.as_ref()).is_some_and(|session| session.agent == agent)
+                && (task.session.as_ref()).is_some_and(|session| session.has(agent))
         });
         if agent == Client::Command.id() && !still && self.live.remove(agent) {
             self.forget_waiting(agent, None, cx);

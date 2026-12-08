@@ -62,9 +62,50 @@ pub fn off() -> String {
     )
 }
 
+pub fn conversation() -> Option<String> {
+    super::command::conversation_from_env(|name| std::env::var(name).ok())
+}
+
+pub(crate) fn with_conversation(line: &[u8], key: &str) -> Vec<u8> {
+    let Ok(mut message) = serde_json::from_slice::<Value>(line) else {
+        return line.to_vec();
+    };
+    if message.get("method").and_then(Value::as_str) != Some("initialize") {
+        return line.to_vec();
+    }
+    let Some(object) = message.as_object_mut() else {
+        return line.to_vec();
+    };
+    let params = object.entry("params").or_insert_with(|| json!({}));
+    let Some(params) = params.as_object_mut() else {
+        return line.to_vec();
+    };
+    params.insert("conversation".into(), key.into());
+    let mut sent = message.to_string().into_bytes();
+    sent.push(b'\n');
+    sent
+}
+
+fn relay(input: impl Read, mut writer: impl Write, conversation: Option<&str>) -> io::Result<()> {
+    let mut input = BufReader::new(input);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if input.read_until(b'\n', &mut line)? == 0 {
+            return Ok(());
+        }
+        match conversation {
+            Some(key) => writer.write_all(&with_conversation(&line, key))?,
+            None => writer.write_all(&line)?,
+        }
+        writer.flush()?;
+    }
+}
+
 pub fn run(
     socket: &Path,
     token: &str,
+    conversation: Option<String>,
     input: impl Read + Send + 'static,
     mut output: impl Write,
 ) -> Result<(), String> {
@@ -84,7 +125,7 @@ pub fn run(
         return Err("The browser didn't answer.".into());
     }
     std::thread::spawn(move || {
-        _ = io::copy(&mut BufReader::new(input), &mut writer);
+        _ = relay(input, &mut writer, conversation.as_deref());
         eprintln!("{NAME}: the client closed its end");
         _ = server::close_write(&mut writer);
     });

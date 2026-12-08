@@ -188,6 +188,7 @@ pub const PROTECT: std::time::Duration = std::time::Duration::from_millis(500);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stop {
+    pub agent: String,
     pub tab: u64,
     pub at: String,
     pub site: String,
@@ -204,8 +205,13 @@ pub struct Stop {
 }
 
 impl Stop {
-    pub fn same(&self, tab: u64, at: &str, why: Why, tier: Tier) -> bool {
-        !self.settled && self.tab == tab && self.at == at && self.why == why && self.tier == tier
+    pub fn same(&self, agent: &str, tab: u64, at: &str, why: Why, tier: Tier) -> bool {
+        !self.settled
+            && self.agent == agent
+            && self.tab == tab
+            && self.at == at
+            && self.why == why
+            && self.tier == tier
     }
 }
 

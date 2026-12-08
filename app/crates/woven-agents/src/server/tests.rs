@@ -9,6 +9,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 
 use super::*;
+use crate::bridge;
 
 const TOKEN: &str = "s3cret";
 
@@ -210,6 +211,7 @@ fn a_full_server_says_so() {
     let refused = bridge::run(
         server.path(),
         TOKEN,
+        None,
         Cursor::new(Vec::new()),
         Output::default(),
     );
@@ -638,7 +640,14 @@ fn the_bridge_carries_a_clients_stdio() {
     let (server, _, _handed) = server();
     let input = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n".to_vec();
     let output = Output::default();
-    bridge::run(server.path(), TOKEN, Cursor::new(input), output.clone()).unwrap();
+    bridge::run(
+        server.path(),
+        TOKEN,
+        None,
+        Cursor::new(input),
+        output.clone(),
+    )
+    .unwrap();
     let written = String::from_utf8(output.0.lock().unwrap().clone()).unwrap();
     assert!(written.ends_with('\n') && written.lines().count() == 1);
     let answer: Value = serde_json::from_str(&written).unwrap();
@@ -647,13 +656,20 @@ fn the_bridge_carries_a_clients_stdio() {
     let refused = bridge::run(
         server.path(),
         "guess",
+        None,
         Cursor::new(Vec::new()),
         Output::default(),
     );
     assert!(refused.unwrap_err().contains(UNKNOWN_TOKEN));
     let path = server.path().to_path_buf();
     drop(server);
-    let off = bridge::run(&path, TOKEN, Cursor::new(Vec::new()), Output::default());
+    let off = bridge::run(
+        &path,
+        TOKEN,
+        None,
+        Cursor::new(Vec::new()),
+        Output::default(),
+    );
     let said = format!(
         "{0} isn't running, or access for other apps is off. Open {0} and turn it on in Settings › \
          Other apps.",
@@ -685,7 +701,14 @@ fn with_other_apps_off_an_apps_agent_is_answered_as_with_agents_off() {
     assert_eq!(refused.read(), None, "a refused connection stayed open");
     let path = server.path().to_path_buf();
     let bridged = |path: &Path| {
-        bridge::run(path, TOKEN, Cursor::new(Vec::new()), Output::default()).unwrap_err()
+        bridge::run(
+            path,
+            TOKEN,
+            None,
+            Cursor::new(Vec::new()),
+            Output::default(),
+        )
+        .unwrap_err()
     };
     let typed = |path: &Path| {
         let agent = command::Agent {
@@ -747,26 +770,86 @@ fn the_commands_of_one_conversation_are_one_session() {
         "a command without a key took a conversation"
     );
 
-    let mut app = Client::connect(&server);
+    let app = hello_in(&server, &mut handed, "thread-a");
+    let other_app = hello_in(&server, &mut handed, "thread-a");
+    assert!(app >= CONVERSATIONS, "an app's connection kept to itself");
+    assert_eq!(app, other_app, "one key, one session across connections");
+    assert_eq!(
+        app, first,
+        "an app and the command of one key didn't share a session"
+    );
+}
+
+fn hello_in(server: &Server, handed: &mut UnboundedReceiver<Event>, key: &str) -> u64 {
+    let mut app = Client::connect(server);
     app.ask(json!({
         "jsonrpc": "2.0", "id": 1, "method": "initialize",
-        "params": { "protocolVersion": "2025-03-26", "conversation": "thread-a" },
+        "params": { "protocolVersion": "2025-03-26", "conversation": key },
     }));
-    let connection = loop {
-        match next(&mut handed) {
+    loop {
+        match next(handed) {
             Some(Event::Hello {
                 agent, connection, ..
-            }) if agent == "claude-code" => {
-                break connection;
-            }
+            }) if agent == "claude-code" => break connection,
             Some(_) => {}
             None => panic!("the UI didn't hear the app's hello"),
         }
+    }
+}
+
+#[test]
+fn the_bridge_sends_its_conversation_in_initialize_and_nothing_else() {
+    let (server, _, mut handed) = server();
+    let input = [
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": { "protocolVersion": "2025-03-26", "conversation": "forged" } }),
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" }),
+    ]
+    .map(|line| format!("{line}\n"))
+    .concat()
+    .into_bytes();
+    bridge::run(
+        server.path(),
+        TOKEN,
+        Some("thread-b".into()),
+        Cursor::new(input),
+        Output::default(),
+    )
+    .unwrap();
+    let connection = loop {
+        match next(&mut handed) {
+            Some(Event::Hello { connection, .. }) => break connection,
+            Some(_) => {}
+            None => panic!("the UI didn't hear the bridge's hello"),
+        }
     };
-    assert!(
-        connection < CONVERSATIONS,
-        "an app's connection joined a conversation"
+    assert!(connection >= CONVERSATIONS, "the bridge's key wasn't used");
+    assert_eq!(
+        connection,
+        conversation("thread-b"),
+        "the agent's own key outranked the environment's"
     );
+}
+
+#[test]
+fn the_bridge_adds_a_key_only_to_initialize() {
+    let key = "thread-c";
+    let initialize =
+        br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"x"}}}"#;
+    let sent: Value = serde_json::from_slice(&bridge::with_conversation(initialize, key)).unwrap();
+    assert_eq!(sent["params"]["conversation"], key);
+    assert_eq!(sent["params"]["clientInfo"]["name"], "x");
+    let bare = br#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#;
+    let sent: Value = serde_json::from_slice(&bridge::with_conversation(bare, key)).unwrap();
+    assert_eq!(sent["params"]["conversation"], key);
+    for other in [
+        &br#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"x"}}"#[..],
+        b"not json at all\n",
+        br#"[1,2]"#,
+        br#"{"method":"initialize","params":"text"}"#,
+    ] {
+        assert_eq!(bridge::with_conversation(other, key), other);
+    }
 }
 
 #[test]

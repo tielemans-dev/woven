@@ -19,15 +19,18 @@ pub fn conversation() -> Option<String> {
     conversation_from(|name| std::env::var(name).ok(), agent_process)
 }
 
-fn conversation_from(
-    var: impl Fn(&str) -> Option<String>,
-    agent: impl FnOnce() -> Option<u32>,
-) -> Option<String> {
+pub fn conversation_from_env(var: impl Fn(&str) -> Option<String>) -> Option<String> {
     (CONVERSATION_KEYS.iter())
         .filter_map(|name| var(name))
         .map(|key| key.trim().to_string())
         .find(|key| !key.is_empty())
-        .or_else(|| agent().map(|pid| format!("process-{pid}")))
+}
+
+fn conversation_from(
+    var: impl Fn(&str) -> Option<String>,
+    agent: impl FnOnce() -> Option<u32>,
+) -> Option<String> {
+    conversation_from_env(var).or_else(|| agent().map(|pid| format!("process-{pid}")))
 }
 
 fn agent_process() -> Option<u32> {
@@ -1104,6 +1107,33 @@ mod tests {
         save_at(&chosen, b"ilo").unwrap();
         assert_eq!(mode(&chosen), 0o600);
         _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_bridge_reads_the_same_keys_but_never_guesses_from_a_process() {
+        fn given<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+            move |name: &str| {
+                (pairs.iter())
+                    .find(|(each, _)| *each == name)
+                    .map(|(_, value)| value.to_string())
+            }
+        }
+        let claude = [("CLAUDE_CODE_SESSION_ID", "claude-session")];
+        assert_eq!(
+            conversation_from_env(given(&claude)).as_deref(),
+            Some("claude-session")
+        );
+        let both = [
+            ("T3CODE_THREAD_ID", "t3-thread"),
+            ("CLAUDE_CODE_SESSION_ID", "claude-session"),
+        ];
+        assert_eq!(
+            conversation_from_env(given(&both)).as_deref(),
+            Some("t3-thread")
+        );
+        assert_eq!(conversation_from_env(given(&[])), None);
+        let blank = [("T3CODE_THREAD_ID", "  ")];
+        assert_eq!(conversation_from_env(given(&blank)), None);
     }
 
     #[test]

@@ -2642,7 +2642,7 @@ impl Agents {
         }
         let session = (self.tasks.tasks.iter()).find(|task| {
             task.state == task::State::Working
-                && (task.session.as_ref()).is_some_and(|session| session.agent == agent)
+                && (task.session.as_ref()).is_some_and(|session| session.has(agent))
         });
         match session {
             Some(task) => task.name.clone(),
@@ -2656,7 +2656,7 @@ impl Agents {
         }
         let session = (self.tasks.tasks.iter()).find(|task| {
             task.state == task::State::Working
-                && (task.session.as_ref()).is_some_and(|session| session.agent == agent)
+                && (task.session.as_ref()).is_some_and(|session| session.has(agent))
         });
         let connection = match session {
             Some(task) => task.session.as_ref().map(|session| session.connection),
@@ -3304,7 +3304,9 @@ impl Agents {
         let tabs = self.browser.space_tab_ids(space, cx);
         let moved: Vec<u64> = (self.tasks.tasks.iter())
             .filter_map(|task| task.session.as_ref())
-            .filter(|session| self.browser.agent_spaces(&session.agent).contains(&space))
+            .filter(|session| {
+                (session.members()).any(|member| self.browser.agent_spaces(member).contains(&space))
+            })
             .flat_map(|session| session.tabs.iter().copied())
             .filter(|tab| !tabs.contains(tab) && self.browser.space_of(*tab, cx) != 0)
             .collect();
@@ -5013,11 +5015,7 @@ impl Agents {
         let note = notes::note_for(&self.browser.tab(tab, cx).url)?;
         let task = (self.tasks.tasks.iter()).find(|task| match &task.session {
             None => task.agent == agent,
-            Some(session) => {
-                task.state == task::State::Working
-                    && session.agent == agent
-                    && session.connection == connection
-            }
+            Some(session) => task.state == task::State::Working && session.of(agent, connection),
         })?;
         let task = task.agent.clone();
         let tasks = &self.tasks.tasks;

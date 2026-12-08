@@ -622,6 +622,7 @@ mod tests {
 
     fn stop() -> Stop {
         Stop {
+            agent: "claude-code".into(),
             tab: 4,
             at: "github.com".into(),
             site: "github.com".into(),
