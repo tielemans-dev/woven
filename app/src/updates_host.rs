@@ -24,7 +24,7 @@ pub(crate) extern "C" fn keep_update_notes(url: *const c_char) {
 pub(crate) fn updates_available() -> bool {
     static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     #[cfg(target_os = "linux")]
-    let available = flatpak::in_flatpak;
+    let available = || flatpak::in_flatpak() || native_install().is_some();
     #[cfg(not(target_os = "linux"))]
     let available = || unsafe { platform::host_updates_available() };
     *AVAILABLE.get_or_init(available)
@@ -78,7 +78,10 @@ pub(crate) fn start_updates(cx: &mut App) {
         unsafe { platform::host_start_updater(restart, update_changed) };
     }
     #[cfg(target_os = "linux")]
-    if updates_available() {
+    if let Some(install) = native_install() {
+        log!("browser: updater started for the native install");
+        check_native(install, cx);
+    } else if updates_available() {
         cx.spawn(async move |cx| {
             let (portal, events) = match flatpak::Portal::open_session().await {
                 Ok(opened) => opened,
@@ -151,7 +154,12 @@ pub(crate) fn check_for_updates(cx: &mut App) {
         platform::host_check_for_updates()
     };
     #[cfg(target_os = "linux")]
-    flatpak::check(cx);
+    if let Some(install) = native_install() {
+        settings::show_room(woven_ui::settings::SettingsRoom::About, cx);
+        check_native(install, cx);
+    } else {
+        flatpak::check(cx);
+    }
 }
 
 pub(crate) fn updated_by_store() -> bool {
@@ -171,7 +179,9 @@ impl updates::Host for SystemUpdater {
             unsafe { platform::host_check_for_updates_quietly() };
         }
         #[cfg(target_os = "linux")]
-        if !flatpak::retry(cx) {
+        if let Some(install) = native_install() {
+            check_native(install, cx);
+        } else if !flatpak::retry(cx) {
             flatpak::check(cx);
         }
     }
@@ -183,7 +193,11 @@ impl updates::Host for SystemUpdater {
             unsafe { platform::host_check_for_updates() };
         }
         #[cfg(target_os = "linux")]
-        flatpak::check(cx);
+        if let Some(install) = native_install() {
+            check_native(install, cx);
+        } else {
+            flatpak::check(cx);
+        }
     }
 
     fn restart(&self, cx: &mut App) {
@@ -193,7 +207,11 @@ impl updates::Host for SystemUpdater {
             unsafe { platform::host_install_update() };
         }
         #[cfg(target_os = "linux")]
-        flatpak::restart(cx);
+        if native_install().is_some() {
+            restart_because("the native update");
+        } else {
+            flatpak::restart(cx);
+        }
     }
 
     fn check_automatically(&self, on: bool, _: &mut App) {
@@ -260,9 +278,90 @@ pub(crate) fn relaunch_into_update() -> bool {
     #[cfg(not(target_os = "linux"))]
     return unsafe { platform::host_relaunch_into_update() };
     #[cfg(target_os = "linux")]
+    if let Some(install) = native_install() {
+        let mut ready = false;
+        update_app(|cx| ready = updates::ready(cx));
+        return ready && relaunch_native(install);
+    }
+    #[cfg(target_os = "linux")]
     {
         let mut relaunched = false;
         update_app(|cx| relaunched = flatpak::relaunch(cx));
         relaunched
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn native_install() -> Option<&'static updates::native::Install> {
+    static INSTALL: std::sync::OnceLock<Option<updates::native::Install>> =
+        std::sync::OnceLock::new();
+    INSTALL
+        .get_or_init(|| updates::native::Install::here(flatpak::in_flatpak()))
+        .as_ref()
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn check_native(install: &'static updates::native::Install, cx: &mut App) {
+    use updates::{Stage, native};
+    if matches!(
+        updates::stage(cx),
+        Stage::Checking | Stage::Downloading(_) | Stage::Ready(_)
+    ) {
+        return;
+    }
+    updates::changed(Stage::Checking, cx);
+    cx.spawn(async move |cx| {
+        let checked = cx
+            .background_spawn(async move {
+                install.tidy();
+                native::check(&native::latest_url(), browser::build_info::VERSION)
+            })
+            .await;
+        let release = match checked {
+            Ok(Some(release)) => release,
+            Ok(None) => return cx.update(|cx| updates::changed(Stage::Current, cx)),
+            Err(error) => {
+                log!("browser: update check failed: {error}");
+                return cx.update(|cx| updates::changed(Stage::Failed { found: false }, cx));
+            }
+        };
+        let version = SharedString::from(release.version.clone());
+        let downloading = Stage::Downloading(Some(version.clone()));
+        cx.update(|cx| updates::changed(downloading, cx));
+        let staged = cx
+            .background_spawn(async move {
+                let temp = std::env::temp_dir().join(format!(
+                    "{}-update-{}",
+                    browser::product::PRODUCT,
+                    std::process::id()
+                ));
+                native::stage(install, &release, native::host_glibc().as_deref(), &temp)
+            })
+            .await;
+        cx.update(|cx| match staged {
+            Ok(()) => updates::changed(Stage::Ready(Some(version)), cx),
+            Err(error) => {
+                log!("browser: update didn't stage: {error}");
+                updates::changed(Stage::Failed { found: true }, cx);
+            }
+        });
+    })
+    .detach();
+}
+
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn relaunch_native(install: &updates::native::Install) -> bool {
+    if let Err(error) = updates::native::swap(install) {
+        log!("browser: update didn't swap in: {error}");
+        return false;
+    }
+    let lock = std::path::Path::new(&profile_dir()).join("SingletonLock");
+    match updates::native::relaunch(install, &lock) {
+        Ok(()) => true,
+        Err(error) => {
+            log!("browser: no relaunch: {error}");
+            false
+        }
     }
 }

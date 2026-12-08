@@ -2,6 +2,8 @@ use std::rc::Rc;
 
 use gpui::{App, Context, Global, SharedString, Subscription};
 
+pub mod native;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Updater {
     #[default]
