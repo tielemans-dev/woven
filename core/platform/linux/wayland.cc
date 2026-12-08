@@ -168,8 +168,11 @@ bool IsTiled(views::Widget* widget) {
     return false;
   }
   auto* host = static_cast<aura::WindowTreeHostPlatform*>(widget->GetNativeWindow()->GetHost());
+  if (!host || !host->platform_window()) {
+    return false;
+  }
   const ui::WindowTiledEdges edges =
-      static_cast<wl::WaylandWindow*>(host->platform_window())->applied_state().tiled_edges;
+      static_cast<ui::WaylandWindow*>(host->platform_window())->applied_state().tiled_edges;
   return edges.left || edges.right || edges.top || edges.bottom;
 }
 
