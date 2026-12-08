@@ -381,7 +381,10 @@ async function walk() {
   if (await js(`!!document.querySelector(".clips .enlarge")`)) {
     await js(`document.querySelector(".clips .enlarge").scrollIntoView({ block: "center" })`);
     await js(`document.querySelector(".clips .enlarge").click()`);
-    await sleep(900);
+    // Software-decoded video can start late: wait for it to play, up to a deadline, not a fixed sleep.
+    await js(
+      `new Promise((done) => { const end = Date.now() + 10000; const tick = () => { const d = document.querySelector(".view"), v = d && d.querySelector("video"); if ((d && d.open && v && !v.paused && v.currentTime > 0) || Date.now() > end) done(); else setTimeout(tick, 50); }; tick(); })`,
+    );
     log.view = await js(
       `(() => { const d = document.querySelector(".view"), v = d.querySelector("video"); return { open: d.open, size: v && (${box})(v).slice(2), playing: v && !v.paused, screen: [innerWidth, innerHeight] }; })()`,
     );
