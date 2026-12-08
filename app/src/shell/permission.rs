@@ -2,8 +2,8 @@ use std::{cell::Cell, rc::Rc};
 
 use crate::tokens::shell::NAV;
 use gpui::{
-    Bounds, Context, Div, FontWeight, Pixels, SharedString, Stateful, canvas, div, prelude::*, px,
-    svg,
+    App, Bounds, Context, Div, FontWeight, Pixels, SharedString, Stateful, canvas, div, prelude::*,
+    px, svg,
 };
 
 use super::{
@@ -53,6 +53,7 @@ impl Shell {
         self.note_waits(tab, cx);
         if tab == self.selected && changed {
             self.question_settling.replace(None);
+            self.question_focus = None;
         }
         if tab == self.selected && self.question().is_some() && self.can_reveal() {
             self.set_revealed(true, cx);
@@ -72,10 +73,71 @@ impl Shell {
             return;
         }
         if self.questions.remove(&tab).is_some() {
+            self.question_focus = None;
             self.note_waits(tab, cx);
             self.browser.answer_permission(tab, answer, cx);
             cx.notify();
         }
+    }
+
+    fn question_shown(&self) -> bool {
+        self.little.is_some() && self.question().is_some()
+    }
+
+    fn question_settled(&self, cx: &App) -> bool {
+        (self.question_settling.borrow().as_ref())
+            .is_some_and(|(shown, settling)| *shown == self.selected && settling.settled(cx))
+    }
+
+    pub fn question_key(&mut self, keystroke: &str, cx: &mut Context<Self>) -> bool {
+        if !self.question_shown() {
+            return false;
+        }
+        match keystroke {
+            "escape" => self.answer(Answer::Dismiss, cx),
+            "tab" | "shift-tab" if self.question_settled(cx) => {
+                self.step_question_focus(keystroke == "shift-tab", cx)
+            }
+            "enter" => match self.question_focus {
+                Some(answer) => self.answer(answer, cx),
+                None => return false,
+            },
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn question_takes_focus_from(
+        &mut self,
+        tab: u64,
+        reverse: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let takes = tab == self.selected
+            && self.question_shown()
+            && self.question_focus.is_none()
+            && self.question_settled(cx);
+        if takes {
+            self.step_question_focus(reverse, cx);
+        }
+        takes
+    }
+
+    fn step_question_focus(&mut self, reverse: bool, cx: &mut Context<Self>) {
+        let (first, last) = match reverse {
+            false => (Answer::Block, Answer::Allow),
+            true => (Answer::Allow, Answer::Block),
+        };
+        self.question_focus = match self.question_focus {
+            None => Some(first),
+            Some(at) if at == first => Some(last),
+            Some(_) => None,
+        };
+        match self.question_focus {
+            Some(_) => self.take_keyboard(cx),
+            None => self.hold_keyboard_for_page(cx),
+        }
+        cx.notify();
     }
 
     pub(super) fn question_card(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
@@ -95,7 +157,13 @@ impl Shell {
         }
         drop(settling);
         let button = |id: &'static str, label: &'static str, answer: Answer| {
+            let ring = match self.question_focus == Some(answer) {
+                true => self.palette.accent,
+                false => gpui::transparent_black().into(),
+            };
             card_button(&self.palette, id, label)
+                .border_2()
+                .border_color(ring)
                 .on_click(cx.listener(move |shell, _, _, cx| shell.answer(answer, cx)))
         };
         let close = card_close(&self.palette, "question-close")

@@ -889,3 +889,123 @@ fn the_bar_opens_a_third_of_the_way_down_across_the_window(cx: &mut TestAppConte
         "the token isn't a third"
     );
 }
+
+fn asked(cx: &mut TestAppContext) -> (Entity<Shell>, &mut gpui::VisualTestContext, Rc<Recorder>) {
+    use crate::shell::Question;
+    let (shell, cx, host) = drawn_little(cx);
+    cx.update(|window, cx| window.focus(&shell.read(cx).focus_handle.clone(), cx));
+    shell.update(cx, |shell, cx| {
+        let question = Question {
+            site: "signin.example".into(),
+            permissions: vec!["Use your camera".into()],
+        };
+        shell.set_question(10, Some(question), cx);
+    });
+    cx.run_until_parked();
+    host.take();
+    (shell, cx, host)
+}
+
+fn answers(host: &Recorder) -> Vec<String> {
+    (host.take().into_iter())
+        .filter(|call| call.starts_with("answer "))
+        .collect()
+}
+
+#[gpui::test]
+fn the_question_takes_the_keyboard_only_after_its_guard(cx: &mut TestAppContext) {
+    use crate::settling::SETTLING;
+    let (shell, cx, host) = asked(cx);
+    cx.simulate_keystrokes("tab enter");
+    assert_eq!(shell.read_with(cx, |shell, _| shell.question_focus), None);
+    assert_eq!(answers(&host), Vec::<String>::new());
+    cx.executor().advance_clock(SETTLING);
+    cx.simulate_keystrokes("tab");
+    assert_eq!(
+        shell.read_with(cx, |shell, _| shell.question_focus),
+        Some(crate::shell::Answer::Block)
+    );
+    cx.simulate_keystrokes("enter");
+    assert_eq!(answers(&host), ["answer 10 Block"]);
+}
+
+#[gpui::test]
+fn enter_with_nothing_focused_answers_nothing(cx: &mut TestAppContext) {
+    use crate::settling::SETTLING;
+    let (shell, cx, host) = asked(cx);
+    cx.executor().advance_clock(SETTLING);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(answers(&host), Vec::<String>::new());
+    assert!(shell.read_with(cx, |shell, _| shell.question().is_some()));
+}
+
+#[gpui::test]
+fn tab_walks_block_then_allow_then_back_out_and_enter_presses_the_focused_one(
+    cx: &mut TestAppContext,
+) {
+    use crate::settling::SETTLING;
+    use crate::shell::Answer;
+    let (shell, cx, host) = asked(cx);
+    cx.executor().advance_clock(SETTLING);
+    let focus = |cx: &mut gpui::VisualTestContext| shell.read_with(cx, |s, _| s.question_focus);
+    cx.simulate_keystrokes("tab");
+    assert_eq!(focus(cx), Some(Answer::Block));
+    cx.simulate_keystrokes("tab");
+    assert_eq!(focus(cx), Some(Answer::Allow));
+    cx.simulate_keystrokes("shift-tab");
+    assert_eq!(focus(cx), Some(Answer::Block));
+    cx.simulate_keystrokes("tab tab");
+    assert_eq!(focus(cx), None, "the ring leaves the card for the page");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(answers(&host), Vec::<String>::new());
+    cx.simulate_keystrokes("tab tab enter");
+    assert_eq!(answers(&host), ["answer 10 Allow"]);
+}
+
+#[gpui::test]
+fn escape_dismisses_even_inside_the_guard(cx: &mut TestAppContext) {
+    let (shell, cx, host) = asked(cx);
+    cx.simulate_keystrokes("escape");
+    assert_eq!(answers(&host), ["answer 10 Dismiss"]);
+    assert!(shell.read_with(cx, |shell, _| shell.question().is_none()));
+}
+
+#[gpui::test]
+fn tabbing_out_of_a_focused_page_reaches_the_card_after_its_guard(cx: &mut TestAppContext) {
+    use crate::settling::SETTLING;
+    use crate::shell::Answer;
+    let (shell, cx, host) = asked(cx);
+    let leave = |cx: &mut gpui::VisualTestContext, reverse| {
+        shell.update(cx, |shell, cx| shell.tab_focus_leaving(10, reverse, cx))
+    };
+    assert!(!leave(cx, false), "inside the guard the page keeps its tab");
+    cx.executor().advance_clock(SETTLING);
+    assert!(leave(cx, true));
+    assert_eq!(
+        shell.read_with(cx, |shell, _| shell.question_focus),
+        Some(Answer::Allow)
+    );
+    assert!(host.take().iter().any(|call| call == "focus ui"));
+    let escaped = shell.update(cx, |shell, cx| shell.question_key("escape", cx));
+    assert!(escaped);
+    assert_eq!(answers(&host), ["answer 10 Dismiss"]);
+}
+
+#[gpui::test]
+fn a_regular_window_has_no_card_so_it_takes_no_keys(cx: &mut TestAppContext) {
+    use crate::shell::Question;
+    let host = Rc::new(Recorder::default());
+    let browser = host.clone();
+    let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(browser, cx));
+    shell.update(cx, |shell, cx| {
+        shell.set_tabs(1, Vec::new(), vec![10], Vec::new(), Folders::default(), cx);
+        shell.set_selected(10, cx);
+        let permissions = vec!["Use your camera".into()];
+        let question = Question {
+            site: "a.example".into(),
+            permissions,
+        };
+        shell.set_question(10, Some(question), cx);
+        assert!(!shell.question_key("escape", cx));
+    });
+}

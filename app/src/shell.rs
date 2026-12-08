@@ -1014,6 +1014,7 @@ pub struct Shell {
     circle_exit: Option<new_space::CircleExit>,
     questions: HashMap<u64, Question>,
     question_drawn: Rc<Cell<Option<Bounds<Pixels>>>>,
+    question_focus: Option<Answer>,
     question_settling: RefCell<Option<(u64, crate::settling::Settling)>>,
     choosers: HashMap<u64, chooser::Asked>,
     pairs: HashMap<u64, pair::Pairing>,
@@ -1255,6 +1256,7 @@ impl Shell {
             circle_exit: None,
             questions: HashMap::new(),
             question_drawn: Rc::default(),
+            question_focus: None,
             choosers: HashMap::new(),
             pairs: HashMap::new(),
             pair_wants_keyboard: false,
@@ -3137,6 +3139,22 @@ impl Render for Shell {
             }))
             .on_action(cx.listener(|shell, _: &crate::text_input::Redo, _, cx| {
                 shell.redo(cx);
+            }))
+            .on_key_down(cx.listener(|shell, event: &gpui::KeyDownEvent, _, cx| {
+                let pressed = &event.keystroke;
+                let modifiers = pressed.modifiers;
+                let plain = !(modifiers.control
+                    || modifiers.alt
+                    || modifiers.platform
+                    || modifiers.function);
+                let keystroke = match (plain, modifiers.shift) {
+                    (false, _) => return,
+                    (true, false) => pressed.key.clone(),
+                    (true, true) => format!("shift-{}", pressed.key),
+                };
+                if shell.question_key(&keystroke, cx) {
+                    cx.stop_propagation();
+                }
             }))
             .size_full()
             .relative()

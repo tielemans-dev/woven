@@ -57,6 +57,10 @@ class AgentPage : public content::WebContentsObserver,
             base::OnceCallback<void(bool)> put);
 
   static void Asked(content::WebContents* contents, int64_t load, bool opened);
+  // A certificate or Safe Browsing warning has the tab: an agent may look, never get past it.
+  static bool ShowsInterstitial(content::WebContents* contents);
+  // The refusal's trace line and activity-log entry, shared by every way an agent might try.
+  static void RefuseOnInterstitial(const char* agent, bc_id tab, const char* action, const std::string& why);
   static void PageTaken(bc_id tab, int64_t load);
   static void ClosingNotSecure(bc_id tab, bool closing);
 

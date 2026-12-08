@@ -30,6 +30,7 @@
 #include "base/time/time.h"
 #include "browser_core/agent_autofill.h"
 #include "browser_core/agent_file_field.h"
+#include "browser_core/agent_interstitial_rule.h"
 #include "browser_core/agent_job_voter.h"
 #include "browser_core/agent_permissions.h"
 #include "browser_core/agent_session.h"
@@ -51,6 +52,7 @@
 #include "components/autofill/core/browser/filling/filling_product.h"
 #include "components/autofill/core/browser/suggestions/suggestion_hiding_reason.h"
 #include "components/performance_manager/public/performance_manager.h"
+#include "components/security_interstitials/content/security_interstitial_tab_helper.h"
 #include "content/public/browser/browser_accessibility_state.h"
 #include "components/viz/common/frame_sinks/copy_output_result.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
@@ -370,6 +372,29 @@ std::string ChoiceSelector(std::string_view kind, const std::optional<std::strin
 }
 
 constexpr int kFill = -1;
+
+const char* ActionName(int action) {
+  switch (action) {
+    case BC_AGENT_PAGE_CLICK:
+      return "click";
+    case BC_AGENT_PAGE_TYPE:
+    case BC_AGENT_PAGE_TYPE_SUBMIT:
+    case kFill:
+      return "type";
+    case BC_AGENT_PAGE_KEY:
+      return "press_key";
+    case BC_AGENT_PAGE_SCROLL_DOWN:
+    case BC_AGENT_PAGE_SCROLL_UP:
+    case BC_AGENT_PAGE_SCROLL_TO:
+      return "scroll";
+    case BC_AGENT_PAGE_SELECT:
+      return "select_option";
+    case BC_AGENT_PAGE_FILE_FIELD:
+      return "upload";
+    default:
+      return "act";
+  }
+}
 
 constexpr char kFieldGone[] = "The element isn't on the page any more. Take a new snapshot.";
 
@@ -739,6 +764,17 @@ void AgentPage::Run() {
   const bool history = action == BC_AGENT_PAGE_BACK || action == BC_AGENT_PAGE_FORWARD;
   if (!history && !IsWebPage()) {
     FailNotWebPage();
+    return;
+  }
+  const bool looks = action == BC_AGENT_PAGE_SNAPSHOT || action == BC_AGENT_PAGE_SCREENSHOT ||
+                     action == BC_AGENT_PAGE_QUIET || action == BC_AGENT_PAGE_BACK;
+  if (std::optional<std::string> why =
+          InterstitialRefusal(ShowsInterstitial(&GetWebContents()),
+                              looks ? InterstitialAct::kLook : InterstitialAct::kInput)) {
+    const Space* space = Space::Holding(tab_);
+    RefuseOnInterstitial(space && space->agent() ? space->agent()->id.c_str() : job_->agent.c_str(),
+                         tab_, ActionName(action), *why);
+    Fail(*std::move(why));
     return;
   }
   const int slot = SlotOfElement(job_->element);
@@ -3340,6 +3376,30 @@ void AgentPage::CoveredBy(int slot,
 bool AgentPage::KeysInExtension() {
   content::RenderFrameHost* focused = GetWebContents().GetFocusedFrame();
   return focused && !IsWebFrame(focused);
+}
+
+bool AgentPage::ShowsInterstitial(content::WebContents* contents) {
+  auto* helper =
+      contents ? security_interstitials::SecurityInterstitialTabHelper::FromWebContents(contents)
+               : nullptr;
+  return helper && helper->IsDisplayingInterstitial();
+}
+
+void AgentPage::RefuseOnInterstitial(const char* agent,
+                                     bc_id tab,
+                                     const char* action,
+                                     const std::string& why) {
+  LOG(ERROR) << "browser: agent " << (agent ? agent : "") << " " << action << " on " << tab
+             << " refused: a certificate or Safe Browsing warning";
+  if (Host().agent_activity) {
+    const bc_agent_activity entry = {
+        .agent = agent ? agent : "",
+        .tab = tab,
+        .action = action,
+        .refused = why.c_str(),
+    };
+    Host().agent_activity(Host().context, &entry);
+  }
 }
 
 void AgentPage::RefuseExtension(std::string why) {

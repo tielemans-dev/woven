@@ -13,7 +13,10 @@ pub(super) struct PageEnds {
 }
 
 impl Shell {
-    pub fn tab_focus_leaving(&mut self, tab: u64, _reverse: bool, cx: &mut Context<Self>) -> bool {
+    pub fn tab_focus_leaving(&mut self, tab: u64, reverse: bool, cx: &mut Context<Self>) -> bool {
+        if self.question_takes_focus_from(tab, reverse, cx) {
+            return true;
+        }
         if !self.ring_reaches(tab) {
             log!("browser: tab {tab} focus left its page with no row to ring");
             return false;

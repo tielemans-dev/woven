@@ -244,6 +244,14 @@ fn key_before_page(tab: bc::bc_id, key: *const bc::bc_key) -> (bool, &'static st
     if let Some(kept) = link_card_key(tab, unsafe { &*key }) {
         return (kept, "link card");
     }
+    if keystroke(unsafe { &*key }) == "escape"
+        && update_tab_window(tab, |shell, cx| {
+            tab == shell.selected() && shell.question_key("escape", cx)
+        })
+        .unwrap_or(false)
+    {
+        return (true, "permission card");
+    }
     if let Some(lost) = link_preview_key(tab, key, true) {
         return (lost, "link preview");
     }

@@ -15,6 +15,7 @@
 #include "browser_core/agent_autofill.h"
 #include "browser_core/agent_close.h"
 #include "browser_core/agent_file_field.h"
+#include "browser_core/agent_interstitial_rule.h"
 #include "browser_core/agent_page.h"
 #include "browser_core/agent_permissions.h"
 #include "browser_core/agent_request.h"
@@ -507,6 +508,12 @@ bool bc_agent_navigate(const char* agent, bc_id tab, const char* url) {
   const GURL target(url ? url : "");
   if (!agent || !browser_core::Space::AgentMayAct(agent, tab) || browser_core::IsHeld(tab) ||
       !target.SchemeIsHTTPOrHTTPS() || !browser_core::Window::PageOf(tab)) {
+    return false;
+  }
+  if (std::optional<std::string> why = browser_core::InterstitialRefusal(
+          browser_core::AgentPage::ShowsInterstitial(browser_core::Window::PageOf(tab)),
+          browser_core::InterstitialAct::kNavigate)) {
+    browser_core::AgentPage::RefuseOnInterstitial(agent, tab, "navigate", *why);
     return false;
   }
   int64_t load = 0;
