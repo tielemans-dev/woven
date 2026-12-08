@@ -483,6 +483,9 @@ impl Shell {
     }
 
     pub fn option_tapped(&mut self, cx: &mut Context<Self>) {
+        if self.alt_keys_menu {
+            return self.alt_tapped(cx);
+        }
         if !self.browser.option_reveals_sidebar() {
             return;
         }
@@ -744,6 +747,7 @@ mod tests {
         use crate::shell::drag::detents::shell_with;
         let (shell, host) = shell_with(cx, &[], &[1], Default::default());
         let revealed = |cx: &mut TestAppContext| shell.read_with(cx, |shell, _| shell.revealed);
+        shell.update(cx, |shell, _| shell.alt_keys_menu = false);
         shell.update(cx, |shell, cx| shell.option_tapped(cx));
         assert!(!revealed(cx), "the docked sidebar came out");
         shell.update(cx, |shell, cx| {

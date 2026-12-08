@@ -120,3 +120,76 @@ fn about_and_quit_are_found_by_the_products_name() {
         );
     }
 }
+
+fn tap_alt(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
+    shell.update(cx, |shell, cx| shell.option_tapped(cx));
+    cx.run_until_parked();
+}
+
+fn on_windows(shell: &Entity<Shell>, cx: &mut VisualTestContext) {
+    shell.update(cx, |shell, _| shell.alt_keys_menu = true);
+}
+
+#[gpui::test]
+fn lone_alt_on_windows_keys_the_menu_from_the_page_and_gives_it_back(cx: &mut TestAppContext) {
+    let (shell, cx, host) = window(cx, true);
+    on_windows(&shell, cx);
+    host.page_keys.set(Some(true));
+    host.take();
+    tap_alt(&shell, cx);
+    assert_eq!(shell.read_with(cx, |shell, _| shell.keyed_menu), Some(true));
+    assert!(host.take().contains(&"focus ui".to_owned()));
+    tap_alt(&shell, cx);
+    assert!(!keyed(&shell, cx), "a second Alt kept the menu's stop");
+    assert!(host.take().contains(&"focus page".to_owned()));
+}
+
+#[gpui::test]
+fn lone_alt_on_windows_from_the_sidebar_leaves_the_keyboard_there(cx: &mut TestAppContext) {
+    let (shell, cx, host) = window(cx, true);
+    on_windows(&shell, cx);
+    host.page_keys.set(Some(false));
+    tap_alt(&shell, cx);
+    assert_eq!(
+        shell.read_with(cx, |shell, _| shell.keyed_menu),
+        Some(false)
+    );
+    host.take();
+    tap_alt(&shell, cx);
+    assert!(!keyed(&shell, cx));
+    assert!(!host.take().contains(&"focus page".to_owned()));
+}
+
+#[gpui::test]
+fn lone_alt_on_windows_brings_a_hidden_sidebar_out_to_its_menu(cx: &mut TestAppContext) {
+    let (shell, cx, _) = window(cx, true);
+    on_windows(&shell, cx);
+    shell.update(cx, |shell, _| shell.sidebar_hidden = true);
+    tap_alt(&shell, cx);
+    assert!(keyed(&shell, cx));
+    shell.read_with(cx, |shell, _| {
+        assert!(!shell.sidebar_hidden, "the menu's stop stayed hidden");
+        assert!(!shell.revealed, "Alt revealed the sidebar instead");
+    });
+}
+
+#[gpui::test]
+fn option_off_windows_still_reveals_and_keys_no_menu(cx: &mut TestAppContext) {
+    let (shell, cx, _) = window(cx, true);
+    shell.update(cx, |shell, _| {
+        shell.alt_keys_menu = false;
+        shell.sidebar_hidden = true;
+    });
+    tap_alt(&shell, cx);
+    assert!(!keyed(&shell, cx));
+    assert!(shell.read_with(cx, |shell, _| shell.revealed));
+}
+
+#[gpui::test]
+fn alt_keys_the_menu_only_on_windows(cx: &mut TestAppContext) {
+    let (shell, cx, _) = window(cx, false);
+    assert_eq!(
+        shell.read_with(cx, |shell, _| shell.alt_keys_menu),
+        cfg!(windows)
+    );
+}

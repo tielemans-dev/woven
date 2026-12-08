@@ -27,6 +27,15 @@ impl Shell {
         cx.notify();
     }
 
+    pub(super) fn alt_tapped(&mut self, cx: &mut Context<Self>) {
+        let from_page = self
+            .browser
+            .page_has_keyboard(cx)
+            .unwrap_or(self.page_keyboard.is_some());
+        log!("browser: alt tapped");
+        self.focus_menu(from_page, cx);
+    }
+
     pub(super) fn give_back_menu_keys(&mut self, why: &str, cx: &mut Context<Self>) {
         if self.leave_menu_keys(why, cx) == Some(true) {
             self.browser.focus_page(cx);
