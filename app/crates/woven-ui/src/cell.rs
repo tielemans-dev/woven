@@ -89,6 +89,7 @@ pub struct Cell {
     label: SharedString,
     cue: Option<(SharedString, u32)>,
     look: Look,
+    keyed: bool,
     reveal: f32,
     on_click: Option<OnClick>,
     on_press: Option<OnPress>,
@@ -111,6 +112,7 @@ impl Cell {
             label: label.into(),
             cue: None,
             look: Look::Plain,
+            keyed: false,
             reveal: 1.,
             on_click: None,
             on_press: None,
@@ -125,6 +127,11 @@ impl Cell {
 
     pub fn look(mut self, look: Look) -> Self {
         self.look = look;
+        self
+    }
+
+    pub fn keyed(mut self, keyed: bool) -> Self {
+        self.keyed = keyed;
         self
     }
 
@@ -256,15 +263,15 @@ impl RenderOnce for Cell {
                         }),
                 )
             });
-        let cell = match self.look {
-            Look::Lifted => cell
-                .bg(rgba(theme.lift))
-                .shadow(crate::glass::lifted(theme)),
-            Look::Well => cell
-                .bg(rgba(theme.well))
-                .shadow(crate::glass::recessed(theme)),
-            Look::Plain | Look::Quiet => cell,
+        let (cell, mut shadows) = match self.look {
+            Look::Lifted => (cell.bg(rgba(theme.lift)), crate::glass::lifted(theme)),
+            Look::Well => (cell.bg(rgba(theme.well)), crate::glass::recessed(theme)),
+            Look::Plain | Look::Quiet => (cell, Vec::new()),
         };
+        if self.keyed {
+            shadows.push(crate::skin::ring_shadow(theme.ink));
+        }
+        let cell = cell.when(!shadows.is_empty(), |cell| cell.shadow(shadows));
         let cell = match self.on_press {
             Some(on_press) => cell.on_mouse_down(MouseButton::Left, on_press),
             None => cell,

@@ -106,6 +106,20 @@ else
       fail "with the sidebar's keyboard, $screen_reader doesn't hear one node of ilo's window as focused: $keyed"
     awk '$1 == 0 { window = $0 } / focused( |$)/ { print window; exit }' "$keyed" | grep -q ' active' ||
       fail "the node $screen_reader hears as focused isn't in the active window: $keyed"
+    grep -q " $tab \"Docs\" $shown focused id=tab-$a\$" "$keyed" ||
+      fail "with the sidebar's keyboard, $screen_reader doesn't hear the keyed row, Docs, as focused: $keyed"
+    send key up
+    expect '^browser: sidebar keyed 0$' "↑ from Docs didn't key New Tab"
+    moved="$out/access-focus-new-tab.txt"
+    for _ in $(seq 50); do
+      read_tree "" > "$moved"
+      grep -q " $button \"New Tab\" focused id=new-tab\$" "$moved" && break
+      sleep 0.1
+    done
+    grep -q " $button \"New Tab\" focused id=new-tab\$" "$moved" ||
+      fail "↑ didn't move $screen_reader's focus to the keyed row, New Tab: $moved"
+    [ "$(grep -c ' focused\( \|$\)' "$moved")" = 1 ] ||
+      fail "after ↑, $screen_reader hears more than one node as focused: $moved"
     send click $page_point
     focused_lines 0 "$out/access-focus-back.txt" ||
       fail "a click in the page didn't take $screen_reader's focus out of ilo's window: $out/access-focus-back.txt"
@@ -319,46 +333,33 @@ if ! grep -q '^accessibility: skipped' "$tree"; then
   fi
   pid=$!
   exec 3> "$out/drive"
-  await '^browser: onboarding started$' || fail "the onboarding didn't start"
-  first_step=$(onboarding_steps | cut -d' ' -f1)
-  step_settled "$first_step" "the onboarding's first step, $first_step, didn't draw"
-  case $first_step in
-    1) title=$product main=Continue ;;
-    2) title="Your assistants" main= ;;
-    4) title="Your first Space" main=Next ;;
-    *) fail "the onboarding's first step was $first_step, which an empty home can't make" ;;
-  esac
-  intro="$out/access-first-step.txt"
+  await '^browser: onboarding window opened$' || fail "the onboarding didn't open its window"
+  title="The web, without the noise."
+  intro="$out/access-onboarding.txt"
   read_tree "$dialog \"$title\"" > "$intro"
   grep -q " $dialog \"$title\"" "$intro" ||
-    fail "the first step, $first_step, isn't a dialog called by its title, $title: $intro"
-  [ -z "$main" ] || grep -q " $button \"$main\"" "$intro" ||
-    fail "the first step's $main isn't a button: $intro"
-  [ "$first_step" != 1 ] || grep -q " $button \"Not Now\"" "$intro" ||
-    fail "the Welcome's Not Now isn't a button: $intro"
-  walk_steps 4
-  colour="$out/access-colour.txt"
-  read_tree "$radio_group \"Palettes\"" > "$colour"
-  grep -q " $dialog \"Your first Space\"" "$colour" ||
-    fail "Your first Space isn't a dialog called by its title: $colour"
-  [ "$(grep -c " $dialog \"" "$colour")" = 1 ] ||
-    fail "the step it left is still a dialog: $colour"
-  grep -q " $button \"Next\"" "$colour" || fail "Next isn't a button: $colour"
-  ! grep -q " $button \"Skip\"" "$colour" || fail "Your first Space has a Skip, which it never shows: $colour"
-  palettes=$(under "$radio_group \"Palettes\"" "$colour" | grep " $radio \"[^\"]" || true)
-  [ "$(echo "$palettes" | grep -c .)" -ge 2 ] || fail "the palettes aren't radio buttons in Palettes: $colour"
-  echo "$palettes" | grep -q " $radio \"Dusk\" $picked" ||
-    fail "the drawn palette, Dusk, isn't read as picked: $colour"
-  next=$(echo "$palettes" | grep -A1 " $radio \"Dusk\"" | sed -n '2s/^[^"]*"\([^"]*\)".*/\1/p')
-  [ -n "$next" ] || fail "no palette after Dusk: $colour"
-  send key right
-  picked_tree="$out/access-colour-picked.txt"
-  read_tree "$radio \"$next\" $picked" > "$picked_tree"
-  grep -q " $radio \"$next\" $picked" "$picked_tree" ||
-    fail "→ didn't read as picking the palette after Dusk, $next: $picked_tree"
+    fail "the onboarding's Welcome isn't a dialog called by its title, $title: $intro"
+  for name in "Sign in to sync" "Start without an account" "Self-hosted sync"; do
+    grep -q " $button \"$name\"" "$intro" || fail "the Welcome's $name isn't a button: $intro"
+  done
+  heard="its buttons by name"
+  if [ "$(uname)" = Linux ]; then
+    send key tab
+    tabbed="$out/access-onboarding-tab.txt"
+    for _ in $(seq 50); do
+      read_tree "" > "$tabbed"
+      grep -q " $button \"Sign in to sync\" focused" "$tabbed" && break
+      sleep 0.1
+    done
+    grep -q " $button \"Sign in to sync\" focused" "$tabbed" ||
+      fail "⇥ in the onboarding didn't give $screen_reader's focus to its first button, Sign in to sync: $tabbed"
+    [ "$(grep -c ' focused\( \|$\)' "$tabbed")" = 1 ] ||
+      fail "after ⇥ in the onboarding, $screen_reader hears more than one node as focused: $tabbed"
+    heard="$heard, and ⇥ focuses Sign in to sync. Tree after ⇥: $tabbed"
+  fi
   exec 3>&-
   quit
-  echo "ok: $screen_reader reads the onboarding's first step, $first_step, as a dialog called by its title, $title${main:+, with its $main button}, Your first Space as a dialog called by its title with Next and no Skip, and its $(echo "$palettes" | grep -c .) palettes as radio buttons in Palettes, $next picked by →. Trees: $intro, $colour, $picked_tree"
+  echo "ok: $screen_reader reads the onboarding's Welcome as a dialog called by its title, $title, with $heard. Tree: $intro"
 fi
 [ -z "${buses:-}" ] || kill $buses 2> /dev/null || true
 buses=

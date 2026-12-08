@@ -238,6 +238,7 @@ pub(super) fn snapshot(
         archive: archive(shell.archive()),
         window_width: viewport.width.into(),
         window_buttons: shell.window_controls_wanted(),
+        keyed: shell.keyed(),
         ..tabs.woven(agents)
     };
     keep_pinned_shut(&mut snapshot, shut);

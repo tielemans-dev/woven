@@ -925,6 +925,7 @@ impl WovenShell {
             SharedString::from(tab.title.to_string()),
         )
         .look(look)
+        .keyed(self.snapshot().keyed == Some(id))
         .reveal(morph.alpha());
         let cell = match self.snapshot().on_call(id) {
             true => cell.cue(CALL_MARK, theme.signal),
@@ -981,6 +982,7 @@ impl WovenShell {
             let id = tab.id;
             let rect = grid.cell_rect_in(at, count);
             let selected = tab.id == self.snapshot().selected;
+            let keyed = self.snapshot().keyed == Some(tab.id);
             let favorite: gpui::ElementId = ("woven-favorite", tab.id).into();
             let probed = crate::probe::track_id(&favorite, tab.title.clone());
             noted(&tab.title);
@@ -1000,8 +1002,18 @@ impl WovenShell {
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(rgba(theme.ink))
                 .map(|cell| match selected {
-                    true => cell.bg(rgba(theme.lift)).shadow(lifted(theme)),
+                    true => cell.bg(rgba(theme.lift)),
                     false => cell.hover(|cell| cell.bg(rgba(theme.fill))),
+                })
+                .map(|cell| {
+                    let mut shadows = match selected {
+                        true => lifted(theme),
+                        false => Vec::new(),
+                    };
+                    if keyed {
+                        shadows.push(crate::skin::ring_shadow(theme.ink));
+                    }
+                    cell.when(!shadows.is_empty(), |cell| cell.shadow(shadows))
                 })
                 .child(tab_icon(
                     theme,
@@ -1145,6 +1157,7 @@ impl WovenShell {
                         Icon::Folder,
                         folder.name.to_string(),
                     )
+                    .keyed(snapshot.keyed == Some(id))
                     .reveal(alpha)
                     .cue(folder.tabs.len().to_string(), theme.ink3)
                     .on_click(cx.listener(move |shell, _, _, cx| {
@@ -1176,6 +1189,7 @@ impl WovenShell {
         let new_tab = div().id("woven-new-tab-row").flex_none().child(
             Cell::new("woven-new-tab", theme, width, Icon::Plus, "New Tab")
                 .look(Look::Quiet)
+                .keyed(snapshot.keyed == Some(model::NEW_TAB))
                 .reveal(alpha)
                 .cue("⌘T", theme.ink3)
                 .on_click(cx.listener(|shell, _, _, cx| shell.act(SheetAction::NewTab, cx))),

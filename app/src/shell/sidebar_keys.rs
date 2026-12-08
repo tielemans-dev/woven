@@ -1,6 +1,6 @@
-use gpui::{App, Context, KeyBinding, actions};
+use gpui::{App, Context, Div, KeyBinding, Stateful, Window, actions, div, prelude::*};
 
-use super::{Shell, Slot};
+use super::{Command, Run, Shell, Slot};
 
 pub(super) const CONTEXT: &str = "SidebarKeys";
 
@@ -36,7 +36,7 @@ pub(super) fn bind(cx: &mut App) {
 
 impl Shell {
     pub(super) fn focus_sidebar(&mut self, cx: &mut Context<Self>) {
-        if !self.dock(cx) && self.sidebar_hidden {
+        if !self.browser.woven_active() && !self.dock(cx) && self.sidebar_hidden {
             self.toggle_sidebar(cx);
         }
         let rows = self.key_rows();
@@ -46,7 +46,23 @@ impl Shell {
             return;
         };
         self.take_keyboard(cx);
+        self.focus_keys = true;
         self.key_row(row, cx);
+    }
+
+    pub(super) fn rail_shown(&self) -> bool {
+        self.browser.woven_active() || !self.sidebar_hidden
+    }
+
+    pub fn keyed(&self) -> Option<u64> {
+        self.keyed
+    }
+
+    pub(super) fn tab_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.focus_handle.is_focused(window) {
+            return cx.propagate();
+        }
+        self.run(Command::FocusSidebar, "tab", cx);
     }
 
     pub(super) fn key_row(&mut self, row: u64, cx: &mut Context<Self>) {
@@ -75,11 +91,162 @@ impl Shell {
         .concat()
     }
 
+    fn key_step(&mut self, down: bool, cx: &mut Context<Self>) {
+        let rows = self.key_rows();
+        let Some(keyed) = self.keyed else {
+            return cx.propagate();
+        };
+        let next = match rows.iter().position(|&each| each == keyed) {
+            Some(at) if down => rows.get(at + 1),
+            Some(at) => at.checked_sub(1).and_then(|at| rows.get(at)),
+            None => rows.first(),
+        };
+        if let Some(&row) = next {
+            self.key_row(row, cx);
+        }
+    }
+
+    pub(super) fn folder_open(&self, folder: u64) -> bool {
+        self.shown_space()
+            .is_some_and(|space| space.is_open(folder))
+    }
+
+    pub(super) fn key_fold(&mut self, folder: u64, open: bool, cx: &mut Context<Self>) {
+        if self.folder_open(folder) == open {
+            return;
+        }
+        log!("browser: command toggle-folder via sidebar keys");
+        self.folding = Some(open);
+        self.browser.set_folder_open(folder, open, cx);
+        cx.notify();
+    }
+
+    fn key_open(&mut self, cx: &mut Context<Self>) {
+        let Some(keyed) = self.keyed else {
+            return cx.propagate();
+        };
+        if self.is_folder(keyed) {
+            self.key_fold(keyed, true, cx);
+        }
+    }
+
+    fn key_out(&mut self, cx: &mut Context<Self>) {
+        let Some(keyed) = self.keyed else {
+            return cx.propagate();
+        };
+        if self.is_folder(keyed) && self.folder_open(keyed) {
+            return self.key_fold(keyed, false, cx);
+        }
+        let holder = self.shown_space().map_or(0, |space| space.folder_of(keyed));
+        if holder != 0 {
+            self.key_row(holder, cx);
+        }
+    }
+
+    fn key_run(&mut self, run: &Run, cx: &mut Context<Self>) {
+        if run.0 == Command::FocusSidebar && self.keyed.is_some() {
+            self.leave_keys("focus-sidebar", cx);
+            return self.browser.focus_page(cx);
+        }
+        let Some(row) = self.keyed.filter(|_| run.0 == Command::CloseTab) else {
+            return cx.propagate();
+        };
+        if row == NEW_TAB || self.is_folder(row) {
+            return;
+        }
+        let rows = self.key_rows();
+        let goes = self.today().contains(&row);
+        log!("browser: command close-tab via sidebar keys");
+        self.close_tab(row, true, cx);
+        if goes {
+            let left: Vec<u64> = rows.iter().copied().filter(|&each| each != row).collect();
+            self.key_took_place(row, &rows, &left, cx);
+        }
+    }
+
+    fn key_took_place(&mut self, row: u64, before: &[u64], now: &[u64], cx: &mut Context<Self>) {
+        match crate::list_keys::took_place(&row, before, now) {
+            Some(next) => self.key_row(next, cx),
+            None => self.leave_keys("close", cx),
+        }
+    }
+
+    pub(super) fn key_show(&mut self, row: u64, cx: &mut Context<Self>) {
+        if self.is_folder(row) {
+            return self.key_fold(row, !self.folder_open(row), cx);
+        }
+        self.keyed = None;
+        if row == NEW_TAB {
+            cx.notify();
+            return self.run(Command::NewTab, "sidebar keys", cx);
+        }
+        log!("browser: command select via sidebar keys");
+        self.select(row, cx);
+        self.browser.focus_page(cx);
+        cx.notify();
+    }
+
+    fn key_leave(&mut self, cx: &mut Context<Self>) {
+        if self.keyed.is_none() {
+            return cx.propagate();
+        }
+        self.leave_keys("escape", cx);
+        self.browser.focus_page(cx);
+    }
+
     pub fn leave_keys(&mut self, why: &str, cx: &mut Context<Self>) {
         if self.keyed.take().is_some() {
             log!("browser: sidebar keys left by {why}");
             cx.notify();
         }
+    }
+
+    pub(super) fn step_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.rail_shown() || self.library.is_some() || self.page_fullscreen {
+            self.leave_keys("sidebar", cx);
+        }
+        if let Some(keyed) = self.keyed {
+            let rows = self.key_rows();
+            if !rows.contains(&keyed) {
+                let before = std::mem::take(&mut self.keyed_rows);
+                self.key_took_place(keyed, &before, &rows, cx);
+            }
+            self.keyed_rows = rows;
+        } else {
+            self.keyed_rows.clear();
+        }
+        let keyed = self.keyed.is_some();
+        if std::mem::take(&mut self.focus_keys) && keyed {
+            window.focus(&self.sidebar_keys, cx);
+        } else if keyed && !self.sidebar_keys.is_focused(window) {
+            self.leave_keys("focus", cx);
+        }
+        if self.keyed.is_none() && self.sidebar_keys.is_focused(window) {
+            window.focus(&self.focus_handle, cx);
+        }
+    }
+
+    pub(super) fn rail_keys(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        div()
+            .id("sidebar")
+            .absolute()
+            .size_0()
+            .overflow_hidden()
+            .key_context(CONTEXT)
+            .track_focus(&self.sidebar_keys)
+            .on_action(cx.listener(|shell, _: &KeyUp, _, cx| shell.key_step(false, cx)))
+            .on_action(cx.listener(|shell, _: &KeyDown, _, cx| shell.key_step(true, cx)))
+            .on_action(cx.listener(|shell, _: &KeyShow, _, cx| match shell.keyed {
+                Some(row) => shell.key_show(row, cx),
+                None => cx.propagate(),
+            }))
+            .on_action(cx.listener(|shell, _: &KeyLeave, _, cx| shell.key_leave(cx)))
+            .on_action(cx.listener(|shell, _: &KeyOpen, _, cx| shell.key_open(cx)))
+            .on_action(cx.listener(|shell, _: &KeyOut, _, cx| shell.key_out(cx)))
+            .on_action(cx.listener(|shell, _: &KeyTab, _, cx| shell.key_tab(false, cx)))
+            .on_action(cx.listener(|shell, _: &KeyBackTab, _, cx| shell.key_tab(true, cx)))
+            .on_action(cx.listener(|shell, run: &Run, _, cx| shell.key_run(run, cx)))
+            .when(self.a11y, |sidebar| self.rail_nodes(sidebar, cx))
     }
 }
 

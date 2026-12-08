@@ -1598,22 +1598,41 @@ impl OnboardingView {
         let step = self.state.step;
         let next = step.next();
         let back_words = said("Back");
-        let back = button(p, "woven-onboarding-back", Kind::Ghost, move |face| {
-            face.child(arrow("icons/arrow-left.svg", 13., p.ink2))
-                .child(back_words.clone())
-        })
+        let back = button(
+            p,
+            "woven-onboarding-back",
+            back_words.clone(),
+            Kind::Ghost,
+            move |face| {
+                face.child(arrow("icons/arrow-left.svg", 13., p.ink2))
+                    .child(back_words.clone())
+            },
+        )
         .on_press(self.click(OnboardingAction::Step(step.back()), cx));
         let go_words = said("Continue");
-        let go_on = button(p, "woven-onboarding-continue", Kind::Primary, move |face| {
-            face.child(go_words.clone())
-                .child(arrow("icons/arrow-right.svg", 14., p.button_ink))
-        })
+        let go_on = button(
+            p,
+            "woven-onboarding-continue",
+            go_words.clone(),
+            Kind::Primary,
+            move |face| {
+                face.child(go_words.clone()).child(arrow(
+                    "icons/arrow-right.svg",
+                    14.,
+                    p.button_ink,
+                ))
+            },
+        )
         .on_press(cx.listener(|view, _: &ClickEvent, _, cx| view.continue_from(cx)));
         let mut skip = |action| {
             let words = said("Skip");
-            button(p, "woven-onboarding-skip", Kind::Plain, move |face| {
-                face.child(words.clone())
-            })
+            button(
+                p,
+                "woven-onboarding-skip",
+                words.clone(),
+                Kind::Plain,
+                move |face| face.child(words.clone()),
+            )
             .on_press(self.click(action, cx))
         };
         let end = match step {
@@ -1624,22 +1643,32 @@ impl OnboardingView {
                     ImportPhase::Idle if !self.state.here(browser) => {
                         let words = said(format!("{} isn't here", browser.name()));
                         div().child(skip).child(
-                            button(p, "woven-onboarding-import", Kind::Plain, move |face| {
-                                face.text_color(rgba(p.ink3)).child(words.clone())
-                            })
+                            button(
+                                p,
+                                "woven-onboarding-import",
+                                words.clone(),
+                                Kind::Plain,
+                                move |face| face.text_color(rgba(p.ink3)).child(words.clone()),
+                            )
                             .disabled(true),
                         )
                     }
                     ImportPhase::Idle => {
                         let words = said(format!("Import from {}", browser.name()));
                         div().child(skip).child(
-                            button(p, "woven-onboarding-import", Kind::Primary, move |face| {
-                                face.child(words.clone()).child(arrow(
-                                    "icons/arrow-right.svg",
-                                    14.,
-                                    p.button_ink,
-                                ))
-                            })
+                            button(
+                                p,
+                                "woven-onboarding-import",
+                                words.clone(),
+                                Kind::Primary,
+                                move |face| {
+                                    face.child(words.clone()).child(arrow(
+                                        "icons/arrow-right.svg",
+                                        14.,
+                                        p.button_ink,
+                                    ))
+                                },
+                            )
                             .on_press(self.click(OnboardingAction::Import(browser), cx)),
                         )
                     }
@@ -1647,9 +1676,13 @@ impl OnboardingView {
                         let words =
                             said(format!("Importing… {}%", (progress * 100.).round() as u32));
                         div().child(skip).child(
-                            button(p, "woven-onboarding-import", Kind::Plain, move |face| {
-                                face.child(words.clone())
-                            })
+                            button(
+                                p,
+                                "woven-onboarding-import",
+                                words.clone(),
+                                Kind::Plain,
+                                move |face| face.child(words.clone()),
+                            )
                             .disabled(true),
                         )
                     }
@@ -1926,6 +1959,10 @@ impl OnboardingView {
                 Link::Out => Some(said("Sign in")),
                 Link::Failed(_) => Some(said("Try again")),
             };
+            let named = match &sign_in {
+                Some(words) => SharedString::from(format!("{label}, {words}")),
+                None => label.clone(),
+            };
             skin::button(
                 ("woven-onboarding-provider", at),
                 p.ink,
@@ -1961,6 +1998,7 @@ impl OnboardingView {
                         })
                 },
             )
+            .aria_label(named)
             .disabled(connected)
             .on_press(self.click(action, cx))
         });
@@ -1968,6 +2006,7 @@ impl OnboardingView {
         let addable = state.addable_providers();
         let adding = state.adding && !addable.is_empty();
         let more = said("Add a provider…");
+        let more_named = more.clone();
         let add = (!addable.is_empty()).then(|| {
             skin::button("woven-onboarding-add-provider", p.ink, px(11.), move |_| {
                 row(p, false)
@@ -1998,12 +2037,14 @@ impl OnboardingView {
                         false => quiet(p).child("›").into_any_element(),
                     })
             })
+            .aria_label(more_named)
             .on_press(self.click(OnboardingAction::AddProvider, cx))
         });
         let options = (adding.then_some(addable).into_iter().flatten()).map(|provider| {
             let at = provider as usize;
             let (color, mark) = provider.badge();
             let label = said(provider.label());
+            let named = format!("Sign in to {label}");
             skin::button(
                 ("woven-onboarding-add-provider-pick", at),
                 p.ink,
@@ -2031,6 +2072,7 @@ impl OnboardingView {
                         })
                 },
             )
+            .aria_label(named)
             .on_press(self.click(OnboardingAction::Connect(provider), cx))
         });
         let options: Vec<_> = options.collect();
@@ -2040,6 +2082,8 @@ impl OnboardingView {
                 let (color, mark) = model.provider.badge();
                 let label = said(model.label);
                 let effort = said(state.effort.label());
+                let (model_named, effort_named) =
+                    (format!("Model, {label}"), format!("Effort, {effort}"));
                 field(p)
                     .px(px(12.))
                     .justify_between()
@@ -2058,6 +2102,7 @@ impl OnboardingView {
                             )
                         })
                         .flex_1()
+                        .aria_label(model_named)
                         .on_press(cx.listener(
                             |view, _: &ClickEvent, _, cx| {
                                 view.model_menu = !view.model_menu;
@@ -2080,6 +2125,7 @@ impl OnboardingView {
                                 "woven-onboarding-effort",
                             )
                         })
+                        .aria_label(effort_named)
                         .on_press(self.click(OnboardingAction::Effort(state.effort.next()), cx)),
                     )
             }
@@ -2219,6 +2265,7 @@ impl OnboardingView {
                     Some(install) => button(
                         p,
                         ("woven-onboarding-vault-install", at),
+                        words.clone(),
                         Kind::Small,
                         move |face| face.child(words.clone()),
                     )
@@ -2310,9 +2357,13 @@ impl OnboardingView {
         let install = match state.cli {
             CliInstallState::Ready => {
                 let words = said("Install");
-                button(p, "woven-onboarding-install", Kind::Small, move |face| {
-                    face.child(words.clone())
-                })
+                button(
+                    p,
+                    "woven-onboarding-install",
+                    words.clone(),
+                    Kind::Small,
+                    move |face| face.child(words.clone()),
+                )
                 .on_press(self.click(state.install_action(), cx))
                 .into_any_element()
             }
@@ -2379,11 +2430,17 @@ impl OnboardingView {
                     false => "Copy MCP config",
                 });
                 let live = state.mcp;
-                button(p, "woven-onboarding-copy-mcp", Kind::Small, move |face| {
-                    face.child(arrow("icons/copy.svg", 12., p.ink))
-                        .child(words.clone())
-                        .when(!live, |copy| copy.opacity(0.5))
-                })
+                button(
+                    p,
+                    "woven-onboarding-copy-mcp",
+                    words.clone(),
+                    Kind::Small,
+                    move |face| {
+                        face.child(arrow("icons/copy.svg", 12., p.ink))
+                            .child(words.clone())
+                            .when(!live, |copy| copy.opacity(0.5))
+                    },
+                )
                 .disabled(!live)
                 .on_press(self.click(OnboardingAction::CopyMcpConfig, cx))
             }));
@@ -2452,6 +2509,7 @@ impl OnboardingView {
         let sync = shaped(
             p,
             "woven-onboarding-sync",
+            sync_words.clone(),
             match waiting {
                 true => Kind::Plain,
                 false => Kind::Primary,
@@ -2531,9 +2589,13 @@ impl OnboardingView {
                                     true => "Keep going while you sign in",
                                     false => "Start without an account",
                                 });
-                                button(p, "woven-onboarding-no-account", Kind::Plain, move |face| {
-                                    face.child(words.clone())
-                                })
+                                button(
+                                    p,
+                                    "woven-onboarding-no-account",
+                                    words.clone(),
+                                    Kind::Plain,
+                                    move |face| face.child(words.clone()),
+                                )
                                 .flex()
                                 .flex_1()
                                 .on_press(self.click(OnboardingAction::StartWithoutAccount, cx))
@@ -2543,6 +2605,7 @@ impl OnboardingView {
                                 button(
                                     p,
                                     "woven-onboarding-self-hosted",
+                                    words.clone(),
                                     Kind::Plain,
                                     move |face| {
                                         face.text_color(rgba(p.ink2))
@@ -2625,6 +2688,7 @@ impl OnboardingView {
         let make_default = shaped(
             p,
             "woven-onboarding-default",
+            default_words.clone(),
             Kind::Plain,
             default_shape,
             move |face| {
@@ -2643,6 +2707,7 @@ impl OnboardingView {
         let enter = shaped(
             p,
             "woven-onboarding-enter",
+            enter_words.clone(),
             Kind::Primary,
             enter_shape,
             move |face| {
@@ -3014,15 +3079,17 @@ fn face(p: &'static Palette, kind: Kind, shape: Shape) -> Div {
 fn button(
     p: &'static Palette,
     id: impl Into<ElementId>,
+    named: impl Into<SharedString>,
     kind: Kind,
     fill: impl Fn(Div) -> Div + 'static,
 ) -> wp::controls::Button {
-    shaped(p, id, kind, kind.shape(), fill)
+    shaped(p, id, named, kind, kind.shape(), fill)
 }
 
 fn shaped(
     p: &'static Palette,
     id: impl Into<ElementId>,
+    named: impl Into<SharedString>,
     kind: Kind,
     shape: Shape,
     fill: impl Fn(Div) -> Div + 'static,
@@ -3032,6 +3099,7 @@ fn shaped(
     skin::button(id, p.ink, px(shape.height / 2.), move |_| {
         skin::marked(fill(face(p, kind, shape)), name.clone(), name.clone())
     })
+    .aria_label(named)
 }
 
 fn group(p: &Palette) -> Div {
@@ -4642,6 +4710,10 @@ impl Render for OnboardingView {
         wp::foundation::focus::tab_keys(
             div()
                 .id("woven-onboarding")
+                .role(gpui::Role::Dialog)
+                .aria_label(SharedString::from(
+                    self.state.step.title().replace('\n', " "),
+                ))
                 .children(crate::probe::frame())
                 .track_focus(&self.focus_handle)
                 .size_full()
@@ -5202,6 +5274,57 @@ mod tests {
 
     fn has(words: &[String], expected: &str) -> bool {
         words.iter().any(|w| w == expected)
+    }
+
+    #[gpui::test]
+    fn each_step_is_a_dialog_called_by_its_title_and_every_button_is_named(
+        cx: &mut TestAppContext,
+    ) {
+        use gpui::accesskit::Role;
+        let (view, _, cx) = open(cx, HostOs::Linux);
+        cx.simulate_a11y_activation();
+        for step in Step::ALL {
+            view.update(cx, |view, cx| view.act(OnboardingAction::Step(step), cx));
+            cx.run_until_parked();
+            let tree = cx.a11y_tree().expect("GPUI built a tree");
+            let title = step.title().replace('\n', " ");
+            assert!(
+                (tree.nodes.iter())
+                    .any(|(_, node)| node.role() == Role::Dialog && node.label() == Some(&*title)),
+                "{step:?} isn't a dialog called {title}"
+            );
+            let unnamed: Vec<_> = (tree.nodes.iter())
+                .filter(|(_, node)| node.role() == Role::Button)
+                .filter(|(_, node)| node.label().is_none_or(str::is_empty))
+                .map(|(_, node)| node.author_id().unwrap_or("").to_owned())
+                .collect();
+            assert!(
+                unnamed.is_empty(),
+                "{step:?} has unnamed buttons: {unnamed:?}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn tab_focuses_the_welcomes_first_button_for_a_screen_reader(cx: &mut TestAppContext) {
+        use gpui::accesskit::Role;
+        cx.update(woven_primitives::init);
+        let (view, _, cx) = open(cx, HostOs::Linux);
+        cx.simulate_a11y_activation();
+        cx.update(|window, cx| window.focus(&view.read(cx).focus_handle(cx), cx));
+        cx.run_until_parked();
+        let focused = |cx: &mut VisualTestContext| {
+            let tree = cx.a11y_tree().expect("GPUI built a tree");
+            let node = (tree.nodes.iter()).find(|(id, _)| *id == tree.focus);
+            node.map(|(_, node)| (node.role(), node.label().unwrap_or("").to_owned()))
+        };
+        assert_eq!(
+            focused(cx),
+            Some((Role::Dialog, "The web, without the noise.".into()))
+        );
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+        assert_eq!(focused(cx), Some((Role::Button, "Sign in to sync".into())));
     }
 
     #[gpui::test]

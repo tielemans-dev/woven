@@ -378,6 +378,8 @@ impl PartialEq for Favicon {
     }
 }
 
+pub const NEW_TAB: u64 = 0;
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
     pub space: Arc<str>,
@@ -386,6 +388,7 @@ pub struct Snapshot {
     pub splits: Vec<Vec<u64>>,
     pub favicons: HashMap<u64, Favicon>,
     pub selected: u64,
+    pub keyed: Option<u64>,
     pub agents: Vec<AgentSummary>,
     pub space_id: u64,
     pub spaces: Vec<SpaceSummary>,

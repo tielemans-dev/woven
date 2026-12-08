@@ -907,6 +907,9 @@ pub struct Shell {
     menu_control: bool,
     alt_keys_menu: bool,
     keyed: Option<u64>,
+    keyed_rows: Vec<u64>,
+    sidebar_keys: FocusHandle,
+    focus_keys: bool,
     keyed_menu: Option<bool>,
     page_ends: page_ends::PageEnds,
     opened: Option<Opened>,
@@ -1176,6 +1179,9 @@ impl Shell {
             menu_control: OFF_THE_MAC,
             alt_keys_menu: cfg!(windows),
             keyed: None,
+            keyed_rows: Vec::new(),
+            sidebar_keys: cx.focus_handle(),
+            focus_keys: false,
             keyed_menu: None,
             page_ends: Default::default(),
             opened: None,
@@ -3099,6 +3105,7 @@ impl Render for Shell {
             self.drawn_copied = copied;
             log!("browser: copy url {copied}");
         }
+        self.step_keys(window, cx);
         self.focus_pair(window, cx);
         let drawn = self
             .renaming
@@ -3228,6 +3235,14 @@ impl Render for Shell {
             })
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
+            .on_action(
+                cx.listener(|shell, _: &sidebar_keys::TabIn, window, cx| shell.tab_in(window, cx)),
+            )
+            .on_action(
+                cx.listener(|shell, _: &sidebar_keys::BackTabIn, window, cx| {
+                    shell.tab_in(window, cx)
+                }),
+            )
             .on_action(cx.listener(|shell, _: &crate::text_input::Undo, _, cx| {
                 shell.undo(cx);
             }))
@@ -3311,6 +3326,7 @@ impl Render for Shell {
                     .child(self.navigate_listener(cx))
                     .children(self.resize_bands(cx)),
             )
+            .child(self.rail_keys(cx))
     }
 }
 

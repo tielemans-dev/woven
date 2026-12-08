@@ -47,7 +47,7 @@ impl Shell {
             || self
                 .split_of(asked)
                 .is_some_and(|(tabs, _)| tabs.contains(&tab));
-        let room = !self.sidebar_hidden
+        let room = self.rail_shown()
             && !self.page_fullscreen
             && self.little().is_none()
             && self.library.is_none();
