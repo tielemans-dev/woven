@@ -20,7 +20,7 @@ enum PasswordTag {
     return String(decoding: out, as: UTF8.self)
   }
 
-  static func hash(
+  static func name(
     secret: Bytes, origin: String, usernameElement: String, username: String, passwordElement: String,
     realm: String
   ) -> String {
@@ -29,8 +29,18 @@ enum PasswordTag {
     let key = HKDF<SHA256>.deriveKey(
       inputKeyMaterial: SymmetricKey(data: secret), info: Data("ilo sync client tags v1".utf8),
       outputByteCount: 32)
-    let tag = Bytes(HMAC<SHA256>.authenticationCode(for: Bytes(plain.utf8), using: key)).base64URL
-    return clientTagHash(type: DataType.passwords, tag: tag)
+    return Bytes(HMAC<SHA256>.authenticationCode(for: Bytes(plain.utf8), using: key)).base64URL
+  }
+
+  static func hash(
+    secret: Bytes, origin: String, usernameElement: String, username: String, passwordElement: String,
+    realm: String
+  ) -> String {
+    clientTagHash(
+      type: DataType.passwords,
+      tag: name(
+        secret: secret, origin: origin, usernameElement: usernameElement, username: username,
+        passwordElement: passwordElement, realm: realm))
   }
 
   static func hash(secret: Bytes, realm: String, username: String) -> String {

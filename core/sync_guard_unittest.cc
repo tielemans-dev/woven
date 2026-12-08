@@ -159,6 +159,21 @@ TEST(SyncGuardTest, LabelsTheDevice) {
 #endif
 }
 
+// The same vector is asserted by testNamesALoginAsTheDesktopDoes in
+// mobile/ios/Sync/Tests/IloSyncTests/PasswordWriteTests.swift.
+TEST(SyncGuardTest, PasswordTagsMatchThePhone) {
+  SyncSecret secret;
+  for (size_t i = 0; i < secret.size(); ++i) {
+    secret[i] = static_cast<uint8_t>(i);
+  }
+  SetSyncPasswordTagKey(secret);
+  EXPECT_EQ(SyncPasswordTag("https%3A//shop.example.test%3A8443/account/log%20in|user-name|"
+                            "pat%20o'neil%7C%C3%AB%3A%23%25|pass-word|"
+                            "https%3A//shop.example.test%3A8443/"),
+            "dm3dd7p7xoLBNMvONjMnJTshVSfhr02Ou4jnAQKnTsY");
+  SetSyncPasswordTagKey(std::nullopt);
+}
+
 TEST(SyncGuardTest, PasswordTagsAreKeyed) {
   const std::string tag = "https%3A//example.test/|username|alice|password|https://example.test/";
   SyncSecret secret;

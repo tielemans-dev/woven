@@ -16,6 +16,23 @@ final class PasswordWriteCodecTests: XCTestCase {
     XCTAssertEqual(PasswordTag.escapePath(""), "")
   }
 
+  // The same vector is asserted by PasswordTagsMatchThePhone in core/sync_guard_unittest.cc.
+  func testNamesALoginAsTheDesktopDoes() throws {
+    let secret = Bytes(0..<32)
+    let origin = "https://shop.example.test:8443/account/log in"
+    let username = "pat o'neil|\u{eb}:#%"
+    let realm = "https://shop.example.test:8443/"
+    XCTAssertEqual(
+      [origin, "user-name", username, "pass-word", realm].map(PasswordTag.escapePath).joined(separator: "|"),
+      "https%3A//shop.example.test%3A8443/account/log%20in|user-name|pat%20o'neil%7C%C3%AB%3A%23%25|pass-word"
+        + "|https%3A//shop.example.test%3A8443/")
+    XCTAssertEqual(
+      PasswordTag.name(
+        secret: secret, origin: origin, usernameElement: "user-name", username: username,
+        passwordElement: "pass-word", realm: realm),
+      "dm3dd7p7xoLBNMvONjMnJTshVSfhr02Ou4jnAQKnTsY")
+  }
+
   func testNamesALoginAsADesktopDid() throws {
     let secret = try XCTUnwrap(
       Bytes(hex: "87354b92d368a44c39e400798c31a7fed9856eee6829d48b3f42b99467ffc623"))

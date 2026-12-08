@@ -58,6 +58,7 @@ test("the engine's series runs the core's jobs", () => {
 test("the site and the iPhone app run only their own jobs", () => {
   assert.deepEqual(started("site/index.html"), ["site"]);
   assert.deepEqual(started("mobile/ios/App.swift"), ["mobile_ios"]);
+  assert.ok(started("core/sync_guard.cc").includes("mobile_ios"));
   assert.deepEqual(started(".github/workflows/extras.yml"), ["check_scripts", "mobile_ios", "site"]);
 });
 
