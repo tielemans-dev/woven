@@ -5839,8 +5839,74 @@ fn a_tab_the_user_had_stays_until_discarded(cx: &mut TestAppContext) {
         "{}",
         kept.text
     );
+    let what = "close the tab on docs.example without saving";
+    let discard = json!({ "tab": 30, "discard": true });
+    let answer = call(&agents, "claude-code", "close_tab", discard.clone(), cx);
+    page_answers(&agents, &browser, 30, Closed::Asks, cx);
+    refused(
+        &agents,
+        &browser,
+        answer,
+        what,
+        Why::Discard,
+        "docs.example",
+        cx,
+    );
+    assert!(
+        browser.tabs.borrow().iter().any(|tab| tab.0 == 30),
+        "the refused discard closed the tab"
+    );
+    assert_eq!(*browser.closes.borrow(), [(30, false), (30, false)]);
+
+    give(&agents, Tier::Full, cx);
     let closed = close_30(&agents, &browser, true, cx);
     assert_eq!(closed.text, "Closed tab 30 without saving.");
+    assert!(browser.tabs.borrow().iter().all(|tab| tab.0 != 30));
+    let entry = log(&agents, "claude-code", cx).remove(0);
+    assert_eq!(
+        entry,
+        ("discard_tab".into(), "docs.example".into(), "".into())
+    );
+}
+
+#[gpui::test]
+fn a_tab_the_user_never_had_discards_without_asking(cx: &mut TestAppContext) {
+    let (agents, browser, _) = connected(cx);
+    opened_with_handler(&agents, &browser, cx);
+    let closed = close_30(&agents, &browser, true, cx);
+    assert_eq!(closed.text, "Closed tab 30 without saving.");
+    assert_eq!(shown(&agents, cx), None, "asked the user");
+    assert!(stops(&agents, cx).is_empty(), "stopped the discard");
+    assert!(browser.tabs.borrow().iter().all(|tab| tab.0 != 30));
+}
+
+#[gpui::test]
+fn a_no_on_a_tab_the_user_had_keeps_it_open(cx: &mut TestAppContext) {
+    let (agents, browser, _) = connected(cx);
+    opened_with_handler(&agents, &browser, cx);
+    let reason = json!({ "tab": 30, "reason": "Sign in to docs.example" });
+    let handed = call(&agents, "claude-code", "hand_off", reason, cx);
+    agents.update(cx, |agents, cx| {
+        agents.let_go(30, held::Event::HandBack, cx)
+    });
+    _ = handed.recv().unwrap();
+    let what = "close the tab on docs.example without saving";
+    let discard = json!({ "tab": 30, "discard": true });
+    for _ in 0..2 {
+        let answer = call(&agents, "claude-code", "close_tab", discard.clone(), cx);
+        page_answers(&agents, &browser, 30, Closed::Asks, cx);
+        let refused = refused(
+            &agents,
+            &browser,
+            answer,
+            what,
+            Why::Discard,
+            "docs.example",
+            cx,
+        );
+        assert!(refused.text.contains("Don't try another way"));
+        assert!(browser.tabs.borrow().iter().any(|tab| tab.0 == 30));
+    }
 }
 
 #[gpui::test]

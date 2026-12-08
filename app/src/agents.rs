@@ -5534,7 +5534,8 @@ impl Agents {
         }
         let asked = discard && self.in_flight.closing.contains_key(&tab);
         let stuck = self.dialogs.contains_key(&tab);
-        if self.opened.contains(&tab) && (asked || stuck) {
+        let held = self.unkept.edits(tab).user;
+        if self.opened.contains(&tab) && !held && (asked || stuck) {
             let closed = self.browser.close_tab(agent, tab, true, cx);
             return self.closed(
                 agent, connection, call, tab, discard, closed, &site, reply, cx,
@@ -5583,7 +5584,8 @@ impl Agents {
             reply,
         } = closing;
         let discarded = closed == Closed::Asks && discard;
-        if discarded && !self.opened.contains(&tab) {
+        let theirs = !self.opened.contains(&tab) || self.unkept.edits(tab).user;
+        if discarded && theirs {
             let what = format!("close the tab on {site} without saving");
             let act = Act {
                 action: "discard_tab",
