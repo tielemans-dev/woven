@@ -29,9 +29,9 @@ old_browser() {
 drive() {
   device "$1"
   if [ "$1" = b ]; then
-    BROWSER_FLATPAK=1
+    BROWSER_FLATPAK=1 logged_driver=1
   else
-    BROWSER_FLATPAK=
+    BROWSER_FLATPAK= logged_driver=
   fi
   send window 1
 }
@@ -95,6 +95,7 @@ browser=old_browser
 start b "$PWD/$out/sync-versions-b" 6
 browser=$browser_was
 BROWSER_FLATPAK=1
+logged_driver=1
 open_sign_in
 sign_in_release=$ILO_OLD
 sign_in

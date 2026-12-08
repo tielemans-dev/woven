@@ -14,6 +14,13 @@ bool drive_view_shown(void* view);
 
 bool drive_view_key(void* view);
 
+// Typed events for driven checks (#2561), written by the UI's one writer to the file
+// BROWSER_DRIVE_EVENTS names. Set the driver's step as it begins each command; `fields` holds
+// `count` strings, its keys and values in turn. Nothing is written unless the driver is on.
+void ui_drive_step(uint64_t step);
+void ui_drive_event(uint64_t step, const char* layer, const char* name, const char* subject,
+                    const char* const* fields, size_t count);
+
 void host_centered(double width, double height, double* x, double* y);
 
 void host_preview_frameless(void);

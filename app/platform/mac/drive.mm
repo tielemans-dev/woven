@@ -9,6 +9,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <unistd.h>
 
@@ -87,6 +88,10 @@ bool HostMakeOverlayKey(const char* name);
 bool HostIsMenuWindow(NSWindow* window);
 
 namespace {
+
+void StepEvent(long step, const char* name, std::vector<const char*> fields = {}) {
+  ui_drive_event(step, "driver", name, "-", fields.data(), fields.size());
+}
 
 __weak NSWindow* g_pip;
 NSPoint g_pip_held_at;
@@ -1335,6 +1340,7 @@ void ProbedInputOnceReady(std::string action, std::string id, long number, int t
   }
   if (tries == 0) {
     fprintf(stderr, "browser: drive %ld: can't do that\n", number);
+    StepEvent(number, "step.refused");
     done();
     return;
   }
@@ -2553,9 +2559,13 @@ void drive_start(void) {
         marked = [NSString stringWithFormat:@"%lu,%lu", range.location, range.length];
       }
     }
+    const char* key_name = key ? NSStringFromClass(key.class).UTF8String : "none";
+    const char* focus_name = NSStringFromClass(focus.class).UTF8String;
     fprintf(stderr, "browser: drive %ld done, key %s, focus %s, active %d, marked %s\n",
-            (long)event.data1, key ? NSStringFromClass(key.class).UTF8String : "none",
-            NSStringFromClass(focus.class).UTF8String, NSApp.active, marked.UTF8String);
+            (long)event.data1, key_name, focus_name, NSApp.active, marked.UTF8String);
+    StepEvent((long)event.data1, "step.done",
+              {"key", key_name, "focus", focus_name, "active", NSApp.active ? "1" : "0", "marked",
+               marked.UTF8String});
     return nil;
   };
   [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskApplicationDefined handler:report_done];
@@ -2769,10 +2779,13 @@ void drive_start(void) {
       CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
         fprintf(stderr, "browser: drive %ld: %s\n", n, line.c_str());
         g_running = n;
+        ui_drive_step(n);
+        StepEvent(n, "step.begin", {"cmd", line.c_str()});
         if (!Run(line, ^{
               PostDone(n);
             })) {
           fprintf(stderr, "browser: drive %ld: can't do that\n", n);
+          StepEvent(n, "step.refused");
           PostDone(n);
         }
       });

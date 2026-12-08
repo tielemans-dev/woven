@@ -106,6 +106,7 @@ pub fn start() {
                 }
                 log!("browser: drive {n}: {line}");
                 STARTED.store(n, Ordering::Relaxed);
+                browser::drive_events::step_begin(n, &line);
                 if let Some(text) = line.strip_prefix("title ").filter(|text| !text.is_empty()) {
                     await_key_title(n, text.to_owned(), 100);
                     return;
@@ -132,6 +133,7 @@ fn attempt(n: u64, line: String, until: Option<Instant>) {
             return;
         }
         log!("browser: drive {n}: can't do that");
+        browser::drive_events::step_refused(n);
     }
     if let Some(rest) = LATER.take() {
         rest(Box::new(move || settle(n)));
@@ -236,6 +238,7 @@ fn settle(n: u64) {
                 "browser: drive {n} done, key {key}, focus {focus}, active {}, marked {marked}",
                 active as u8
             );
+            browser::drive_events::step_done(n, key, focus, active, &marked);
             UNDONE.with_borrow_mut(|undone| undone.remove(&n));
             FINISHED.fetch_max(n, Ordering::Relaxed);
             let ready = WAITING.with_borrow_mut(|waiting| {

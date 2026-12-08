@@ -170,6 +170,8 @@ use menu_bar::*;
 mod hosts;
 use hosts::*;
 mod bar_host;
+#[cfg(not(target_os = "linux"))]
+mod drive_events_host;
 mod needs_you_host;
 use bar_host::*;
 mod link_preview_host;

@@ -101,6 +101,29 @@ def run_places():
     return found
 
 
+DRIVE_EVENTS = "app/src/drive_events.rs"
+EVENT_WAIT = re.compile(r"(?:^|[;&|!(]|\bthen|\bdo|\belse)\s*"
+                        r"(?:event|event_now|no_event|event_within\s+\S+)\s+(\S+)\s+(\S+)")
+
+
+def drive_event_names():
+    text = read(DRIVE_EVENTS)
+    names = set(re.findall(r'DriveEvent::\w+ => "([^"]+)"', text))
+    layers = set(re.findall(r'Layer::\w+ => "([^"]+)"', text))
+    found = []
+    for path in tracked(*RUNS):
+        for n, (_, code) in enumerate(run_lines(path)):
+            for wait in EVENT_WAIT.finditer(code):
+                layer, name = wait.groups()
+                if not re.fullmatch(r"[a-z]+", layer) or not re.fullmatch(r"[a-z][a-z.]*", name):
+                    continue
+                if layer not in layers or name not in names:
+                    found.append((path, n + 1, f"a wait on {layer} {name}, which isn't a Layer and "
+                                  f"a DriveEvent in {DRIVE_EVENTS}: add it there, or wait on one "
+                                  "that is"))
+    return found
+
+
 OPENBOX = "app/check/openbox.xml"
 DRIVE_KEY = re.compile(r"\b(?:key|keydown|keyonreturn)\s+([^\s\"'$;]+)((?:\s+(?:cmd|ctrl|alt|shift|again))+)")
 KEYSYM = {"pageup": "prior", "pagedown": "next"}
@@ -782,7 +805,7 @@ def cli_bins_stay_off_core():
 
 def main():
     found = (bare_sleeps() + quiet_after_send() + run_places() +
-             openbox_takes() + dollar_before_choice() +
+             openbox_takes() + dollar_before_choice() + drive_event_names() +
              mac_outside_platform() + quiet_log_lines() + quiet_host_lines() +
              c_header_syntax() + spikes_isolation() + mobile_glass_boundaries() +
              mobile_desktop_triggers() + site_static_rules() + engine_patch_rules() +

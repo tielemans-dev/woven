@@ -49,6 +49,10 @@ bool host_drive_little_tray_place(RECT* icon, RECT* area);
 
 namespace {
 
+void StepEvent(long step, const char* name, std::vector<const char*> fields = {}) {
+  ui_drive_event(step, "driver", name, "-", fields.data(), fields.size());
+}
+
 UINT const kCommand = WM_APP + 1;
 UINT const kStep = WM_APP + 2;
 UINT_PTR const kStepTimer = 1;
@@ -1098,9 +1102,15 @@ void ReportDone(long number) {
   HWND key = GetActiveWindow();
   DWORD process = 0;
   GetWindowThreadProcessId(GetForegroundWindow(), &process);
+  const std::string key_name = KeyName(key);
+  const std::string focus_name = FocusName(GetFocus(), key);
+  const bool active = process == GetCurrentProcessId();
+  const std::string marked = Marked();
   fprintf(stderr, "browser: drive %ld done, key %s, focus %s, active %d, marked %s\n", number,
-          KeyName(key).c_str(), FocusName(GetFocus(), key).c_str(),
-          process == GetCurrentProcessId(), Marked().c_str());
+          key_name.c_str(), focus_name.c_str(), active, marked.c_str());
+  StepEvent(number, "step.done",
+            {"key", key_name.c_str(), "focus", focus_name.c_str(), "active", active ? "1" : "0",
+             "marked", marked.c_str()});
 }
 
 bool g_ime_on = false;
@@ -2427,9 +2437,12 @@ void Next() {
     g_commands.pop_front();
     g_running = true;
     fprintf(stderr, "browser: drive %ld: %s\n", number, line.c_str());
+    ui_drive_step(number);
+    StepEvent(number, "step.begin", {"cmd", line.c_str()});
     if (!Run(line)) {
       g_steps.clear();
       fprintf(stderr, "browser: drive %ld: can't do that\n", number);
+      StepEvent(number, "step.refused");
     }
     if (g_real) {
       g_steps.push_back(

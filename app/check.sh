@@ -215,6 +215,12 @@ for run in ${*:-$runs}; do
   said=$(native_path "$profile_dir" 2>&1) || setup_failed "naming its profile's path" "$said"
   BROWSER_PROFILE_DIR=$said
   export BROWSER_PROFILE_DIR
+  events_stem="$PWD/$out/events-$run"
+  drive_events=
+  logged_driver=
+  said=$(native_path "$events_stem" 2>&1) || setup_failed "naming its events' path" "$said"
+  BROWSER_DRIVE_EVENTS=$said
+  export BROWSER_DRIVE_EVENTS
   saved="$profile_dir/Spaces.json"
   launch_frame="$profile_dir/launch-frame"
   prefs="$profile_dir/Default/Preferences"

@@ -552,16 +552,110 @@ kwin_blurs() {
   return 1
 }
 
-send() {
-  step=$((step + 1))
-  echo "$*" >&3
+# Typed events (#2561). check.sh names each run's $events_stem in BROWSER_DRIVE_EVENTS, and each
+# driven app writes its own file, the stem with the app's pid, one line an event:
+#   <seq> <step> <layer> <name> <subject> [key=value ...]
+# Values are percent-encoded ASCII, and the checks compare the encoded form.
+drive_events_file() {
+  [ -n "${drive_events:-}" ] && [ "${drive_events_pid:-}" = "${pid:-}" ] && return 0
+  local own=$pid
+  if windows; then
+    own=$(cat "/proc/$pid/winpid" 2> /dev/null) || own=
+  elif [ -n "${BROWSER_FLATPAK:-}" ]; then
+    own=$(window_pid 2> /dev/null) || own=
+  fi
+  drive_events=
+  drive_events_pid=$pid
+  [ -n "${events_stem:-}" ] && [ -n "$own" ] && drive_events="$events_stem.$own"
+  return 0
+}
+# Sets $event to the first event of layer $1 named $2 about $3, sent in this step or later, whose
+# fields include each key=value after $3. Reads once; fails only if there is none.
+event_now() {
+  local layer=$1 name=$2 subject=$3
+  shift 3
+  drive_events_file
+  [ -n "$drive_events" ] && [ -f "$drive_events" ] || return 1
+  event=$(awk -v step="$step" -v layer="$layer" -v name="$name" -v subject="$subject" -v want="$*" '
+    $2 >= step + 0 && $3 == layer && $4 == name && $5 == subject {
+      n = split(want, w, " "); ok = 1
+      for (i = 1; i <= n; i++) {
+        found = 0
+        for (f = 6; f <= NF; f++) if ($f == w[i]) found = 1
+        ok = ok && found
+      }
+      if (ok) { print; exit }
+    }' "$drive_events")
+  [ -n "$event" ]
+}
+# Waits up to $1 s for event_now's event $2 $3 $4 [key=value ...]. On a miss, returns 1 with
+# $event_missed naming what it waited for and the step's events; fails if the app exits first.
+event_within() {
+  local secs=$1 deadline
+  shift
+  deadline=$((SECONDS + secs))
+  drive_events_file
+  wait_begins
+  while :; do
+    event_now "$@" && return 0
+    if [ -n "${pid:-}" ] && ! kill -0 "$pid" 2> /dev/null; then
+      event_now "$@" && return 0
+      fail "the app exited during a wait for $* in step $step; the step's events:
+$(step_events)"
+    fi
+    [ "$SECONDS" -lt "$deadline" ] || break
+    sleep 0.02
+  done
+  event_missed="waited $secs s for $* in step $step; the step's events:
+$(step_events)"
+  return 1
+}
+step_events() {
+  [ -n "${drive_events:-}" ] && [ -f "$drive_events" ] ||
+    { echo "(none: no file${drive_events:+ $drive_events})"; return; }
+  awk -v step="$step" '$2 == step + 0' "$drive_events" | tail -20
+}
+# Waits up to 10 s for the event $1 $2 $3 [key=value ...], as event_now finds it.
+event() {
+  event_within 10 "$@" || fail "$event_missed"
+}
+# The value of field $1 in $event, still encoded.
+field() {
+  echo "$event" | tr ' ' '\n' | sed -n "s/^$1=//p"
+}
+# No event $1 $2 $3 [key=value ...] in this step, read once the step's step.done is in.
+no_event() {
+  local had=${event:-}
+  event_within 30 driver step.done - || fail "the driver didn't finish step $step: $event_missed"
+  event=$had
+  ! event_now "$@"
+}
+# An older app writes no events; a run driving one sets $logged_driver for it.
+send_logged() {
   await "^browser: drive $step done" || fail "the driver didn't finish \"$*\""
   grep -q "^browser: drive $step: can't do that" "$log" && fail "the driver can't do \"$*\""
+  local done
   done=$(grep "^browser: drive $step done" "$log")
   key=$(echo "$done" | sed 's/.*key \([^,]*\),.*/\1/')
   focus=$(echo "$done" | sed 's/.*focus \([^,]*\),.*/\1/')
   active=$(echo "$done" | sed 's/.*active \([01]\).*/\1/')
   marked=$(echo "$done" | sed 's/.*marked //')
+}
+send() {
+  step=$((step + 1))
+  echo "$*" >&3
+  if [ -n "${logged_driver:-}" ]; then
+    send_logged "$@"
+    return
+  fi
+  event_within 30 driver step.done - || fail "the driver didn't finish \"$*\": $event_missed"
+  local done=$event
+  ! event_now driver step.refused - || fail "the driver can't do \"$*\""
+  event=$done
+  key=$(field key)
+  focus=$(field focus)
+  active=$(field active)
+  marked=$(field marked)
 }
 menu_window_gone() {
   [ "$(uname)" = Darwin ] || return 0

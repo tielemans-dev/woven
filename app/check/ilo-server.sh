@@ -129,7 +129,7 @@ settings_keyboard() {
   if [ "$(uname)" = Darwin ]; then
     [ -n "${others:-}" ] || return 0
     take_activation
-    case $done in *" key GPUIWindow,"*) ;; *) send menu Settings… ;; esac
+    [ "$key" = GPUIWindow ] || send menu Settings…
     return 0
   fi
   if windows; then

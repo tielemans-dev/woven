@@ -37,7 +37,8 @@ launch() {
     mkfifo "$out/drive"
     exec 3<> "$out/drive"
     step=0
-    set -- "$@" --env BROWSER_DRIVE=1 --stdin "$out/drive"
+    set -- "$@" --env BROWSER_DRIVE=1 --env BROWSER_DRIVE_EVENTS="$BROWSER_DRIVE_EVENTS" \
+      --stdin "$out/drive"
   fi
   shift
   # shellcheck disable=SC2086

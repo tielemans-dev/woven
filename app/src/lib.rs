@@ -99,6 +99,7 @@ pub mod clock;
 pub mod default_browser;
 pub mod dialog;
 pub mod dismissal;
+pub mod drive_events;
 pub mod elevation;
 pub mod face;
 pub mod find_status;
