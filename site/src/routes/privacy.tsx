@@ -190,12 +190,12 @@ function Privacy() {
           woven keeps a record of what each agent did and was stopped from doing, with the titles
           and addresses of the pages it opened, for 30 days, on this computer only: never the pages'
           text, what was typed or the conversation, and it's never synced. A private window has no
-          threads. Turning off Let your assistant use woven ends every thread and starts no new one.
+          threads. Turning off Let your threads use woven ends every thread and starts no new one.
         </p>
         <p>
           Other apps' agents, such as Claude Code in a terminal, reach woven only once you turn on
-          Let other apps' agents use woven, in Settings › Other apps. Each then works as a thread
-          does, in its own tabs, and sends what it reads to its own company.
+          Let apps connect over MCP, in Settings › Providers. Each then works as a thread does, in
+          its own tabs, and sends what it reads to its own company.
         </p>
       </section>
 

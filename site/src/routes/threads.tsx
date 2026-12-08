@@ -35,7 +35,7 @@ function Threads() {
                 it to your own Claude Code or Codex, on your Claude or ChatGPT account. The page
                 you’re on goes with the task.
               </p>
-              <p>Turn it on in Settings › Threads, with “Let your assistant use woven”.</p>
+              <p>Turn it on in Settings › Threads, with “Let your threads use woven”.</p>
             </>
           ),
           art: {

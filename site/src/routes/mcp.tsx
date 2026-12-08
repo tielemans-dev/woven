@@ -8,7 +8,7 @@ export const Route = createFileRoute("/mcp")({
       path: "/mcp",
       title: "MCP server · woven",
       description:
-        "woven has a built-in MCP server: Claude Code, Codex or any MCP client can work in woven from outside, in tabs of its own, with the same limits as a thread.",
+        "woven has a built-in MCP server: Claude Code, Codex or any MCP client can work in woven from outside, in Agent Spaces, with the access you choose.",
     }),
   component: Mcp,
 });
@@ -23,41 +23,44 @@ function Mcp() {
         {
           say: (
             <>
-              Turn it on. <span>Your agent connects.</span>
+              Turn it on. <span>Pick how far it may go.</span>
             </>
           ),
           body: (
             <>
               <p>
-                In Settings › Other apps, turn on “Let other apps’ agents use woven”. Under Apps
-                that connect, Connect adds woven to Claude Code’s or Codex’s own setup, and Another
-                app connects any other MCP client. They then drive woven through its MCP server or
-                command line.
+                In Settings › Providers, under Default model &amp; external tools, turn on “Let apps
+                connect over MCP”. Outside MCP clients can then work in your Agent Spaces. An app
+                that connects needs no further confirmation while it is on, and turning it off ends
+                their sessions.
               </p>
               <p>
-                Access, chosen from the same three levels a thread has, is how far they may go.
-                Disconnect takes woven out of an app’s setup, and Connect puts it back.{" "}
-                <a href="/help">Help</a> has the short version.
+                “Default access for apps” sets what a newly connected app may do until you change
+                it. It starts at <b>Look only</b>, which opens and reads pages; the other two levels
+                are the ones a thread has, <b>Work on pages</b> and <b>Full access</b>.{" "}
+                <a href="/help">Help</a> says what each allows.
               </p>
             </>
           ),
-          art: {
-            src: "/media/woven/features/other-apps.webp",
-            alt: "Other apps in Settings: the agent switch is on, access is Work on pages, and Claude Code and Codex are connected.",
-          },
         },
         {
           say: (
             <>
-              A Space and a card each. <span>The same limits as a thread.</span>
+              Two ways to connect. <span>Or the command line.</span>
             </>
           ),
           body: (
-            <p>
-              Each connected client gets its own Space and a card in the sidebar, with the same
-              tools, access levels and activity list as a thread. A session ends if the client sits
-              idle for 10 minutes.
-            </p>
+            <>
+              <p>
+                <b>Copy MCP config</b> puts a JSON <code>mcpServers</code> entry on your clipboard.
+                Paste it into the MCP settings of Claude Code, Codex or any other MCP client. If
+                woven hasn't set one up yet, the first press does, and the next copies it.
+              </p>
+              <p>
+                <b>Install CLI</b> installs woven's command line, so a terminal or an agent can
+                drive woven with the <code>woven</code> command instead.
+              </p>
+            </>
           ),
         },
         {
@@ -69,7 +72,7 @@ function Mcp() {
           body: (
             <p>
               No tool lets an agent run its own JavaScript in a page, and no agent can open pages
-              outside http(s). You can turn outside access off in Settings.
+              outside http(s). Settings › Activity Log lists what each agent did.
             </p>
           ),
         },

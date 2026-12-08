@@ -139,38 +139,34 @@ function Help() {
         <h2>Threads</h2>
         <p>
           A thread is something you hand over to your own assistant, Claude or ChatGPT, which works
-          on it in tabs of its own while you keep browsing. Sign in to the one you use in Settings:
-          woven runs the Claude Code or Codex app on your computer, signed in with your own account,
-          and the sign-in stays on your computer.
+          on it in tabs of its own while you keep browsing. Sign in to the one you use in Settings ›
+          Providers: woven runs the Claude Code or Codex app on your computer, signed in with your
+          own account, and the sign-in stays on your computer.
         </p>
         <p>
           A thread sees only its own tabs, never your other tabs, your passwords or your cookies,
           and a field it reads says only whether it's filled. Stop a thread, or take over in its
-          tab, from its conversation. Turning off Let your assistant use woven, in Settings, ends
-          every thread at once.
+          tab, from its conversation. Turning off Let your threads use woven, in Settings › Threads,
+          ends every thread at once.
         </p>
         <p>
           Other apps' agents, such as Claude Code in a terminal, can use woven too once you turn on
-          Let other apps' agents use woven in Settings › Other apps, where Access sets what they may
-          do and each app can be connected or disconnected.
+          Let apps connect over MCP in Settings › Providers. Default access for apps there sets what
+          a newly connected app may do, and starts at Look only.{" "}
+          <a href="/mcp">Connecting an outside app</a> has the steps.
         </p>
-        <Picture
-          art={{
-            src: "/media/woven/features/other-apps.webp",
-            alt: "Other apps in Settings: the agent switch is on, access is Work on pages, and Claude Code and Codex are connected.",
-          }}
-        />
       </section>
 
       <section id="access">
         <h2>What a thread may do</h2>
         <p>
-          Settings › Access sets how far a thread may go. <b>Look only</b> opens and reads pages.{" "}
-          <b>Work on pages</b>, the default, also clicks, types, fills in forms and downloads, but
-          stops before sending a message as you, ordering, paying or using your bank.{" "}
-          <b>Full access</b> lifts that. The level you pick when you start a thread is kept for the
-          next one, and Settings › Access sets it for other apps; a thread that stops can be given
-          Full access for that thread alone.
+          Settings › Threads › Default access mode sets how far a new thread may go.{" "}
+          <b>Look only</b> opens and reads pages. <b>Work on pages</b>, the default, also clicks,
+          types, fills in forms and downloads, but stops before sending a message as you, ordering,
+          paying or using your bank. <b>Full access</b> lifts that. The level you pick when you
+          start a thread is kept for the next one, and Settings › Providers › Default access for
+          apps sets it for other apps; a thread that stops can be given Full access for that thread
+          alone.
         </p>
         <p>
           A thread doesn't ask at a step it may not take: it stops there, says so in the thread, and
