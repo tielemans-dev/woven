@@ -8490,15 +8490,13 @@ mod tasks {
 
     #[gpui::test]
     fn every_tool_dispatch_runs_is_listed_and_no_other_is_one(cx: &mut TestAppContext) {
-        let source = include_str!("../agents.rs");
-        let body = &source[source.find("    fn dispatch(").expect("no dispatch")..];
-        let body = &body[..body[1..]
-            .find("\n    fn ")
-            .map_or(body.len(), |end| end + 1)];
+        let source = include_str!("tool.rs");
+        let body = &source[source.find("fn named(").expect("no table of tools")..];
+        let body = &body[..body[1..].find("\n}").map_or(body.len(), |end| end + 1)];
         let (task, outside) = (tools::names("task-1"), tools::names("claude-code"));
         let mut arms = Vec::new();
         for line in body.lines() {
-            let Some(arm) = line.strip_prefix("            \"") else {
+            let Some(arm) = line.strip_prefix("        \"") else {
                 continue;
             };
             let Some((pattern, _)) = arm.split_once("=>") else {
@@ -8509,18 +8507,18 @@ mod tasks {
                 if !cfg!(unix) && tools::FILE_TOOLS.contains(&name) {
                     continue;
                 }
-                let listed = match pattern.contains("if is_task(") {
+                let listed = match pattern.contains("if task ") {
                     true => task.iter().any(|each| each == name),
                     false => task.iter().chain(&outside).any(|each| each == name),
                 };
                 assert!(
                     listed,
-                    "dispatch runs {name}, which no agent that may call it is listed"
+                    "a tool runs {name}, which no agent that may call it is listed"
                 );
                 arms.push(name.to_string());
             }
         }
-        assert!(arms.len() > 15, "dispatch's arms weren't found: {arms:?}");
+        assert!(arms.len() > 15, "the tools' names weren't found: {arms:?}");
 
         let (agents, _, _) = connected(cx);
         let before = log(&agents, "claude-code", cx);
