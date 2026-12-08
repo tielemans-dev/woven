@@ -484,6 +484,7 @@ fn ui2_prefs_round_trip_through_text() {
         sidebar: Sidebar::Pinned,
         address_pill: AddressPill::Minimal,
         drag_to_split: false,
+        hide_window_buttons: true,
         thread_access: Tier::Look,
         mcp_access: Tier::Full,
         effort: Effort::High,
@@ -494,6 +495,35 @@ fn ui2_prefs_round_trip_through_text() {
         Ui2Prefs::parse("nonsense\nsurface=Chrome"),
         Ui2Prefs::default()
     );
+}
+
+#[test]
+fn hide_window_buttons_toggles_and_saves_on_linux() {
+    let mut state = build_settings_snapshot(&live());
+    state.window_buttons_optional = true;
+    assert!(state.shown(Pref::HideWindowButtons));
+    assert!(!state.prefs.hide_window_buttons);
+    let change = state.toggle(Pref::HideWindowButtons).unwrap();
+    let Effect::Ui2(saved) = changed(&state, change) else {
+        panic!("the preference is saved with the other UI preferences");
+    };
+    assert!(saved.hide_window_buttons);
+    assert!(Ui2Prefs::parse(&saved.to_text()).hide_window_buttons);
+    assert!(!Ui2Prefs::default().hide_window_buttons);
+}
+
+#[test]
+fn hide_window_buttons_is_not_offered_off_linux() {
+    let mut state = build_settings_snapshot(&live());
+    state.window_buttons_optional = false;
+    assert!(!state.shown(Pref::HideWindowButtons));
+    assert!(
+        !state
+            .prefs_in(SettingsRoom::BrowsingDev, "Chrome & Navigation")
+            .contains(&Pref::HideWindowButtons)
+    );
+    state.search("window buttons");
+    assert!(state.results().unwrap().is_empty());
 }
 
 #[test]

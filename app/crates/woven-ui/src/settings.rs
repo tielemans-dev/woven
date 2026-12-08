@@ -416,6 +416,7 @@ prefs! {
     LinkPeek => (BrowsingDev, "Chrome & Navigation", "Link Peek (⇧Click)", "Preview links in an overlay card without losing your place.", "preview shift click"),
     DragToSplit => (BrowsingDev, "Chrome & Navigation", "Split View", "Drag a tab past the sidebar to open it side by side.", "side by side"),
     AddressPill => (BrowsingDev, "Chrome & Navigation", "Address pill", "Smart tucks the top URL pill into a notch when a site's navbar sits under it.", "url smart minimal top tuck notch"),
+    HideWindowButtons => (BrowsingDev, "Chrome & Navigation", "Hide window buttons", "Removes close, minimize and maximize from the sidebar.", "window decorations close minimize maximize tiling"),
     Sidebar => (BrowsingDev, "Chrome & Navigation", "Sidebar", "Auto-hide slims the floating rail on busy pages; Pinned keeps it open.", "auto hide pinned rail slim"),
     EngineSites => (BrowsingDev, "Chrome & Navigation", "Safari's engine sites", "", "webkit system engine playback grants"),
     DeveloperMode => (BrowsingDev, "Developer Mode", "Show localhost toolbar actions", "Quick DevTools, clear cache, and copy URL on localhost.", "dev tools local"),
@@ -507,6 +508,7 @@ pub struct Preferences {
     pub address_pill: AddressPill,
     pub link_peek: bool,
     pub drag_to_split: bool,
+    pub hide_window_buttons: bool,
     pub developer_mode: bool,
     pub links_from_apps: Arc<str>,
     pub sign_in_peek: bool,
@@ -551,6 +553,7 @@ impl Default for Preferences {
             address_pill: AddressPill::Smart,
             link_peek: true,
             drag_to_split: true,
+            hide_window_buttons: false,
             developer_mode: false,
             links_from_apps: "The Space in front".into(),
             sign_in_peek: true,
@@ -779,6 +782,7 @@ pub struct SettingsState {
     pub account: Option<Arc<str>>,
     pub link_rules: Vec<LinkRule>,
     pub about: AboutInfo,
+    pub window_buttons_optional: bool,
 }
 
 impl SettingsState {
@@ -822,6 +826,7 @@ impl SettingsState {
             account: None,
             link_rules: Vec::new(),
             about,
+            window_buttons_optional: cfg!(target_os = "linux"),
         }
     }
 
@@ -927,6 +932,7 @@ impl SettingsState {
             | Pref::NotifyMe
             | Pref::PrivateThreads => self.prefs.threads,
             Pref::McpAccess => self.prefs.mcp,
+            Pref::HideWindowButtons => self.window_buttons_optional,
             _ => SiteList::of(pref).is_none_or(|list| !self.listed_sites(list).is_empty()),
         }
     }
@@ -968,6 +974,7 @@ impl SettingsState {
             Pref::PrivateThreads => p.private_threads,
             Pref::LinkPeek => p.link_peek,
             Pref::DragToSplit => p.drag_to_split,
+            Pref::HideWindowButtons => p.hide_window_buttons,
             Pref::DeveloperMode => p.developer_mode,
             Pref::SignInPeek => p.sign_in_peek,
             Pref::AutoUpdate => p.auto_update,
@@ -1003,6 +1010,7 @@ impl SettingsState {
             Pref::PrivateThreads => &mut p.private_threads,
             Pref::LinkPeek => &mut p.link_peek,
             Pref::DragToSplit => &mut p.drag_to_split,
+            Pref::HideWindowButtons => &mut p.hide_window_buttons,
             Pref::DeveloperMode => &mut p.developer_mode,
             Pref::SignInPeek => &mut p.sign_in_peek,
             Pref::AutoUpdate => &mut p.auto_update,

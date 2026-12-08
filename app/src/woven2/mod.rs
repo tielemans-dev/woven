@@ -458,6 +458,10 @@ fn live_agents(cx: &App) -> Vec<Agent> {
     live
 }
 
+fn controls_shown(wanted: bool, hidden: bool, linux: bool) -> bool {
+    wanted && !(hidden && linux)
+}
+
 fn snapshot(shell: &Entity<Shell>, engine: &Engine, cx: &App) -> Snapshot {
     let prefs = cx.try_global::<Ui2Prefs>();
     let snapshot = live::snapshot(shell, engine, live_agents(cx), cx);
@@ -465,6 +469,11 @@ fn snapshot(shell: &Entity<Shell>, engine: &Engine, cx: &App) -> Snapshot {
         Some(prefs) => Snapshot {
             surface: prefs.surface,
             slimming: prefs.sidebar.slimming(),
+            window_buttons: controls_shown(
+                snapshot.window_buttons,
+                prefs.hide_window_buttons,
+                cfg!(target_os = "linux"),
+            ),
             ..snapshot
         },
         None => snapshot,
@@ -704,6 +713,14 @@ extern "C" fn pointer_moved(_: *mut c_void, _: f64) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hiding_window_buttons_empties_the_corner_on_linux_only() {
+        assert!(controls_shown(true, false, true));
+        assert!(!controls_shown(true, true, true));
+        assert!(controls_shown(true, true, false));
+        assert!(!controls_shown(false, false, true));
+    }
 
     #[test]
     fn the_sidebar_setting_pins_once_and_leaves_later_toggles_alone() {
