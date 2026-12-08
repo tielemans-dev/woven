@@ -58,8 +58,11 @@ if [ -n "$symbols" ]; then
   exit 0
 fi
 packed=$(published core-syntax.tar.zst)
-[ -z "$there" ] || [ -z "$packed" ] ||
-  { echo "mac-engine-publish: $tag already has its engine, $there, and its core's headers, $packed."; exit 0; }
+if [ -n "$there" ] && [ -n "$packed" ]; then
+  echo "mac-engine-publish: $tag already has its engine, $there, and its core's headers, $packed."
+  "$root/tools/engine-key-publish.sh" mac
+  exit 0
+fi
 "$engine/build.sh"
 
 mkdir -p "$engine/.deps/publish"
@@ -99,5 +102,6 @@ if [ -z "$packed" ]; then
   fi
 fi
 [ $# = 0 ] || gh release upload "$tag" -R "$repo" "$@"
+"$root/tools/engine-key-publish.sh" mac
 rm -f "$archive" "$archive.sha256" "$dsyms" "$dsyms.sha256" "$pack" "$pack.sha256"
 [ $# = 0 ] || echo "mac-engine-publish: released $tag."

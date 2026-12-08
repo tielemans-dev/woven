@@ -105,6 +105,7 @@ jobs:
             .github/scripts/ci-changes-test.sh
             tools/core-same.sh
             tools/core-same-test.sh
+            tools/core-key.sh
             tools/nightly-commit.sh
             tools/nightly-commit-test.sh
             tools/nightly-release.sh
@@ -366,6 +367,7 @@ jobs:
             engine/series
             engine/patches
             tools/core-same.sh
+            tools/core-key.sh
 
       - id: find
         run: |
@@ -402,6 +404,9 @@ jobs:
             ;;
           esac
           tag=engine-mac-${sha::12}
+          # An engine found by core key may be another history's, which this clone
+          # lacks; HEAD has its core then, so HEAD stands for it below.
+          git cat-file -e "$sha^{commit}" 2>/dev/null || sha=$(git rev-parse HEAD)
           built=$(git config --blob "$sha:engine/pins.ini" chromium.version)
           if [ "${built%%.*}" != "$major" ]; then
             echo "::notice::The Mac engine engine/fetch.sh takes for this branch, $tag, is Chromium $built, and pins.ini names $version, so no pack of Chromium $major's headers is checked against yet."

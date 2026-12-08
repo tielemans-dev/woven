@@ -168,6 +168,9 @@ jobs:
     if: ${{ needs.version.outputs.go == 'true' && needs.version.outputs.windows == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 120
+    env:
+      # engine/fetch.sh takes only an engine with this commit's core key, never an older ancestor's.
+      ENGINE_FETCH_STRICT: 1
     defaults:
       run:
         shell: bash
@@ -183,7 +186,7 @@ jobs:
       - name: Engine
         run: |
           ../engine/fetch.sh || {
-            echo "::error::No Windows engine release for this commit (engine.yml's windows-cross job publishes them), so there are no Windows packages."
+            echo "::error::No Windows engine release has this commit's core key (tools/core-key.sh; engine.yml's windows-cross job publishes them), so there are no Windows packages."
             exit 1
           }
 
@@ -393,6 +396,9 @@ jobs:
     if: ${{ needs.version.outputs.go == 'true' }}
     runs-on: macos-26
     timeout-minutes: 180
+    env:
+      # engine/fetch.sh takes only an engine with this commit's core key, never an older ancestor's.
+      ENGINE_FETCH_STRICT: 1
     defaults:
       run:
         working-directory: app
@@ -989,6 +995,7 @@ jobs:
         run: |
           [ -n "$SENTRY_AUTH_TOKEN" ] || { echo "::error::No SENTRY_AUTH_TOKEN, so there's no collector to send them to."; exit 1; }
           cp this/engine/fetch.sh shipped/engine/fetch.sh
+          cp this/tools/core-key.sh shipped/tools/core-key.sh
           commit=$(shipped/engine/fetch.sh commit)
           [ "engine-mac-${commit:0:12}" = "$ENGINE" ] ||
             { echo "::error::v$VERSION's engine is engine-mac-${commit:0:12}, not $ENGINE."; exit 1; }

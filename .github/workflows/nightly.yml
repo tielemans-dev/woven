@@ -1479,6 +1479,8 @@ jobs:
       - id: engine
         env:
           RELEASE: ${{ inputs.release }}
+          # A release's Flatpak takes only an engine with its commit's core key, never an older ancestor's.
+          ENGINE_FETCH_STRICT: ${{ inputs.bundle && '1' || '' }}
         run: |
           status=0
           engine/fetch.sh > /dev/null 2> "$RUNNER_TEMP/fetch.log" || status=$?
