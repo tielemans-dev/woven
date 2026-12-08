@@ -24,7 +24,20 @@ if [ -n "$engine" ] && [ -n "$out" ] && [ -f "$out/browser_core.h.built" ]; then
     { cmp -s "$file" "$there" && [ ! "$there" -nt "$built" ]; } || echo "$file"
   done
 else
-  commit=$(engine/fetch.sh commit)
+  # A prebuilt engine's folder records the commit it was built from, written
+  # at download. Windows copies the engine and names its source in .from.
+  source=$engine
+  [ -z "$engine" ] || [ ! -f "$engine/.from" ] || source=$(cat "$engine/.from")
+  commit=
+  case $source in
+  */prebuilt/*)
+    [ ! -f "${source%/*}/commit" ] || commit=$(tr -d '[:space:]' < "${source%/*}/commit")
+    ;;
+  esac
+  if [ -z "$commit" ]; then
+    [ -z "$source" ] || echo "engine-changes: the linked engine has no commit record (downloaded before fetch.sh wrote one), so asking fetch.sh commit, which needs the network." >&2
+    commit=$(engine/fetch.sh commit)
+  fi
   echo "$commit"
   git diff --name-only "$commit" -- core engine/patches
 fi

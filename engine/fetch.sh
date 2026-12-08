@@ -125,6 +125,7 @@ if [ ! -d "$dir" ]; then
   *) tar -xf "$archive" -C "$dir.part" ;;
   esac
   rm "$archive"
+  echo "$commit" > "$dir.part/commit"
   mv "$dir.part" "$dir"
   [ -n "$symbols" ] || [ -n "$cache" ] ||
     find .deps/prebuilt -mindepth 1 -maxdepth 1 ! -name "$sha256" -exec rm -rf {} +

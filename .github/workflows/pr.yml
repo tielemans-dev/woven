@@ -111,6 +111,8 @@ jobs:
             tools/nightly-release.py
             tools/nightly-release-test.sh
             tools/engine-fetch-test.sh
+            tools/engine-changes.sh
+            tools/engine-changes-test.sh
             tools/update-order.py
             tools/update-order-test.sh
             app/platform/windows/package/version.sh
@@ -124,6 +126,7 @@ jobs:
       - run: tools/nightly-commit-test.sh
       - run: tools/nightly-release-test.sh
       - run: tools/engine-fetch-test.sh
+      - run: tools/engine-changes-test.sh
       - run: python3 engine/core_syntax_test.py
       - run: tools/update-order-test.sh
       - run: node --test .github/scripts/ci-changes.test.cjs
