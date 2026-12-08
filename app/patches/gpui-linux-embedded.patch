@@ -2602,7 +2602,7 @@ index 0000000000..cd539b12ce
 +    }
 +}
 diff --git a/crates/gpui_linux/src/linux/platform.rs b/crates/gpui_linux/src/linux/platform.rs
-index 0c5370db6c..77045b7f86 100644
+index 0c5370db6c..592bb353d8 100644
 --- a/crates/gpui_linux/src/linux/platform.rs
 +++ b/crates/gpui_linux/src/linux/platform.rs
 @@ -11,7 +11,7 @@ use std::{
@@ -2623,7 +2623,7 @@ index 0c5370db6c..77045b7f86 100644
  
  #[cfg(any(feature = "wayland", feature = "x11"))]
  pub(crate) const SCROLL_LINES: f32 = 3.0;
-@@ -269,6 +269,286 @@ async fn listen_for_system_power_events(
+@@ -269,6 +269,290 @@ async fn listen_for_system_power_events(
      Ok(())
  }
  
@@ -2658,11 +2658,15 @@ index 0c5370db6c..77045b7f86 100644
 +    pub page_pressed: fn(parent: *mut std::ffi::c_void),
 +    /// Whether the keys in the embedder's surface `parent` are GPUI's window's now.
 +    pub is_ui: fn(parent: *mut std::ffi::c_void) -> bool,
-+    /// A text field in the embedder's surface `parent` has the keys, its caret at `caret` in
-+    /// logical pixels from the surface's top left, or none has. The compositor gives one client
-+    /// one input method, so the embedder's composes for it, into [`compose_embedded`] and
++    /// A text field in the embedder's surface `parent`, or in GPUI's own toplevel window whose
++    /// surface `parent` is, such as Settings', has the keys, its caret at `caret` in logical
++    /// pixels from the surface's top left, or none has. The compositor gives one client one input
++    /// method, so the embedder's composes for it, into [`compose_embedded`] and
 +    /// [`commit_embedded`], while the keys are GPUI's.
 +    pub text_input: fn(parent: *mut std::ffi::c_void, caret: Option<gpui::Bounds<gpui::Pixels>>),
++    /// GPUI's own toplevel window whose surface `text_input` was told of closes, so the embedder
++    /// stops composing for it.
++    pub text_input_ended: fn(surface: *mut std::ffi::c_void),
 +}
 +
 +/// Lets an embedder that runs the thread's loop, such as a browser engine, run GPUI:
@@ -2910,7 +2914,7 @@ index 0c5370db6c..77045b7f86 100644
  /// GPUI's platform for Linux and FreeBSD.
  ///
  /// One event loop serves the whole process. The foreground executor and power listener are
-@@ -617,9 +897,23 @@ impl Platform for LinuxPlatform {
+@@ -617,9 +901,23 @@ impl Platform for LinuxPlatform {
      }
  
      fn run(&self, on_finish_launching: Box<dyn FnOnce()>) {
@@ -2934,7 +2938,7 @@ index 0c5370db6c..77045b7f86 100644
          let mut event_loop = self
              .event_loop
              .borrow_mut()
-@@ -757,6 +1051,11 @@ impl Platform for LinuxPlatform {
+@@ -757,6 +1055,11 @@ impl Platform for LinuxPlatform {
          self.connection.borrow().window_stack()
      }
  
@@ -2946,7 +2950,7 @@ index 0c5370db6c..77045b7f86 100644
      fn open_window(
          &self,
          handle: AnyWindowHandle,
-@@ -1234,6 +1533,154 @@ pub(super) fn is_within_click_distance(a: Point<Pixels>, b: Point<Pixels>) -> bo
+@@ -1234,6 +1537,154 @@ pub(super) fn is_within_click_distance(a: Point<Pixels>, b: Point<Pixels>) -> bo
      diff.x.abs() <= DOUBLE_CLICK_DISTANCE && diff.y.abs() <= DOUBLE_CLICK_DISTANCE
  }
  
@@ -3101,7 +3105,7 @@ index 0c5370db6c..77045b7f86 100644
  /// Creates an XKB context for keymaps supplied by Wayland or X11.
  ///
  /// Server keymaps are already resolved and need no local keyboard definitions.
-@@ -1414,11 +1861,205 @@ fn guess_ascii(keycode: Keycode, shift: bool) -> Option<char> {
+@@ -1414,11 +1865,205 @@ fn guess_ascii(keycode: Keycode, shift: bool) -> Option<char> {
      Some(c)
  }
  
@@ -3308,7 +3312,7 @@ index 0c5370db6c..77045b7f86 100644
  ) -> gpui::Keystroke {
      let key_utf32 = state.key_get_utf32(keycode);
      let key_utf8 = state.key_get_utf8(keycode);
-@@ -1518,8 +2159,37 @@ pub(super) fn keystroke_from_xkb(
+@@ -1518,8 +2163,37 @@ pub(super) fn keystroke_from_xkb(
              }
          }
      };
@@ -3347,7 +3351,7 @@ index 0c5370db6c..77045b7f86 100644
          // we only include the shift for upper-case letters by convention,
          // so don't include for numbers and symbols, but do include for
          // tab/enter, etc.
-@@ -1599,6 +2269,18 @@ pub fn keystroke_underlying_dead_key(keysym: Keysym) -> Option<String> {
+@@ -1599,6 +2273,18 @@ pub fn keystroke_underlying_dead_key(keysym: Keysym) -> Option<String> {
      }
  }
  #[cfg(any(feature = "wayland", feature = "x11"))]
@@ -3385,7 +3389,7 @@ index cbc962bcff..836d9e0939 100644
  use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::Shape;
  
 diff --git a/crates/gpui_linux/src/linux/wayland/client.rs b/crates/gpui_linux/src/linux/wayland/client.rs
-index 2d40cf7fa9..50d2958e4a 100644
+index 2d40cf7fa9..c073c8c154 100644
 --- a/crates/gpui_linux/src/linux/wayland/client.rs
 +++ b/crates/gpui_linux/src/linux/wayland/client.rs
 @@ -12,11 +12,7 @@ use std::{
@@ -4906,7 +4910,7 @@ index 2d40cf7fa9..50d2958e4a 100644
              }
              _ => {}
          }
-@@ -3478,4 +4138,827 @@ mod tests {
+@@ -3478,4 +4138,858 @@ mod tests {
              &[(10, 20, 1, 18)]
          );
      }
@@ -5025,17 +5029,46 @@ index 2d40cf7fa9..50d2958e4a 100644
 +/// compositor gives one client one input method, the embedder's, which composes for GPUI's fields
 +/// too (`compose_embedded`, `commit_embedded`).
 +pub(crate) fn refresh_embedded_text_input(parent: *mut std::ffi::c_void) {
-+    let Some(keyboard) = crate::linux::platform::embedded_keyboard() else {
-+        return;
-+    };
 +    let caret = embedded_text_window(parent).and_then(|(window, origin)| {
 +        let caret = window.text_caret()?;
 +        Some(caret.map(|caret| Bounds::new(caret.origin + origin, caret.size)))
 +    });
++    tell_text_input(parent, caret);
++}
++
++/// As `refresh_embedded_text_input`, for GPUI's own toplevel `window`, such as Settings, whose
++/// surface the embedder's input method composes for too while it has the keys.
++pub(crate) fn refresh_own_text_input(window: &WaylandWindowStatePtr) {
++    let surface = window.surface().id().as_ptr().cast::<std::ffi::c_void>();
++    let caret = window.is_active().then(|| window.text_caret()).flatten();
++    tell_text_input(surface, caret);
++}
++
++/// GPUI's own toplevel `window` closes: the embedder stops composing for its surface, if it was
++/// told of it.
++pub(crate) fn end_own_text_input(window: &WaylandWindowStatePtr) {
++    let Some(keyboard) = crate::linux::platform::embedded_keyboard() else {
++        return;
++    };
++    let surface = window.surface().id().as_ptr().cast::<std::ffi::c_void>();
 +    let told = EMBEDDED_CARETS.with_borrow_mut(|all| {
-+        let Some((_, last)) = all.iter_mut().find(|(each, _)| *each == parent as usize) else {
++        let before = all.len();
++        all.retain(|(each, _)| *each != surface as usize);
++        all.len() != before
++    });
++    if told {
++        (keyboard.text_input_ended)(surface);
++    }
++}
++
++fn tell_text_input(surface: *mut std::ffi::c_void, caret: Option<Option<Bounds<Pixels>>>) {
++    let Some(keyboard) = crate::linux::platform::embedded_keyboard() else {
++        return;
++    };
++    let told = EMBEDDED_CARETS.with_borrow_mut(|all| {
++        let Some((_, last)) = all.iter_mut().find(|(each, _)| *each == surface as usize) else {
 +            let caret = caret.flatten();
-+            all.push((parent as usize, caret));
++            all.push((surface as usize, caret));
 +            return Some(caret);
 +        };
 +        // A field that has the keys but no place yet keeps the caret it had: telling the embedder
@@ -5050,14 +5083,14 @@ index 2d40cf7fa9..50d2958e4a 100644
 +        })
 +    });
 +    if let Some(caret) = told {
-+        (keyboard.text_input)(parent, caret);
++        (keyboard.text_input)(surface, caret);
 +    }
 +}
 +
 +/// The embedder's input method composes `text` in the text field that has the keys in its surface
-+/// `parent`, or stops composing with no text.
++/// `parent`, or in GPUI's own window with that surface, or stops composing with no text.
 +pub fn compose_embedded(parent: *mut std::ffi::c_void, text: &str) {
-+    if let Some((window, _)) = embedded_text_window(parent) {
++    if let Some(window) = text_window(parent) {
 +        window.handle_ime(if text.is_empty() {
 +            ImeInput::DeleteText
 +        } else {
@@ -5067,16 +5100,16 @@ index 2d40cf7fa9..50d2958e4a 100644
 +}
 +
 +/// The embedder's input method commits `text` in the text field that has the keys in its surface
-+/// `parent`, in place of what it composed.
++/// `parent`, or in GPUI's own window with that surface, in place of what it composed.
 +pub fn commit_embedded(parent: *mut std::ffi::c_void, text: &str) {
-+    if let Some((window, _)) = embedded_text_window(parent) {
++    if let Some(window) = text_window(parent) {
 +        window.handle_ime(ImeInput::InsertText(text.to_owned()));
 +    }
 +}
 +
-+/// GPUI's window a test driver's input method composes in, by the surface it shows in: the
-+/// embedder's, as for its input method, or a window's own, such as Settings'.
-+fn drive_text_window(surface: *mut std::ffi::c_void) -> Option<WaylandWindowStatePtr> {
++/// GPUI's window an input method composes in, by the surface it shows in: the embedder's, or a
++/// window's own, such as Settings'.
++fn text_window(surface: *mut std::ffi::c_void) -> Option<WaylandWindowStatePtr> {
 +    if let Some((window, _)) = embedded_text_window(surface) {
 +        return Some(window);
 +    }
@@ -5088,9 +5121,9 @@ index 2d40cf7fa9..50d2958e4a 100644
 +    })
 +}
 +
-+/// What the text field with the keys in `surface` (drive_text_window) has marked, in UTF-16.
++/// What the text field with the keys in `surface` (text_window) has marked, in UTF-16.
 +pub fn marked_range_in(surface: *mut std::ffi::c_void) -> Option<std::ops::Range<usize>> {
-+    let window = drive_text_window(surface)?;
++    let window = text_window(surface)?;
 +    window.with_input_handler(|handler| handler.marked_text_range()).flatten()
 +}
 +
@@ -5127,8 +5160,10 @@ index 2d40cf7fa9..50d2958e4a 100644
 +}
 +
 +fn refresh_embedded_text_input_of(window: &WaylandWindowStatePtr) {
-+    if let Some((parent, _)) = window.embedder_surface() {
-+        refresh_embedded_text_input(parent);
++    match window.embedder_surface() {
++        Some((parent, _)) => refresh_embedded_text_input(parent),
++        None if window.is_toplevel() => refresh_own_text_input(window),
++        None => {}
 +    }
 +}
 +
@@ -5887,7 +5922,7 @@ index 2d66fed95c..89242e3f08 100644
          &mut self,
          wl_pointer: &WlPointer,
 diff --git a/crates/gpui_linux/src/linux/wayland/window.rs b/crates/gpui_linux/src/linux/wayland/window.rs
-index 8d92234ef1..39b3a2a2d4 100644
+index 8d92234ef1..ab2c3cdb24 100644
 --- a/crates/gpui_linux/src/linux/wayland/window.rs
 +++ b/crates/gpui_linux/src/linux/wayland/window.rs
 @@ -11,12 +11,13 @@ use calloop::ping::Ping;
@@ -6098,7 +6133,15 @@ index 8d92234ef1..39b3a2a2d4 100644
          })
      }
  
-@@ -875,6 +967,7 @@ impl WaylandWindow {
+@@ -769,6 +861,7 @@ pub enum ImeInput {
+ 
+ impl Drop for WaylandWindow {
+     fn drop(&mut self) {
++        super::client::end_own_text_input(&self.0);
+         self.0.frame_loop.set(FrameLoop::Parked);
+ 
+         let mut state = self.0.state.borrow_mut();
+@@ -875,6 +968,7 @@ impl WaylandWindow {
                  parent,
              )?)),
              callbacks: Rc::new(RefCell::new(Callbacks::default())),
@@ -6106,10 +6149,15 @@ index 8d92234ef1..39b3a2a2d4 100644
              frame_loop: Rc::new(Cell::new(FrameLoop::Unconfigured)),
              frame_ping,
              scheduled_frame_at: Rc::new(Cell::new(None)),
-@@ -896,6 +989,304 @@ impl WaylandWindowStatePtr {
+@@ -896,6 +990,309 @@ impl WaylandWindowStatePtr {
          self.state.borrow().surface.clone()
      }
  
++    /// Whether the window is a toplevel of its own that shows, such as Settings.
++    pub fn is_toplevel(&self) -> bool {
++        matches!(self.state.borrow().surface_state, WaylandSurfaceState::Xdg(_))
++    }
++
 +    pub fn is_embedded(&self) -> bool {
 +        matches!(
 +            self.state.borrow().surface_state,
@@ -6411,7 +6459,7 @@ index 8d92234ef1..39b3a2a2d4 100644
      pub fn toplevel(&self) -> Option<xdg_toplevel::XdgToplevel> {
          self.state.borrow().surface_state.toplevel().cloned()
      }
-@@ -936,6 +1327,21 @@ impl WaylandWindowStatePtr {
+@@ -936,6 +1333,21 @@ impl WaylandWindowStatePtr {
      }
  
      pub fn frame(&self, signal_at: Option<Instant>, signal_source: FrameRequestSource) {
@@ -6433,7 +6481,7 @@ index 8d92234ef1..39b3a2a2d4 100644
          self.frame_loop.set(FrameLoop::Ticking);
          let mut state = self.state.borrow_mut();
          state.resize_throttle = false;
-@@ -966,7 +1372,8 @@ impl WaylandWindowStatePtr {
+@@ -966,7 +1378,8 @@ impl WaylandWindowStatePtr {
          let mut state = self.state.borrow_mut();
  
          let frame_loop = self.frame_loop.get();
@@ -6443,7 +6491,7 @@ index 8d92234ef1..39b3a2a2d4 100644
              return;
          }
  
-@@ -1006,6 +1413,37 @@ impl WaylandWindowStatePtr {
+@@ -1006,6 +1419,37 @@ impl WaylandWindowStatePtr {
          self.frame_loop.set(FrameLoop::Parked);
      }
  
@@ -6481,7 +6529,7 @@ index 8d92234ef1..39b3a2a2d4 100644
      pub fn frame_callback_fired(&self, signal_at: Option<Instant>) {
          // Another wl_surface commit may have carried this callback while a retry
          // timer owned the render-loop wakeup.
-@@ -1024,6 +1462,12 @@ impl WaylandWindowStatePtr {
+@@ -1024,6 +1468,12 @@ impl WaylandWindowStatePtr {
          }
      }
  
@@ -6494,7 +6542,7 @@ index 8d92234ef1..39b3a2a2d4 100644
      pub fn retry_timer_fired(&self, signal_at: Instant) {
          if self.frame_loop.get() == FrameLoop::RetryScheduled {
              self.frame(
-@@ -1054,12 +1498,16 @@ impl WaylandWindowStatePtr {
+@@ -1054,12 +1504,22 @@ impl WaylandWindowStatePtr {
          }
      }
  
@@ -6509,10 +6557,16 @@ index 8d92234ef1..39b3a2a2d4 100644
 +            super::client::refresh_embedded_text_input(parent);
 +            return;
 +        }
++        if crate::linux::platform::embedded_keyboard().is_some() {
++            if self.is_toplevel() {
++                super::client::refresh_own_text_input(self);
++            }
++            return;
++        }
          let mut state = self.state.borrow_mut();
          if !state.active {
              return;
-@@ -1467,12 +1915,7 @@ impl WaylandWindowStatePtr {
+@@ -1467,12 +1927,7 @@ impl WaylandWindowStatePtr {
      }
  
      pub fn handle_ime(&self, ime: ImeInput) {
@@ -6526,7 +6580,7 @@ index 8d92234ef1..39b3a2a2d4 100644
              match ime {
                  ImeInput::InsertText(text) => {
                      input_handler.replace_text_in_range(None, &text);
-@@ -1489,8 +1932,18 @@ impl WaylandWindowStatePtr {
+@@ -1489,8 +1944,18 @@ impl WaylandWindowStatePtr {
                      }
                  }
              }
@@ -6547,7 +6601,7 @@ index 8d92234ef1..39b3a2a2d4 100644
      }
  
      pub fn get_ime_area(&self) -> Option<Bounds<Pixels>> {
-@@ -1577,6 +2030,62 @@ impl WaylandWindowStatePtr {
+@@ -1577,6 +2042,62 @@ impl WaylandWindowStatePtr {
          if self.is_blocked() {
              return;
          }
@@ -6610,7 +6664,7 @@ index 8d92234ef1..39b3a2a2d4 100644
          let callback = self.callbacks.borrow_mut().input.take();
          if let Some(mut fun) = callback {
              let result = fun(input.clone());
-@@ -1598,6 +2107,29 @@ impl WaylandWindowStatePtr {
+@@ -1598,6 +2119,29 @@ impl WaylandWindowStatePtr {
          }
      }
  
@@ -6640,7 +6694,7 @@ index 8d92234ef1..39b3a2a2d4 100644
      pub fn set_focused(&self, focus: bool) {
          self.state.borrow_mut().active = focus;
          let callback = self.callbacks.borrow_mut().active_status_change.take();
-@@ -1605,8 +2137,25 @@ impl WaylandWindowStatePtr {
+@@ -1605,8 +2149,25 @@ impl WaylandWindowStatePtr {
              fun(focus);
              self.callbacks.borrow_mut().active_status_change = Some(fun);
          }
@@ -6668,7 +6722,7 @@ index 8d92234ef1..39b3a2a2d4 100644
          }
      }
  
-@@ -1888,9 +2437,11 @@ impl PlatformWindow for WaylandWindow {
+@@ -1888,9 +2449,11 @@ impl PlatformWindow for WaylandWindow {
      }
  
      fn set_title(&mut self, title: &str) {
@@ -6681,7 +6735,7 @@ index 8d92234ef1..39b3a2a2d4 100644
      }
  
      fn set_app_id(&mut self, app_id: &str) {
-@@ -2011,6 +2562,13 @@ impl PlatformWindow for WaylandWindow {
+@@ -2011,6 +2574,13 @@ impl PlatformWindow for WaylandWindow {
      fn draw(&self, scene: &Scene) {
          let mut state = self.borrow_mut();
          let state = &mut *state;
@@ -6695,7 +6749,7 @@ index 8d92234ef1..39b3a2a2d4 100644
          let Some(renderer) = &mut state.renderer else {
              return;
          };
-@@ -2027,7 +2585,7 @@ impl PlatformWindow for WaylandWindow {
+@@ -2027,7 +2597,7 @@ impl PlatformWindow for WaylandWindow {
                      .cast::<std::ffi::c_void>(),
              };
              match renderer.recover(&raw_window) {
@@ -6704,7 +6758,7 @@ index 8d92234ef1..39b3a2a2d4 100644
                  Err(err) => {
                      log::warn!("GPU recovery failed, will retry on next frame: {err}");
                  }
-@@ -2043,9 +2601,25 @@ impl PlatformWindow for WaylandWindow {
+@@ -2043,9 +2613,25 @@ impl PlatformWindow for WaylandWindow {
              let callback = state.surface.frame(&state.globals.qh, state.surface.id());
              state.pending_frame_callback = Some(callback);
          }
@@ -6730,19 +6784,21 @@ index 8d92234ef1..39b3a2a2d4 100644
          } else {
              state.presentation = state.presentation.failed();
              self.0.frame_loop.set(FrameLoop::PresentationFailed);
-@@ -2208,6 +2782,11 @@ impl PlatformWindow for WaylandWindow {
+@@ -2208,6 +2794,13 @@ impl PlatformWindow for WaylandWindow {
      }
  
      fn update_ime_position(&self, bounds: Bounds<Pixels>) {
 +        // The embedder's input method is told after the frame, with the caret its candidates
 +        // follow (`update_ime_enabled`).
-+        if self.0.embedder_surface().is_some() {
++        if self.0.embedder_surface().is_some()
++            || crate::linux::platform::embedded_keyboard().is_some()
++        {
 +            return;
 +        }
          let state = self.borrow();
          if !state.active {
              return;
-@@ -2215,6 +2794,13 @@ impl PlatformWindow for WaylandWindow {
+@@ -2215,6 +2808,13 @@ impl PlatformWindow for WaylandWindow {
          state.client.update_ime_position(bounds);
      }
  
@@ -6756,7 +6812,7 @@ index 8d92234ef1..39b3a2a2d4 100644
      fn gpu_specs(&self) -> Option<GpuSpecs> {
          self.borrow().renderer.as_ref()?.gpu_specs()
      }
-@@ -2240,13 +2826,15 @@ impl PlatformWindow for WaylandWindow {
+@@ -2240,13 +2840,15 @@ impl PlatformWindow for WaylandWindow {
              callback: callbacks.deactivation,
          };
  

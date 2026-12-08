@@ -859,6 +859,14 @@ pub fn window_ui_text_input(window: Id, focused: bool, x: f64, y: f64, height: f
     unsafe { bc::bc_window_ui_text_input(window, focused, x, y, height) }
 }
 
+pub fn app_window_text_input(surface: *mut c_void, focused: bool, x: f64, y: f64, height: f64) {
+    unsafe { bc::bc_app_window_text_input(surface, focused, x, y, height) }
+}
+
+pub fn app_window_text_input_end(surface: *mut c_void) {
+    unsafe { bc::bc_app_window_text_input_end(surface) }
+}
+
 pub fn wayland_display(dispatched: extern "C" fn()) -> *mut c_void {
     let dispatched: unsafe extern "C" fn() = dispatched;
     unsafe { bc::bc_wayland_display(Some(dispatched)) }

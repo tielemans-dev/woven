@@ -176,14 +176,22 @@ pub(crate) unsafe extern "C" fn tab_focus_leaving(
 }
 
 #[cfg(target_os = "linux")]
+fn composing_surface(window: bc::bc_id) -> Option<*mut c_void> {
+    match window {
+        0 => Some(APP_TEXT_SURFACE.get()).filter(|surface| !surface.is_null()),
+        window => ui_view_of(window),
+    }
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) unsafe extern "C" fn ui_composed(
     _: *mut c_void,
     window: bc::bc_id,
     text: *const c_char,
 ) {
     let text = unsafe { CStr::from_ptr(text) }.to_string_lossy();
-    if let Some(ui_view) = ui_view_of(window) {
-        gpui_linux::compose_embedded(ui_view, &text);
+    if let Some(surface) = composing_surface(window) {
+        gpui_linux::compose_embedded(surface, &text);
     }
 }
 
@@ -194,8 +202,8 @@ pub(crate) unsafe extern "C" fn ui_committed(
     text: *const c_char,
 ) {
     let text = unsafe { CStr::from_ptr(text) }.to_string_lossy();
-    if let Some(ui_view) = ui_view_of(window) {
-        gpui_linux::commit_embedded(ui_view, &text);
+    if let Some(surface) = composing_surface(window) {
+        gpui_linux::commit_embedded(surface, &text);
     }
 }
 

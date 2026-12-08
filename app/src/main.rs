@@ -207,6 +207,7 @@ thread_local! {
     static MENUS: RefCell<Menus> = RefCell::default();
     static MENUS_HELD: Cell<bool> = const { Cell::new(false) };
     static WAYLAND: Cell<bool> = const { Cell::new(false) };
+    static APP_TEXT_SURFACE: Cell<*mut c_void> = const { Cell::new(std::ptr::null_mut()) };
 }
 
 fn log_key(key: *const bc::bc_key, when: &str, route: &str) {
@@ -478,22 +479,34 @@ unsafe extern "C" fn started(_: *mut c_void) {
             },
             is_ui: |surface| window_in(surface).is_some_and(bc_safe::window_keyboard_is_ui),
             text_input: |surface, caret| {
-                if let Some(window) = window_in(surface) {
-                    let caret = caret.map(|caret| {
-                        (
-                            f32::from(caret.origin.x),
-                            f32::from(caret.origin.y),
-                            f32::from(caret.size.height),
-                        )
-                    });
-                    let (x, y, height) = caret.unwrap_or_default();
-                    bc_safe::window_ui_text_input(
-                        window,
-                        caret.is_some(),
-                        x as f64,
-                        y as f64,
-                        height as f64,
-                    );
+                let caret = caret.map(|caret| {
+                    (
+                        f32::from(caret.origin.x),
+                        f32::from(caret.origin.y),
+                        f32::from(caret.size.height),
+                    )
+                });
+                let (x, y, height) = caret.unwrap_or_default();
+                let (x, y, height) = (x as f64, y as f64, height as f64);
+                match window_in(surface) {
+                    Some(window) => {
+                        bc_safe::window_ui_text_input(window, caret.is_some(), x, y, height)
+                    }
+                    None => {
+                        if caret.is_some() {
+                            APP_TEXT_SURFACE.set(surface);
+                        }
+                        bc_safe::app_window_text_input(surface, caret.is_some(), x, y, height);
+                        if caret.is_none() && APP_TEXT_SURFACE.get() == surface {
+                            APP_TEXT_SURFACE.set(std::ptr::null_mut());
+                        }
+                    }
+                }
+            },
+            text_input_ended: |surface| {
+                bc_safe::app_window_text_input_end(surface);
+                if APP_TEXT_SURFACE.get() == surface {
+                    APP_TEXT_SURFACE.set(std::ptr::null_mut());
                 }
             },
         };
