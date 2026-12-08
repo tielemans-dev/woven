@@ -116,6 +116,7 @@ Non-obvious invariants whose rationale isn't obvious from reading code alone:
 - **Focus and precedence.** Reserved commands reach woven before the page; other keys fire if unhandled, on a second press within 1 s, or under **Prefer woven**. Where Arc and Dia clash, Arc's key wins (*2026-10-25, owner to confirm*).
 - **Off macOS (Linux/Windows).** Ctrl replaces ⌘, Alt replaces ⌃ (except ⌃Tab stays Ctrl+Tab). Display PC key names (`Ctrl`, `Alt`, `Shift`, `Super`; words for `Esc`, `Del`, `Home`, `End`, `Page Up`, `Page Down`; symbols for `↩`, `⇥`, `⌫`, arrows; never `⌘`, `⌥`, `⌃`; owner 2026-12-01). No default key for Developer Mode off macOS (`Alt+D` is URL).
 - **Mouse modifiers.** ⌘/middle-click = background tab; ⇧⌘-click = foreground; ⇧-click = Peek (#1370); ⌥-click = split pane (Linux also `Shift+Alt-click`, #2755); ⌥⌘-click = Little woven (split in private); double-click tab row = rename. Arc's ⌃Space has no default (macOS IME).
+- **Tab opened behind.** Every tab opened behind (⌘-click, Open Link in New Tab, the bar's ⌘↩) lands right below its opener, after the tabs that opener already opened; from a pinned tab or favorite it lands at the top of Today. ⌘T's tab still goes to the top of Today; agent `open_tab` tabs belong to the thread. Owner-decided (#4416); no Arc recording exists yet, so Arc is unmeasured here and a recording wins over this line.
 
 ## Picked by the owner, beyond Arc and Dia
 

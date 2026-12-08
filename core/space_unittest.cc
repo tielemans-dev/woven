@@ -406,6 +406,29 @@ TEST_F(SpaceTest, ATodayTabIsANodeOfItsOwnThatKeepsItsIdPinnedAndUnpinned) {
   Space::Delete(little->id());
 }
 
+TEST_F(SpaceTest, ATabOpenedBehindLandsRightBelowItsOpenerAfterTheTabsItAlreadyOpened) {
+  work_->Add(20, 0, false);
+  work_->Add(21, 0, false);
+  work_->Add(22, 21, false);  // ⌘-click in a page
+  EXPECT_EQ(work_->today(), (Rows{20, 21, 22}));
+  work_->Add(23, 21, false);  // the bar's ⌘↩ from the same tab
+  EXPECT_EQ(work_->today(), (Rows{20, 21, 22, 23}));
+  work_->Add(24, 0, true);  // ⌘T still goes to the top of Today
+  EXPECT_EQ(work_->today(), (Rows{24, 20, 21, 22, 23}));
+}
+
+TEST_F(SpaceTest, ATabOpenedBehindFromAPinnedOrFavoriteTabLandsAtTheTopOfToday) {
+  Fill();
+  work_->Add(20, 0, false);
+  work_->Add(21, 1, false);
+  EXPECT_EQ(work_->today(), (Rows{21, 20}));
+  work_->Add(22, 1, false);
+  EXPECT_EQ(work_->today(), (Rows{21, 22, 20}));
+  ShownFavorites() = {30};
+  work_->Add(23, 30, false);
+  EXPECT_EQ(work_->today(), (Rows{23, 21, 22, 20}));
+}
+
 TEST_F(SpaceTest, ATabOpenedOverAnotherClosesBackToIt) {
   Fill();
   work_->Add(20, 0, false);

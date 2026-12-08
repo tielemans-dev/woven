@@ -125,7 +125,9 @@ static bc_id OpenTyped(bc_id window_id, const char* url, bool when_shown, const 
   const bc_id tab = browser_core::Tab::IdOf(contents);
   if (browser_core::Space* space = browser_core::Space::FromId(window->space())) {
     if (when_shown) {
-      space->Add(tab, 0, false);
+      // Opened behind: the same placement as a link opened behind (right below the shown tab,
+      // or the top of Today when that is pinned or a favorite), never the top of Today.
+      space->Add(tab, window->selected(), false);
     } else {
       space->AddOpenedOver(tab, window->selected());
     }
