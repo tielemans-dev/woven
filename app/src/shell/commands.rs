@@ -1380,10 +1380,7 @@ impl Shell {
                 return;
             }
             Command::Welcome => return self.browser.welcome(cx),
-            Command::ReportProblem => {
-                let url = BuildInfo::here(cx).issue_url(build_info::NEW_ISSUE);
-                return self.browser.open_page(&url, cx);
-            }
+            Command::ReportProblem => return self.report_problem(cx),
             Command::CopyBuildInfo => {
                 return self.copy(&BuildInfo::here(cx).text(), "Copied Build Info", cx);
             }

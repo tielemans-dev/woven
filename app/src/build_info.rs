@@ -41,30 +41,7 @@ impl BuildInfo {
         lines.extend(self.setup.clone());
         lines.join("\n")
     }
-
-    pub fn issue_url(&self, new_issue: &str) -> String {
-        let mut fields = vec![("template", "bug_report.yml".to_owned())];
-        fields.push(("version", self.version.clone()));
-        fields.extend(self.engine.clone().map(|engine| ("chromium", engine)));
-        fields.push(("platform", PLATFORM.to_owned()));
-        fields.push(("os", format!("{}, {}", self.system, self.chip)));
-        let field = if cfg!(windows) { "windows" } else { "linux" };
-        fields.extend(self.setup.clone().map(|setup| (field, setup)));
-        let query: Vec<String> = fields
-            .iter()
-            .map(|(name, value)| format!("{name}={}", escape(value)))
-            .collect();
-        format!("{new_issue}?{}", query.join("&"))
-    }
 }
-
-const PLATFORM: &str = if cfg!(target_os = "macos") {
-    "macOS"
-} else if cfg!(windows) {
-    "Windows"
-} else {
-    "Linux"
-};
 
 #[cfg(target_os = "linux")]
 fn here_setup(_: Updater) -> Option<String> {
@@ -164,7 +141,7 @@ fn engine_beside(dir: &std::path::Path) -> Option<String> {
         .map(|(_, text)| text)
 }
 
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     let mut escaped = String::new();
     for byte in text.bytes() {
         match byte {
@@ -369,32 +346,14 @@ mod tests {
             ..made_up()
         };
         assert!(!info.text().contains("Chromium"));
-        assert!(!info.issue_url(NEW_ISSUE).contains("chromium="));
     }
 
     #[test]
-    fn fills_the_bug_reports_fields() {
-        let url = made_up().issue_url("https://github.com/o/r/issues/new");
-        assert_eq!(
-            url,
-            format!(
-                "https://github.com/o/r/issues/new?template=bug_report.yml&version=0.1.0%20%284321%29\
-                 &chromium=156.0.7600.12&platform={PLATFORM}&os=macOS%2015.1%2C%20Apple%20M2%20Pro"
-            )
-        );
-    }
-
-    #[test]
-    fn fills_the_install_field() {
+    fn copies_the_install_line() {
         let info = BuildInfo {
             setup: Some("Flatpak, Wayland, Hyprland".into()),
             ..made_up()
         };
-        let field = if cfg!(windows) { "windows" } else { "linux" };
-        assert!(
-            info.issue_url(NEW_ISSUE)
-                .ends_with(&format!("&{field}=Flatpak%2C%20Wayland%2C%20Hyprland")),
-        );
         assert!(
             info.text()
                 .ends_with("\nApple M2 Pro\nFlatpak, Wayland, Hyprland")

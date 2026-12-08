@@ -55,7 +55,7 @@ For UI-only work without the engine, run `cargo run --profile fast --bin preview
 
 ## Contributing
 
-woven is in beta on macOS, Windows, and Linux. Report bugs in [Issues](https://github.com/tielemans-dev/woven/issues/new/choose); in woven, **Help › Report a Problem…** prefills your build details.
+woven is in beta on macOS, Windows, and Linux. Report bugs in [Issues](https://github.com/tielemans-dev/woven/issues/new/choose); in woven, **Help › Report a Problem…** opens a sheet that prefills your build details for you to edit before anything opens.
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Focused bug fixes, reliability, and performance work are likeliest to land; new features start with an agreed issue. Contributions use [DCO sign-off](CONTRIBUTING.md#sign-off) (`git commit -s`), not a CLA.
 

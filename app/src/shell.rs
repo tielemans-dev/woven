@@ -148,6 +148,7 @@ mod recent_tabs;
 mod recent_tabs_tests;
 #[cfg(test)]
 pub(crate) mod recorder;
+mod report_problem;
 mod return_mark;
 mod rows;
 mod safe_start;

@@ -134,6 +134,7 @@ pub(crate) struct Recorder {
     pub(super) share_sheet: Cell<bool>,
     answer: RefCell<Option<Box<dyn FnOnce(Option<usize>, &mut App)>>>,
     pub(super) told: RefCell<Vec<String>>,
+    pub(super) told_fields: RefCell<Vec<(String, Option<usize>)>>,
     pub(super) muted: RefCell<Vec<(u64, bool)>>,
     pub(super) told_action: RefCell<Option<Box<dyn FnOnce(Vec<String>, &mut App)>>>,
     pub(super) told_choice: RefCell<Option<(String, crate::dialog::Choice)>>,
@@ -1451,6 +1452,9 @@ impl Browser for Recorder {
         *self.told_choice.borrow_mut() = question
             .choice
             .map(|choice| (question.detail.to_string(), choice));
+        *self.told_fields.borrow_mut() = (question.fields.iter())
+            .map(|field| (field.text.to_string(), field.rows))
+            .collect();
         let (message, action, cancel) = (question.message, question.action, question.cancel);
         self.told
             .borrow_mut()

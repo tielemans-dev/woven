@@ -697,6 +697,7 @@ impl Browser for Engine {
             placeholder: placeholder.clone(),
             text: text.clone(),
             secure,
+            rows: None,
         };
         let none = SharedString::default();
         let fields = match asked.kind {

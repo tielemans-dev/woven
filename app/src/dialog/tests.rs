@@ -595,6 +595,7 @@ fn field(text: &str, secure: bool) -> Field {
         placeholder: "".into(),
         text: text.to_owned().into(),
         secure,
+        rows: None,
     }
 }
 

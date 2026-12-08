@@ -109,6 +109,7 @@ pub struct Field {
     pub placeholder: SharedString,
     pub text: SharedString,
     pub secure: bool,
+    pub rows: Option<usize>,
 }
 
 pub struct Choice {
@@ -835,10 +836,14 @@ impl Dialog {
             .iter()
             .map(|field| {
                 cx.new(|cx| {
-                    TextInput::new(field.placeholder.clone(), cx)
+                    let input = TextInput::new(field.placeholder.clone(), cx)
                         .with_text(field.text.clone())
                         .secure(field.secure)
-                        .follows(field_colors)
+                        .follows(field_colors);
+                    match field.rows {
+                        Some(rows) => input.multi_line(rows),
+                        None => input,
+                    }
                 })
             })
             .collect();
@@ -1405,8 +1410,9 @@ impl Render for Dialog {
                 .flex_col()
                 .gap(px(FIELD_GAP))
                 .children(asked.fields.iter().map(|field| {
+                    let grown = field.read(cx).grown();
                     div()
-                        .h(px(BUTTON_HEIGHT))
+                        .h(px(BUTTON_HEIGHT + grown))
                         .px(px(LABEL_X - 1.))
                         .flex()
                         .items_center()

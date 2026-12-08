@@ -140,6 +140,7 @@ pub mod product;
 #[cfg(test)]
 mod properties;
 pub mod recent;
+pub mod report_problem;
 pub mod safe_start;
 pub mod selectable;
 pub mod settings_rows;

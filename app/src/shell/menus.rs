@@ -573,6 +573,7 @@ impl Shell {
                 placeholder: numbered.clone().into(),
                 text: numbered.clone().into(),
                 secure: false,
+                rows: None,
             }],
             check: None,
             on_return: crate::dialog::Return::Action,

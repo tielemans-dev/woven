@@ -43,17 +43,9 @@ fn help_center_whats_new_and_privacy_open_the_sites_pages(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn report_a_problem_fills_the_issue_with_the_builds_details(cx: &mut TestAppContext) {
+fn copy_build_info_copies_the_builds_details(cx: &mut TestAppContext) {
     let (shell, host) = window(cx);
-    shell.update(cx, |shell, cx| {
-        shell.run(Command::ReportProblem, "menu", cx)
-    });
     let here = cx.update(|cx| BuildInfo::here(cx));
-    assert_eq!(
-        host.opened_pages.take(),
-        [here.issue_url(build_info::NEW_ISSUE)]
-    );
-
     shell.update(cx, |shell, cx| {
         shell.run(Command::CopyBuildInfo, "menu", cx)
     });
