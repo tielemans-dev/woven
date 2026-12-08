@@ -1,4 +1,5 @@
 use super::*;
+use browser::bc_safe;
 
 pub(crate) fn has_share_sheet() -> bool {
     cfg!(any(target_os = "macos", target_os = "windows"))
@@ -33,7 +34,7 @@ pub(crate) fn ask(message: &str, detail: &str, buttons: &[&str], returns: bool) 
 }
 
 pub(crate) fn use_system_engine(tab: u64) {
-    let used = unsafe { bc::bc_tab_set_system_engine(tab, true) };
+    let used = bc_safe::tab_set_system_engine(tab, true);
     log!(
         "browser: system engine {tab} {}",
         if used { "on" } else { "refused" }
@@ -41,7 +42,7 @@ pub(crate) fn use_system_engine(tab: u64) {
 }
 
 pub(crate) fn leave_system_engine(tab: u64) {
-    unsafe { bc::bc_tab_set_system_engine(tab, false) };
+    bc_safe::tab_set_system_engine(tab, false);
 }
 
 pub(crate) unsafe extern "C" fn tab_site_controls(
@@ -227,18 +228,14 @@ pub(crate) unsafe extern "C" fn tab_passwords_changed(
 }
 
 pub(crate) fn answer_page_dialog(tab: u64, id: u64, reply: shell::PageReply) {
-    let text = CString::new(reply.text).unwrap_or_default();
-    let password = CString::new(reply.password).unwrap_or_default();
-    unsafe {
-        bc::bc_tab_answer_dialog(
-            tab,
-            id,
-            reply.accept,
-            text.as_ptr(),
-            password.as_ptr(),
-            reply.checked,
-        )
-    };
+    bc_safe::tab_answer_dialog(
+        tab,
+        id,
+        reply.accept,
+        &reply.text,
+        &reply.password,
+        reply.checked,
+    );
 }
 
 pub(crate) unsafe extern "C" fn tab_dialog(
@@ -346,7 +343,7 @@ pub(crate) unsafe extern "C" fn tab_permission_asked(
             })
         }
     };
-    let quiet = count > 0 && unsafe { bc::bc_tab_permission_quiet(tab) };
+    let quiet = count > 0 && bc_safe::tab_permission_quiet(tab);
     update_shells(|shell, cx| shell.set_question_quiet(tab, question.clone(), quiet, cx));
 }
 
@@ -537,7 +534,7 @@ pub(crate) unsafe extern "C" fn tab_page_menu(
     log!("browser: page menu {tab} at {x:.0},{y:.0}");
     let at = point(px(x as f32), px(y as f32));
     if update_window(window, |shell, cx| shell.show_page_menu(tab, items, at, cx)).is_none() {
-        unsafe { bc::bc_tab_close_page_menu(tab, 0) };
+        bc_safe::tab_close_page_menu(tab, 0);
     }
 }
 

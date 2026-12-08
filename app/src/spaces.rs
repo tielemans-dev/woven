@@ -1,30 +1,22 @@
 use super::*;
+use browser::bc_safe;
 use browser::shell::{LiveAnswer, LiveItem, LiveList, LiveSource, PullState};
 
 pub(crate) unsafe extern "C" fn spaces_changed(_: *mut c_void) {
-    let profiles: Vec<_> = ids(bc::bc_profiles)
+    let profiles: Vec<_> = bc_safe::profiles()
         .into_iter()
-        .map(|profile| (profile, name(bc::bc_profile_name, profile)))
+        .map(|profile| (profile, SharedString::from(bc_safe::profile_name(profile))))
         .collect();
-    let spaces: Vec<_> = ids(bc::bc_spaces)
+    let spaces: Vec<_> = bc_safe::spaces()
         .into_iter()
         .map(|space| {
-            let mut color = 0;
-            let has_color = unsafe { bc::bc_space_color(space, &mut color) };
-            let profile = unsafe { bc::bc_space_profile(space) };
-            let name_of = name(bc::bc_space_name, space);
-            let icon = name(bc::bc_space_icon, space);
-            let agent = name(bc::bc_space_agent_name, space);
-            let theme = name(bc::bc_space_theme, space);
-            (
-                space,
-                name_of,
-                has_color.then_some(color),
-                profile,
-                icon,
-                agent,
-                theme,
-            )
+            let color = bc_safe::space_color(space);
+            let profile = bc_safe::space_profile(space);
+            let name_of = bc_safe::space_name(space).into();
+            let icon = bc_safe::space_icon(space).into();
+            let agent = bc_safe::space_agent_name(space).into();
+            let theme = bc_safe::space_theme(space).into();
+            (space, name_of, color, profile, icon, agent, theme)
         })
         .collect();
     let named: Vec<_> = profiles
@@ -53,14 +45,14 @@ pub(crate) unsafe extern "C" fn archive_note_changed(_: *mut c_void) {
 }
 
 pub(crate) fn show_archive_note(cx: &mut App) {
-    if !unsafe { bc::bc_archive_note() } {
+    if !bc_safe::archive_note() {
         return;
     }
     let view = toast::Button {
         label: toast::Label::Text("View Archive".into()),
         name: "view archive",
         run: Rc::new(|_, cx| {
-            unsafe { bc::bc_dismiss_archive_note() };
+            bc_safe::dismiss_archive_note();
             let shell = WINDOWS.with_borrow(|windows| windows.first().map(|w| w.shell.clone()));
             if let Some(shell) = shell {
                 let view = |shell: &mut Shell, cx: &mut Context<Shell>| {
@@ -73,7 +65,7 @@ pub(crate) fn show_archive_note(cx: &mut App) {
     let dismiss = toast::Button {
         label: toast::Label::Glyph("icons/x.svg"),
         name: "dismiss",
-        run: Rc::new(|_, _| unsafe { bc::bc_dismiss_archive_note() }),
+        run: Rc::new(|_, _| bc_safe::dismiss_archive_note()),
     };
     let text = format!(
         "Tabs unseen for {} went to the archive.",
@@ -86,13 +78,11 @@ pub(crate) fn show_archive_note(cx: &mut App) {
 }
 
 pub(crate) unsafe extern "C" fn favorites_changed(_: *mut c_void) {
-    let holder = |tab| unsafe {
-        match bc::bc_favorite_space(tab) {
-            0 => bc::bc_tab_profile(tab),
-            space => space,
-        }
+    let holder = |tab| match bc_safe::favorite_space(tab) {
+        0 => bc_safe::tab_profile(tab),
+        space => space,
     };
-    let tabs: Vec<_> = ids(bc::bc_favorites)
+    let tabs: Vec<_> = bc_safe::favorites()
         .into_iter()
         .map(|tab| (tab, holder(tab)))
         .collect();
@@ -101,7 +91,7 @@ pub(crate) unsafe extern "C" fn favorites_changed(_: *mut c_void) {
     for &(tab, _) in &tabs {
         let split = split_of(tab);
         if split.tabs.len() > 1 && split.tabs[0] == tab {
-            focus.insert(tab, unsafe { bc::bc_tab_split_focused(tab) });
+            focus.insert(tab, bc_safe::tab_split_focused(tab));
             splits.push(split);
         }
     }
@@ -112,9 +102,7 @@ pub(crate) unsafe extern "C" fn favorites_changed(_: *mut c_void) {
 }
 
 fn split_of(tab: bc::bc_id) -> Split {
-    let mut split = [0; 3];
-    let count = unsafe { bc::bc_tab_split(tab, split.as_mut_ptr(), split.len()) };
-    let tabs = split[..count.min(split.len())].to_vec();
+    let tabs = bc_safe::tab_split(tab);
     if tabs.len() < 2 {
         return Split {
             tabs: vec![tab],
@@ -123,28 +111,21 @@ fn split_of(tab: bc::bc_id) -> Split {
     }
     let shares: Vec<f64> = tabs
         .iter()
-        .map(|&tab| unsafe { bc::bc_tab_split_share(tab) })
+        .map(|&tab| bc_safe::tab_split_share(tab))
         .collect();
     let even = shares.iter().all(|&share| share == shares[0]);
     Split {
-        stacked: unsafe { bc::bc_tab_split_stacked(tab) },
+        stacked: bc_safe::tab_split_stacked(tab),
         shares: if even { Vec::new() } else { shares },
-        expanded: unsafe { bc::bc_tab_split_expanded(tab) },
-        name: name(bc::bc_tab_split_name, tab),
-        icon: name(bc::bc_tab_split_icon, tab),
+        expanded: bc_safe::tab_split_expanded(tab),
+        name: bc_safe::tab_split_name(tab).into(),
+        icon: bc_safe::tab_split_icon(tab).into(),
         tabs,
     }
 }
 
 pub(crate) unsafe extern "C" fn space_changed(_: *mut c_void, space: bc::bc_id) {
-    let list = |copy: unsafe extern "C" fn(bc::bc_id, *mut bc::bc_id, usize) -> usize| {
-        let count = unsafe { copy(space, std::ptr::null_mut(), 0) };
-        let mut tabs = vec![0; count];
-        let count = unsafe { copy(space, tabs.as_mut_ptr(), tabs.len()) };
-        tabs.truncate(count);
-        tabs
-    };
-    let (pinned, today) = (list(bc::bc_space_pinned), list(bc::bc_space_today));
+    let (pinned, today) = (bc_safe::space_pinned(space), bc_safe::space_today(space));
     let mut splits = Vec::new();
     for &tab in pinned.iter().chain(&today) {
         let split = split_of(tab);
@@ -152,41 +133,42 @@ pub(crate) unsafe extern "C" fn space_changed(_: *mut c_void, space: bc::bc_id) 
             splits.push(split);
         }
     }
-    let pinned_shut = unsafe { !bc::bc_space_pinned_open(space) };
     let mut folders = Folders {
-        pinned_shut,
+        pinned_shut: !bc_safe::space_pinned_open(space),
         ..Default::default()
     };
     for &row in &pinned {
-        let mut open = false;
-        if unsafe { bc::bc_folder(row, &mut open) } {
+        if let Some(open) = bc_safe::folder(row) {
             folders
                 .folders
-                .insert(row, (name(bc::bc_folder_name, row), open));
-            let icon = name(bc::bc_folder_icon, row);
+                .insert(row, (bc_safe::folder_name(row).into(), open));
+            let icon: SharedString = bc_safe::folder_icon(row).into();
             if !icon.is_empty() {
                 folders.icons.insert(row, icon);
             }
         }
-        match unsafe { bc::bc_folder_live(row) } as u32 {
+        match bc_safe::folder_live(row) as u32 {
             bc::BC_LIVE_PULL_REQUESTS => _ = folders.live.insert(row, LiveSource::PullRequests),
             _ => {}
         }
-        match unsafe { bc::bc_folder_of(row) } {
+        match bc_safe::folder_of(row) {
             0 => {}
             folder => _ = folders.parents.insert(row, folder),
         }
     }
     for &tab in &today {
-        let folder = unsafe { bc::bc_folder_of(tab) };
+        let folder = bc_safe::folder_of(tab);
         if folder == 0 {
             continue;
         }
         folders.parents.insert(tab, folder);
-        let mut open = false;
-        if !folders.folders.contains_key(&folder) && unsafe { bc::bc_folder(folder, &mut open) } {
-            (folders.folders).insert(folder, (name(bc::bc_folder_name, folder), open));
-            let icon = name(bc::bc_folder_icon, folder);
+        let open = match folders.folders.contains_key(&folder) {
+            true => None,
+            false => bc_safe::folder(folder),
+        };
+        if let Some(open) = open {
+            (folders.folders).insert(folder, (bc_safe::folder_name(folder).into(), open));
+            let icon: SharedString = bc_safe::folder_icon(folder).into();
             if !icon.is_empty() {
                 folders.icons.insert(folder, icon);
             }
@@ -259,9 +241,9 @@ pub(crate) unsafe extern "C" fn folder_live_answered(
 }
 
 pub(crate) fn private_name(profile: bc::bc_id) -> SharedString {
-    match ids(bc::bc_profiles).len() {
+    match bc_safe::profiles().len() {
         0 | 1 => "Private Window".into(),
-        _ => format!("Private Window · {}", name(bc::bc_profile_name, profile)).into(),
+        _ => format!("Private Window · {}", bc_safe::profile_name(profile)).into(),
     }
 }
 
@@ -272,9 +254,9 @@ pub(crate) unsafe extern "C" fn window_space_shown(
 ) {
     log!(
         "browser: window {window} in space {}",
-        name(bc::bc_space_name, space)
+        bc_safe::space_name(space)
     );
-    if name(bc::bc_space_agent, space).is_empty() {
+    if bc_safe::space_agent(space).is_empty() {
         WINDOWS.with_borrow_mut(|windows| {
             if let Some(window) = windows.iter_mut().find(|w| w.id == window) {
                 window.users_space = space;

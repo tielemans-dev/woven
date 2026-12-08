@@ -1,13 +1,12 @@
 use super::*;
+use browser::bc_safe;
 
 pub(crate) fn remove_login(profile: bc::bc_id, login: &passwords::Login) {
-    let text = |text: &str| CString::new(text).unwrap_or_default();
-    let (key, username) = (text(&login.key), text(&login.username));
     log!(
         "browser: remove login {profile} {}",
         passwords::describe(std::slice::from_ref(login))
     );
-    unsafe { bc::bc_profile_remove_login(profile, key.as_ptr(), username.as_ptr(), login.never) };
+    bc_safe::profile_remove_login(profile, &login.key, &login.username, login.never);
 }
 
 pub(crate) unsafe extern "C" fn history_added(_: *mut c_void, profile: bc::bc_id, added: usize) {
@@ -231,10 +230,8 @@ pub(crate) unsafe extern "C" fn sync_pairing_asked(
     };
     log!("browser: pairing asked");
     update_app_later(move |cx| {
-        let id = CString::new(pairing.id.as_str()).unwrap_or_default();
-        let answered = Box::new(move |add, _: &mut App| unsafe {
-            bc::bc_sync_answer_pairing(id.as_ptr(), add)
-        });
+        let id = pairing.id.to_string();
+        let answered = Box::new(move |add, _: &mut App| bc_safe::sync_answer_pairing(&id, add));
         dialog::ask_account(account::pairing_question(&pairing), answered, cx);
     });
 }

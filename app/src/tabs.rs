@@ -1,4 +1,6 @@
 use super::*;
+use browser::bc_safe;
+pub(crate) use browser::bc_safe::url_for;
 
 pub(crate) fn open_tab(window: bc::bc_id, url: &str) {
     open_tab_typed(window, url, "");
@@ -7,7 +9,7 @@ pub(crate) fn open_tab(window: bc::bc_id, url: &str) {
 pub(crate) fn open_tab_typed(window: bc::bc_id, url: &str, typed: &str) {
     let tab = open_typed(window, url, typed, false);
     if tab != 0 {
-        unsafe { bc::bc_window_select(window, tab) };
+        bc_safe::window_select(window, tab);
     }
 }
 
@@ -16,20 +18,13 @@ pub(crate) fn open_tab_behind(window: bc::bc_id, url: &str, when_shown: bool) ->
 }
 
 pub(crate) fn open_typed(window: bc::bc_id, url: &str, typed: &str, when_shown: bool) -> u64 {
-    match (CString::new(url), CString::new(typed)) {
-        (Ok(url), Ok(typed)) => unsafe {
-            bc::bc_tab_open_typed(window, url.as_ptr(), when_shown, typed.as_ptr())
-        },
-        _ => 0,
-    }
+    bc_safe::tab_open_typed(window, url, when_shown, typed)
 }
 
 pub(crate) fn split_tab(window: bc::bc_id, tab: u64, with: u64, opened: bool, cx: &mut App) {
     shell::pane_added(tab, with, opened, cx);
-    unsafe {
-        bc::bc_tab_split_with(tab, with, false);
-        bc::bc_window_select(window, tab);
-    }
+    bc_safe::tab_split_with(tab, with, false);
+    bc_safe::window_select(window, tab);
 }
 
 pub(crate) fn split_opened(window: bc::bc_id, tab: u64, cx: &mut App) {
@@ -57,29 +52,11 @@ pub(crate) fn open_split(window: bc::bc_id, url: &str, typed: &str, with: u64, c
 }
 
 pub(crate) fn create_space(name: &str, after: bc::bc_id) -> bc::bc_id {
-    let name = CString::new(name).unwrap_or_default();
-    unsafe { bc::bc_space_create(name.as_ptr(), after) }
-}
-
-pub(crate) fn url_for(
-    text: &str,
-    get: impl Fn(*const c_char, *mut c_char, usize) -> usize,
-) -> Option<String> {
-    let text = CString::new(text).ok()?;
-    let mut url = vec![0u8; 2048];
-    let length = get(text.as_ptr(), url.as_mut_ptr().cast(), url.len());
-    if length >= url.len() {
-        url.resize(length + 1, 0);
-        get(text.as_ptr(), url.as_mut_ptr().cast(), url.len());
-    }
-    url.truncate(length);
-    (length > 0).then(|| String::from_utf8_lossy(&url).into_owned())
+    bc_safe::space_create(name, after)
 }
 
 pub(crate) fn url_site(url: &str) -> Option<String> {
-    url_for(url, |url, site, capacity| unsafe {
-        bc::bc_url_site(url, site, capacity)
-    })
+    bc_safe::url_site(url)
 }
 
 pub(crate) extern "C" fn control_released() {
@@ -164,11 +141,7 @@ pub(crate) extern "C" fn dragged(
         .collect();
     let items = items.iter().map(|(url, file)| (url.as_ref(), *file));
     let window = window_with_view(ui_view);
-    let search = |text: &str| {
-        url_for(text, |text, url, capacity| unsafe {
-            bc::bc_search_url(window, std::ptr::null(), text, url, capacity)
-        })
-    };
+    let search = |text: &str| bc_safe::search_url(window, text);
     let urls = shell::dropped_urls(items, search);
     let answer = update_window(window, |shell, cx| match phase {
         platform::DRAG_OVER => !urls.is_empty() && shell.drag_in(position, cx),
@@ -187,8 +160,7 @@ pub(crate) unsafe extern "C" fn window_selected(_: *mut c_void, window: bc::bc_i
         "window shows the tab",
         &format!("window {window}, tab {tab}"),
     );
-    let mut color = 0;
-    let background = unsafe { bc::bc_tab_background_color(tab, &mut color) }.then_some(color);
+    let background = bc_safe::tab_background_color(tab);
     update_window(window, |shell, cx| {
         if tab != 0 {
             shell.set_tab_background(tab, background, cx);
@@ -220,7 +192,7 @@ pub(crate) unsafe extern "C" fn tab_loaded(_: *mut c_void, tab: bc::bc_id, url: 
         true => {
             log!("browser: loaded {tab} (a sign-in's page)");
             browser::drive_events::page_loaded(tab, None);
-            unsafe { bc::bc_tab_forget_page(tab) };
+            bc_safe::tab_forget_page(tab);
         }
         false => {
             log!("browser: loaded {tab} {url}");
@@ -371,7 +343,7 @@ pub(crate) unsafe extern "C" fn tab_state_changed(
         let fine = matches!(page.trouble, Trouble::Fine);
         browser::agents::tab_state(tab, &page.url, page.loading, fine, cx);
     });
-    if unsafe { bc::bc_tab_window(tab) } == 0 {
+    if bc_safe::tab_window(tab) == 0 {
         update_app(|cx| link_preview::set_url(tab, page.url.clone(), cx));
     }
     let flipped = Cell::new(false);
@@ -409,7 +381,7 @@ pub(crate) unsafe extern "C" fn tab_favicon_changed(
         Arc::new(Image::from_bytes(ImageFormat::Png, png))
     });
     log!("browser: favicon {tab} {size} bytes");
-    if unsafe { bc::bc_tab_window(tab) } == 0 {
+    if bc_safe::tab_window(tab) == 0 {
         update_app(|cx| link_preview::set_favicon(tab, favicon.clone(), cx));
     }
     update_shells(|shell, cx| shell.set_favicon(tab, favicon.clone(), cx));
@@ -421,7 +393,7 @@ pub(crate) unsafe extern "C" fn tab_background_color_changed(
     has_color: bool,
     color: u32,
 ) {
-    let window = unsafe { bc::bc_tab_window(tab) };
+    let window = bc_safe::tab_window(tab);
     update_window(window, |shell, cx| {
         shell.set_tab_background(tab, has_color.then_some(color), cx)
     });
@@ -508,9 +480,8 @@ pub(crate) unsafe extern "C" fn tab_opened(
         return;
     }
     take_popup(tab);
-    let mut split = [0; 3];
-    let count = unsafe { bc::bc_tab_split(tab, split.as_mut_ptr(), split.len()) };
-    if opener != 0 && count > 1 && split[..count.min(3)].contains(&opener) {
+    let split = bc_safe::tab_split(tab);
+    if opener != 0 && split.len() > 1 && split.contains(&opener) {
         update_app_later(move |cx| split_opened(window, tab, cx));
     }
 }

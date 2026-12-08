@@ -8,6 +8,7 @@ pub use bc::bc_sync_activity as SyncActivity;
 type CopyText = unsafe extern "C" fn(*mut c_char, usize) -> usize;
 type CopyTextOf = unsafe extern "C" fn(Id, *mut c_char, usize) -> usize;
 type CopyIds = unsafe extern "C" fn(*mut Id, usize) -> usize;
+type CopyIdsOf = unsafe extern "C" fn(Id, *mut Id, usize) -> usize;
 
 fn sized_text(copy: impl Fn(*mut c_char, usize) -> usize) -> String {
     let length = copy(std::ptr::null_mut(), 0);
@@ -29,6 +30,14 @@ fn ids(copy: CopyIds) -> Vec<Id> {
     let count = unsafe { copy(std::ptr::null_mut(), 0) };
     let mut ids = vec![0; count];
     let count = unsafe { copy(ids.as_mut_ptr(), ids.len()) };
+    ids.truncate(count);
+    ids
+}
+
+fn ids_of(copy: CopyIdsOf, id: Id) -> Vec<Id> {
+    let count = unsafe { copy(id, std::ptr::null_mut(), 0) };
+    let mut ids = vec![0; count];
+    let count = unsafe { copy(id, ids.as_mut_ptr(), ids.len()) };
     ids.truncate(count);
     ids
 }
@@ -169,6 +178,216 @@ pub fn space_profile(space: Id) -> Id {
     unsafe { bc::bc_space_profile(space) }
 }
 
+pub fn space_color(space: Id) -> Option<u32> {
+    let mut color = 0;
+    let known = unsafe { bc::bc_space_color(space, &mut color) };
+    known.then_some(color)
+}
+
+pub fn space_icon(space: Id) -> String {
+    text_of(bc::bc_space_icon, space)
+}
+
+pub fn space_agent_name(space: Id) -> String {
+    text_of(bc::bc_space_agent_name, space)
+}
+
+pub fn space_theme(space: Id) -> String {
+    text_of(bc::bc_space_theme, space)
+}
+
+pub fn space_create(name: &str, after: Id) -> Id {
+    let name = c_text_or_blank(name);
+    unsafe { bc::bc_space_create(name.as_ptr(), after) }
+}
+
+pub fn space_pinned(space: Id) -> Vec<Id> {
+    ids_of(bc::bc_space_pinned, space)
+}
+
+pub fn space_today(space: Id) -> Vec<Id> {
+    ids_of(bc::bc_space_today, space)
+}
+
+pub fn space_pinned_open(space: Id) -> bool {
+    unsafe { bc::bc_space_pinned_open(space) }
+}
+
+pub fn folder(id: Id) -> Option<bool> {
+    let mut open = false;
+    let known = unsafe { bc::bc_folder(id, &mut open) };
+    known.then_some(open)
+}
+
+pub fn folder_name(folder: Id) -> String {
+    text_of(bc::bc_folder_name, folder)
+}
+
+pub fn folder_icon(folder: Id) -> String {
+    text_of(bc::bc_folder_icon, folder)
+}
+
+pub fn folder_live(folder: Id) -> i32 {
+    unsafe { bc::bc_folder_live(folder) }
+}
+
+pub fn folder_of(id: Id) -> Id {
+    unsafe { bc::bc_folder_of(id) }
+}
+
+pub fn favorites() -> Vec<Id> {
+    ids(bc::bc_favorites)
+}
+
+pub fn favorite_space(tab: Id) -> Id {
+    unsafe { bc::bc_favorite_space(tab) }
+}
+
+pub fn archive_note() -> bool {
+    unsafe { bc::bc_archive_note() }
+}
+
+pub fn dismiss_archive_note() {
+    unsafe { bc::bc_dismiss_archive_note() }
+}
+
+pub fn tab_profile(tab: Id) -> Id {
+    unsafe { bc::bc_tab_profile(tab) }
+}
+
+pub fn tab_window(tab: Id) -> Id {
+    unsafe { bc::bc_tab_window(tab) }
+}
+
+pub fn tab_split(tab: Id) -> Vec<Id> {
+    let mut split = [0; 3];
+    let count = unsafe { bc::bc_tab_split(tab, split.as_mut_ptr(), split.len()) };
+    split[..count.min(split.len())].to_vec()
+}
+
+pub fn tab_split_with(tab: Id, with: Id, left: bool) -> bool {
+    unsafe { bc::bc_tab_split_with(tab, with, left) }
+}
+
+pub fn tab_split_focused(tab: Id) -> Id {
+    unsafe { bc::bc_tab_split_focused(tab) }
+}
+
+pub fn tab_split_share(tab: Id) -> f64 {
+    unsafe { bc::bc_tab_split_share(tab) }
+}
+
+pub fn tab_split_stacked(tab: Id) -> bool {
+    unsafe { bc::bc_tab_split_stacked(tab) }
+}
+
+pub fn tab_split_expanded(tab: Id) -> Id {
+    unsafe { bc::bc_tab_split_expanded(tab) }
+}
+
+pub fn tab_split_name(tab: Id) -> String {
+    text_of(bc::bc_tab_split_name, tab)
+}
+
+pub fn tab_split_icon(tab: Id) -> String {
+    text_of(bc::bc_tab_split_icon, tab)
+}
+
+pub fn tab_background_color(tab: Id) -> Option<u32> {
+    let mut color = 0;
+    let known = unsafe { bc::bc_tab_background_color(tab, &mut color) };
+    known.then_some(color)
+}
+
+pub fn tab_forget_page(tab: Id) {
+    unsafe { bc::bc_tab_forget_page(tab) }
+}
+
+pub fn tab_open_typed(window: Id, url: &str, when_shown: bool, typed: &str) -> Id {
+    match (c_text(url), c_text(typed)) {
+        (Some(url), Some(typed)) => unsafe {
+            bc::bc_tab_open_typed(window, url.as_ptr(), when_shown, typed.as_ptr())
+        },
+        _ => 0,
+    }
+}
+
+pub fn tab_set_system_engine(tab: Id, on: bool) -> bool {
+    unsafe { bc::bc_tab_set_system_engine(tab, on) }
+}
+
+pub fn tab_permission_quiet(tab: Id) -> bool {
+    unsafe { bc::bc_tab_permission_quiet(tab) }
+}
+
+pub fn tab_answer_dialog(
+    tab: Id,
+    dialog: Id,
+    accept: bool,
+    text: &str,
+    password: &str,
+    checked: bool,
+) {
+    let text = c_text_or_blank(text);
+    let password = c_text_or_blank(password);
+    unsafe {
+        bc::bc_tab_answer_dialog(
+            tab,
+            dialog,
+            accept,
+            text.as_ptr(),
+            password.as_ptr(),
+            checked,
+        )
+    }
+}
+
+pub fn tab_close_page_menu(tab: Id, command: i32) {
+    unsafe { bc::bc_tab_close_page_menu(tab, command) }
+}
+
+pub fn window_select(window: Id, tab: Id) {
+    unsafe { bc::bc_window_select(window, tab) }
+}
+
+pub fn url_for(
+    text: &str,
+    get: impl Fn(*const c_char, *mut c_char, usize) -> usize,
+) -> Option<String> {
+    let text = c_text(text)?;
+    let mut url = vec![0u8; 2048];
+    let length = get(text.as_ptr(), url.as_mut_ptr().cast(), url.len());
+    if length >= url.len() {
+        url.resize(length + 1, 0);
+        get(text.as_ptr(), url.as_mut_ptr().cast(), url.len());
+    }
+    url.truncate(length);
+    (length > 0).then(|| String::from_utf8_lossy(&url).into_owned())
+}
+
+pub fn url_site(url: &str) -> Option<String> {
+    url_for(url, |url, site, capacity| unsafe {
+        bc::bc_url_site(url, site, capacity)
+    })
+}
+
+pub fn search_url(window: Id, text: &str) -> Option<String> {
+    url_for(text, |text, url, capacity| unsafe {
+        bc::bc_search_url(window, std::ptr::null(), text, url, capacity)
+    })
+}
+
+pub fn profile_remove_login(profile: Id, key: &str, username: &str, never: bool) {
+    let key = c_text_or_blank(key);
+    let username = c_text_or_blank(username);
+    unsafe { bc::bc_profile_remove_login(profile, key.as_ptr(), username.as_ptr(), never) }
+}
+
+pub fn sync_answer_pairing(id: &str, add: bool) {
+    let id = c_text_or_blank(id);
+    unsafe { bc::bc_sync_answer_pairing(id.as_ptr(), add) }
+}
+
 pub fn system_engine_available() -> bool {
     unsafe { bc::bc_system_engine_available() }
 }
@@ -271,6 +490,11 @@ mod tests {
         })
     }
 
+    unsafe extern "C" fn copy_core_ids_of(id: Id, out: *mut Id, capacity: usize) -> usize {
+        assert_eq!(id, 7);
+        unsafe { copy_core_ids(out, capacity) }
+    }
+
     fn core_says(text: &[u8]) {
         CORE_TEXT.with(|core| *core.borrow_mut() = text.to_vec());
     }
@@ -300,6 +524,33 @@ mod tests {
         assert_eq!(ids(copy_core_ids), [3, 1, 4]);
         CORE_IDS.with(|ids| ids.borrow_mut().clear());
         assert!(ids(copy_core_ids).is_empty());
+    }
+
+    #[test]
+    fn ids_of_an_object_come_back_as_the_core_counts_them() {
+        CORE_IDS.with(|ids| *ids.borrow_mut() = vec![5, 9]);
+        assert_eq!(ids_of(copy_core_ids_of, 7), [5, 9]);
+        CORE_IDS.with(|ids| ids.borrow_mut().clear());
+        assert!(ids_of(copy_core_ids_of, 7).is_empty());
+    }
+
+    #[test]
+    fn a_url_longer_than_the_first_buffer_is_asked_for_again() {
+        let long = "a".repeat(3000);
+        let get = |_: *const c_char, out: *mut c_char, capacity: usize| {
+            if capacity > long.len() {
+                unsafe { std::ptr::copy_nonoverlapping(long.as_ptr(), out.cast(), long.len()) };
+            }
+            long.len()
+        };
+        assert_eq!(url_for("words", get), Some(long.clone()));
+    }
+
+    #[test]
+    fn an_empty_or_unsendable_url_question_has_no_answer() {
+        let nothing = |_: *const c_char, _: *mut c_char, _: usize| 0;
+        assert_eq!(url_for("words", nothing), None);
+        assert_eq!(url_for("wor\0ds", |_, _, _| 5), None);
     }
 
     #[test]
