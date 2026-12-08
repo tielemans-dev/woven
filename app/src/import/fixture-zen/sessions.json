@@ -1,0 +1,255 @@
+{
+ "lastCollected": 1764000000000,
+ "spaces": [
+  {
+   "uuid": "{home-space}",
+   "name": "Home",
+   "icon": "🏡",
+   "containerTabId": 0,
+   "position": 1000,
+   "hasCollapsedPinnedTabs": false,
+   "theme": {
+    "type": "gradient",
+    "gradientColors": [
+     {"c": [240, 120, 60], "isCustom": false, "isPrimary": false, "lightness": 50, "type": "explicit-lightness"},
+     {"c": [60, 80, 200], "isCustom": false, "isPrimary": true, "lightness": 50, "type": "explicit-lightness"}
+    ],
+    "opacity": 0.6,
+    "texture": 0.25,
+    "rotation": 45
+   }
+  },
+  {
+   "uuid": "{studio-space}",
+   "name": "Studio",
+   "icon": "chrome://browser/skin/zen-icons/selectable/briefcase.svg",
+   "containerTabId": 6,
+   "position": 2000,
+   "hasCollapsedPinnedTabs": true,
+   "theme": {"type": "gradient", "gradientColors": [], "opacity": 0.5, "texture": 0}
+  },
+  {
+   "uuid": "{work-space}",
+   "name": "Work",
+   "icon": "💼",
+   "containerTabId": 2,
+   "position": 3000,
+   "hasCollapsedPinnedTabs": false,
+   "theme": {
+    "type": "gradient",
+    "gradientColors": [{"c": [30, 160, 90], "isPrimary": true}],
+    "opacity": 0.8,
+    "texture": 0
+   }
+  }
+ ],
+ "tabs": [
+  {
+   "entries": [{"url": "https://mail.example.com/inbox", "title": "Inbox"}],
+   "index": 1, "pinned": true, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenEssential": true, "zenSyncId": "ess-mail",
+   "_zenPinnedInitialState": {"entry": {"url": "https://mail.example.com/", "title": "Mail"}}
+  },
+  {
+   "entries": [{"url": "https://calendar.example.com/", "title": "Calendar"}],
+   "index": 1, "pinned": true, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenEssential": true, "zenSyncId": "ess-calendar"
+  },
+  {
+   "entries": [{"url": "https://mail.example.com/", "title": "Mail again"}],
+   "index": 1, "pinned": true, "userContextId": 0, "zenWorkspace": "{studio-space}",
+   "zenEssential": true, "zenSyncId": "ess-mail-again"
+  },
+  {
+   "entries": [{"url": "https://bank.example.com/", "title": "Bank"}],
+   "index": 1, "pinned": true, "userContextId": 3, "zenWorkspace": "{home-space}",
+   "zenEssential": true, "zenSyncId": "ess-bank"
+  },
+  {
+   "entries": [{"url": "https://news.example.com/", "title": "News site"}],
+   "index": 1, "pinned": true, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenEssential": true, "zenSyncId": "ess-news", "groupId": "essentials-folder"
+  },
+  {
+   "entries": [{"url": "https://wiki.example.com/", "title": "Wiki"}],
+   "index": 1, "pinned": true, "userContextId": 2, "zenWorkspace": "{work-space}",
+   "zenEssential": true, "zenSyncId": "ess-wiki"
+  },
+  {
+   "entries": [
+    {"url": "https://docs.example.com/", "title": "Docs home"},
+    {"url": "https://docs.example.com/start", "title": "Getting started"}
+   ],
+   "index": 2, "pinned": true, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenSyncId": "docs", "zenStaticLabel": "Docs",
+   "_zenPinnedInitialState": {"entry": {"url": "https://docs.example.com/", "title": "Docs home"}},
+   "formdata": {"id": {"password": "made-up-not-a-secret"}},
+   "storage": {"https://docs.example.com": {"session": "made-up-token"}}
+  },
+  {
+   "entries": [{"url": "https://example.com/news", "title": "News"}],
+   "index": 1, "pinned": true, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenSyncId": "news", "groupId": "reading"
+  },
+  {
+   "entries": [{"url": "https://example.com/long-read", "title": "A long read"}],
+   "index": 1, "pinned": true, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenSyncId": "long-read", "groupId": "later"
+  },
+  {
+   "entries": [{"url": "https://example.com/blog", "title": "Blog"}],
+   "index": 1, "pinned": true, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenSyncId": "blog", "groupId": "reading", "zenStaticLabel": "My blog"
+  },
+  {
+   "entries": [{"url": "https://maps.example.com/", "title": "Maps"}],
+   "index": 1, "pinned": true, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenSyncId": "maps", "groupId": "pair-split"
+  },
+  {
+   "entries": [{"url": "https://weather.example.com/", "title": "Weather"}],
+   "index": 1, "pinned": true, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenSyncId": "weather", "groupId": "pair-split"
+  },
+  {
+   "entries": [{"url": "https://example.com/one", "title": "One"}],
+   "index": 1, "pinned": true, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenSyncId": "one", "groupId": "grid-split"
+  },
+  {
+   "entries": [{"url": "https://example.com/two", "title": "Two"}],
+   "index": 1, "pinned": true, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenSyncId": "two", "groupId": "grid-split"
+  },
+  {
+   "entries": [{"url": "https://example.com/three", "title": "Three"}],
+   "index": 1, "pinned": true, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenSyncId": "three", "groupId": "grid-split"
+  },
+  {
+   "entries": [{"url": "https://example.com/four", "title": "Four"}],
+   "index": 1, "pinned": true, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenSyncId": "four", "groupId": "grid-split"
+  },
+  {
+   "entries": [{"url": "https://shop.example.com/", "title": "Shop"}],
+   "index": 1, "pinned": true, "userContextId": 4, "zenWorkspace": "{home-space}",
+   "zenSyncId": "shop"
+  },
+  {
+   "entries": [{"url": "about:preferences", "title": "Settings"}],
+   "index": 1, "pinned": true, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenSyncId": "settings"
+  },
+  {
+   "entries": [{"url": "https://glance.example.com/", "title": "Glance"}],
+   "index": 1, "pinned": true, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenSyncId": "glance", "zenIsGlance": true
+  },
+  {
+   "entries": [{"url": "about:blank", "title": ""}],
+   "index": 1, "pinned": true, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenSyncId": "empty", "zenIsEmpty": true, "groupId": "reading"
+  },
+  {
+   "entries": [{"url": "https://feeds.example.com/item", "title": "Feed item"}],
+   "index": 1, "pinned": true, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenSyncId": "feed-item", "groupId": "live"
+  },
+  {
+   "entries": [{"url": "https://search.example.com/?q=zen", "title": "Search"}],
+   "index": 1, "pinned": false, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenSyncId": "search"
+  },
+  {
+   "entries": [{"url": "about:newtab", "title": "New Tab"}],
+   "index": 1, "pinned": false, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenSyncId": "new-tab"
+  },
+  {
+   "entries": [{"url": "https://example.org/grouped", "title": "Grouped"}],
+   "index": 1, "pinned": false, "userContextId": 0, "zenWorkspace": "{home-space}",
+   "zenSyncId": "grouped", "groupId": "firefox-group"
+  },
+  {
+   "entries": [{"url": "https://studio.example.com/", "title": "Studio board"}],
+   "index": 1, "pinned": true, "userContextId": 6, "zenWorkspace": "{studio-space}",
+   "zenSyncId": "board"
+  },
+  {
+   "entries": [{"url": "https://tracker.example.com/", "title": "Tracker"}],
+   "index": 1, "pinned": true, "userContextId": 2, "zenWorkspace": "{work-space}",
+   "zenSyncId": "tracker"
+  },
+  {
+   "entries": [{"url": "https://ci.example.com/", "title": "CI"}],
+   "index": 1, "pinned": true, "userContextId": 2, "zenWorkspace": "{work-space}",
+   "zenSyncId": "ci", "groupId": "stack-split"
+  },
+  {
+   "entries": [{"url": "https://review.example.com/", "title": "Review"}],
+   "index": 1, "pinned": true, "userContextId": 2, "zenWorkspace": "{work-space}",
+   "zenSyncId": "review", "groupId": "stack-split"
+  },
+  {
+   "entries": [{"url": "https://chat.example.com/", "title": "Chat"}],
+   "index": 1, "pinned": true, "userContextId": 2, "zenWorkspace": "{work-space}",
+   "zenSyncId": "chat", "groupId": "stack-split"
+  },
+  {
+   "entries": [{"url": "https://plan.example.com/", "title": "Plan"}],
+   "index": 1, "pinned": true, "userContextId": 2, "zenWorkspace": "{work-space}",
+   "zenSyncId": "plan", "groupId": "projects"
+  },
+  {
+   "entries": [{"url": "https://standup.example.com/", "title": "Standup"}],
+   "index": 1, "pinned": false, "userContextId": 1, "zenWorkspace": "{work-space}",
+   "zenSyncId": "standup"
+  }
+ ],
+ "folders": [
+  {
+   "id": "reading", "name": "Reading", "pinned": true, "essential": false, "collapsed": true,
+   "workspaceId": "{home-space}", "prevSiblingInfo": {"type": "tab", "id": "docs"},
+   "emptyTabIds": ["empty"], "userIcon": "chrome://browser/skin/zen-icons/selectable/book.svg"
+  },
+  {
+   "id": "later", "name": "Later", "pinned": true, "essential": false, "collapsed": false,
+   "parentId": "reading", "workspaceId": "{home-space}",
+   "prevSiblingInfo": {"type": "tab", "id": "news"}
+  },
+  {
+   "id": "pair-split", "name": "", "pinned": true, "essential": false, "splitViewGroup": true,
+   "workspaceId": "{home-space}", "prevSiblingInfo": {"type": "group", "id": "reading"}
+  },
+  {
+   "id": "grid-split", "name": "", "pinned": true, "essential": false, "splitViewGroup": true,
+   "workspaceId": "{home-space}", "prevSiblingInfo": {"type": "group", "id": "pair-split"}
+  },
+  {
+   "id": "live", "name": "Feeds", "pinned": true, "essential": false, "isLiveFolder": true,
+   "workspaceId": "{home-space}", "prevSiblingInfo": {"type": "tab", "id": "settings"}
+  },
+  {
+   "id": "essentials-folder", "name": "Daily", "pinned": true, "essential": true,
+   "workspaceId": "{home-space}", "prevSiblingInfo": {"type": "start"}
+  },
+  {
+   "id": "projects", "name": "Projects", "pinned": true, "essential": false,
+   "workspaceId": "{work-space}", "prevSiblingInfo": {"type": "start"}
+  },
+  {
+   "id": "stack-split", "name": "", "pinned": true, "essential": false, "splitViewGroup": true,
+   "workspaceId": "{work-space}", "prevSiblingInfo": {"type": "tab", "id": "tracker"}
+  }
+ ],
+ "splitViewData": [
+  {"groupId": "pair-split", "gridType": "vsep", "tabs": ["maps", "weather"]},
+  {"groupId": "grid-split", "gridType": "grid", "tabs": ["one", "two", "three", "four"]},
+  {"groupId": "stack-split", "gridType": "hsep", "tabs": ["ci", "review", "chat"]}
+ ],
+ "groups": [
+  {"id": "firefox-group", "name": "Errands", "color": "blue", "collapsed": false},
+  {"id": "reading", "name": "Reading", "color": "zen-workspace-color", "collapsed": true}
+ ]
+}

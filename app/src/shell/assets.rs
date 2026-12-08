@@ -1047,7 +1047,9 @@ mod tests {
                 paths.extend(entries.map(|entry| entry.unwrap().path()));
                 continue;
             }
-            let text = std::fs::read_to_string(&path).unwrap();
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
             for (at, _) in text.match_indices("\"icons/") {
                 let icon = text[at + 1..].split('"').next().unwrap_or_default();
                 if !icon.ends_with(".svg") {
