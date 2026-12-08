@@ -15730,11 +15730,10 @@ mod sessions {
         (browser.tabs.borrow_mut()).push((21, 2, "Example", "https://example.net/"));
         (browser.tabs.borrow_mut()).push((31, 3, "Docs", "https://docs.example/"));
         let agents = agents(&browser, &configs, None, cx);
-        agents.update(cx, |agents, cx| {
-            agents.connect(Client::ClaudeCode, cx);
-            agents.connect(Client::Codex, cx);
-        });
-        cx.run_until_parked();
+        for client in [Client::ClaudeCode, Client::Codex] {
+            agents.update(cx, |agents, cx| agents.connect(client, cx));
+            cx.run_until_parked();
+        }
         (agents, browser)
     }
 
