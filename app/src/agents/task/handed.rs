@@ -442,7 +442,7 @@ impl Agents {
         self.let_go(tab, hold_ends, cx);
         self.forget_page(tab);
         match by {
-            By::User => self.returned_by_user(agent, tab),
+            By::User => self.returned_by_user(agent, tab, cx),
             By::Thread | By::Ended => {}
         }
         if !self.browser.return_tab(tab, cx) && space != 0 {
@@ -668,7 +668,8 @@ impl Agents {
         )));
     }
 
-    fn returned_by_user(&mut self, agent: &str, tab: u64) {
+    fn returned_by_user(&mut self, agent: &str, tab: u64, cx: &mut Context<Self>) {
+        self.tab_event(tab, crate::agents::tool::wait::Event::TabTaken, "", cx);
         self.went(tab, agent, Gone::Returned);
         for reply in self.cancel_calls(|of| of.tab == Some(tab)) {
             _ = reply.send(ToolResult::error(RETURNED));

@@ -3876,7 +3876,8 @@ fn no_tool_reads_a_card_or_another_tasks_steps() {
 
 #[test]
 fn every_tool_and_step_is_in_one_class() {
-    const READS: [&str; 17] = [
+    const READS: [&str; 18] = [
+        tools::WAIT_FOR_EVENT,
         "read_file",
         "list_profiles",
         "list_tabs",
@@ -7250,7 +7251,9 @@ fn the_descriptions_say_how_to_use_tabs() {
             .collect();
         let optional = |tool: &&Value| {
             let required = tool["inputSchema"]["required"].as_array();
-            !required.is_some_and(|required| required.contains(&json!("tab")))
+            let own = (tool["name"].as_str())
+                .is_some_and(|name| tools::NO_TAB_OF_ITS_OWN.contains(&name));
+            !own && !required.is_some_and(|required| required.contains(&json!("tab")))
         };
         let tab_said: Vec<&str> = (listed.iter().filter(optional))
             .filter_map(|tool| tool["inputSchema"]["properties"]["tab"]["description"].as_str())
@@ -7313,6 +7316,7 @@ fn agents_get_only_the_allowlisted_tools(cx: &mut TestAppContext) {
             "navigate",
             "snapshot",
             "read_page",
+            "wait_for_event",
             "page_log",
             "click",
             "type",
@@ -17221,6 +17225,7 @@ mod switched;
 mod switches;
 mod typing;
 mod uploads;
+mod wait_for_event;
 mod went_to;
 #[cfg(unix)]
 mod your_tabs;

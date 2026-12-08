@@ -576,6 +576,7 @@ pub struct Agents {
     scripts: bool,
     script_event: u64,
     profiles: profiles::Profiles,
+    own_downloads: HashMap<u64, (String, u64)>,
 }
 
 #[derive(Default)]
@@ -591,6 +592,7 @@ struct InFlight {
     downloading: HashMap<u64, Downloading>,
     runs: Vec<Run>,
     typing: Vec<(Option<String>, Call)>,
+    watching: HashMap<u64, tool::wait::Watch>,
 }
 
 #[derive(Clone, Copy)]
@@ -632,6 +634,7 @@ impl InFlight {
             downloading,
             runs,
             typing,
+            watching,
         } = self;
         let mut replies = Vec::new();
         let gone = reading.extract_if(|_, it| which(Of::on(&it.agent, it.connection, it.tab)));
@@ -662,6 +665,11 @@ impl InFlight {
         replies.extend(gone.map(|(_, it)| it.reply));
         let gone = runs.extract_if(.., |it| which(Of::on(&it.agent, it.connection, it.tab)));
         replies.extend(gone.map(|it| it.reply));
+        let gone = watching.extract_if(|_, it| match it.tab {
+            Some(tab) => which(Of::on(&it.agent, it.connection, tab)),
+            None => which(Of::by(&it.agent, it.connection)),
+        });
+        replies.extend(gone.map(|(_, it)| it.reply));
         let mut typed = Vec::new();
         for (_, it) in typing.extract_if(.., |(_, it)| which(Of::by(&it.agent, it.connection))) {
             typed.push((it.agent, it.id));
@@ -874,6 +882,7 @@ impl Agents {
             scripts: false,
             script_event: 0,
             profiles: Default::default(),
+            own_downloads: HashMap::new(),
         }
     }
 
@@ -1654,6 +1663,9 @@ impl Agents {
             };
             self.hold(tab, held);
             self.carry(tab, held::Event::Passkey, life, actions, cx);
+        }
+        if why == "taken back" {
+            self.tab_event(tab, tool::wait::Event::TabTaken, "", cx);
         }
         if why != "disconnected" {
             let site = site(&self.browser.tab(tab, cx).url);
@@ -2651,6 +2663,7 @@ impl Agents {
     }
 
     pub fn tab_loaded(&mut self, tab: u64, url: &str, cx: &mut Context<Self>) {
+        self.tab_event(tab, tool::wait::Event::TabLoaded, "", cx);
         let holding = self.held.contains_key(&tab);
         self.unkept.loaded(tab, holding);
         if url.starts_with("chrome-error:") {
@@ -2735,6 +2748,7 @@ impl Agents {
     }
 
     pub fn tab_closed(&mut self, tab: u64, cx: &mut Context<Self>) {
+        self.tab_event(tab, tool::wait::Event::TabClosed, "", cx);
         self.unkept.closed(tab);
         self.loading_late.remove(&tab);
         self.sign_in_tab_closed(tab, cx);
@@ -2884,6 +2898,10 @@ impl Agents {
         }
         if event == held::Event::MovedOn && actions.has(A::ANSWER) {
             self.trace_moved_on(&agent, (connection, call), tab, cx);
+        }
+        let back = matches!(event, held::Event::HandBack | held::Event::MovedOn);
+        if back && actions.has(A::HAND_BACK) && !agent.is_empty() {
+            self.tab_event(tab, tool::wait::Event::TabReturned, "", cx);
         }
         if let Some(text) = told {
             self.tell_back(&agent, text, cx);
@@ -3300,7 +3318,8 @@ impl Agents {
         self.cleared.insert(tab, cleared)
     }
 
-    pub fn tab_at(&mut self, tab: u64, url: &str, cx: &App) {
+    pub fn tab_at(&mut self, tab: u64, url: &str, cx: &mut Context<Self>) {
+        self.tab_event(tab, tool::wait::Event::TabNavigated, "", cx);
         if !self.cleared.contains_key(&tab) {
             return;
         }
@@ -3672,6 +3691,7 @@ impl Agents {
         self.note_page(&agent, (connection, page), "download", &site(&url), "");
         cx.notify();
         self.browser.answer_download(download, true);
+        self.own_downloads.insert(download, (agent.clone(), page));
         let downloading = Downloading {
             agent,
             connection,
@@ -3697,6 +3717,14 @@ impl Agents {
     }
 
     pub fn download_ended(&mut self, download: u64, end: DownloadEnd, cx: &mut Context<Self>) {
+        if let Some((agent, tab)) = self.own_downloads.remove(&download) {
+            let how = match &end {
+                DownloadEnd::Done { .. } => "it's in the user's downloads",
+                DownloadEnd::Failed => "it failed",
+                DownloadEnd::Cancelled => "it was cancelled",
+            };
+            self.agent_event(&agent, tab, tool::wait::Event::DownloadFinished, how, cx);
+        }
         let Some(Downloading { name, reply, .. }) = self.in_flight.downloading.remove(&download)
         else {
             return;

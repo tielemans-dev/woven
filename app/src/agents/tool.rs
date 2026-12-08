@@ -9,6 +9,7 @@ use super::{Agents, Call, Refused, ToolResult, is_task, task, tools};
 mod own;
 mod page;
 mod tabs;
+pub(super) mod wait;
 
 pub(super) struct Called {
     pub id: u64,
@@ -34,6 +35,7 @@ pub(super) fn named(tool: &str, task: bool) -> Option<Runs> {
     use own::*;
     use page::*;
     use tabs::*;
+    use wait::*;
     Some(match tool {
         "list_tabs" => Agents::run_tool::<ListTabs>,
         "your_tabs" => Agents::run_tool::<YourTabs>,
@@ -60,6 +62,7 @@ pub(super) fn named(tool: &str, task: bool) -> Option<Runs> {
         "ask_for_tab" => Agents::run_tool::<AskForTab>,
         "request" => Agents::run_tool::<Request>,
         "title" => Agents::run_tool::<Title>,
+        tools::WAIT_FOR_EVENT => Agents::run_tool::<WaitForEvent>,
         "put_in_folder" if task => Agents::run_tool::<PutInFolder>,
         "ask" | "finish" if task => Agents::run_tool::<TaskTool>,
         _ => return None,

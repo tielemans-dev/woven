@@ -912,6 +912,26 @@ fn shared() -> Value {
             "annotations": { "readOnlyHint": true, "openWorldHint": true },
         },
         {
+            "name": WAIT_FOR_EVENT,
+            "title": "Wait for an event",
+            "description": format!("Wait until one of the events you name happens in your own tabs or task, rather than asking again and again: tab_loaded (a tab finished loading), tab_navigated (it went to another page), tab_closed, download_finished (a download from your tab ended), question_answered or question_refused (the user answered a stop that asked them for access), tab_taken (the user took one of your tabs) or tab_returned (they handed it back). Answers in one line with the event and its tab, or that none happened in timeout_seconds ({EVENT_WAIT} if not given, {MAX_EVENT_WAIT} at most). Take a snapshot to see a page after it."),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "events": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": { "type": "string", "enum": EVENTS },
+                        "description": "The events to wait for: the first of them to happen answers.",
+                    },
+                    "tab": { "type": "integer", "description": "Only this tab's events, by its id from list_tabs or open_tab. Without it, any of your tabs. Questions are your task's, whichever tab." },
+                    "timeout_seconds": { "type": "number", "exclusiveMinimum": 0, "maximum": MAX_EVENT_WAIT, "description": format!("How long to wait, in seconds; {EVENT_WAIT} if not given.") },
+                },
+                "required": ["events"],
+            },
+            "annotations": { "readOnlyHint": true, "openWorldHint": false },
+        },
+        {
             "name": "page_log",
             "title": "Page log",
             "description": PAGE_LOG,
@@ -1187,6 +1207,19 @@ pub const SETTLE: &str = "the page to settle";
 pub const WAIT: f64 = 5.0;
 pub const MAX_WAIT: f64 = 30.0;
 pub const MAX_TEXT_WAIT: f64 = 300.0;
+pub const WAIT_FOR_EVENT: &str = "wait_for_event";
+pub const EVENT_WAIT: f64 = 30.0;
+pub const MAX_EVENT_WAIT: f64 = 300.0;
+pub const EVENTS: [&str; 8] = [
+    "tab_loaded",
+    "tab_navigated",
+    "tab_closed",
+    "download_finished",
+    "question_answered",
+    "question_refused",
+    "tab_taken",
+    "tab_returned",
+];
 
 pub fn tab_list(tabs: &[TabInfo], current: Option<u64>, mine: &[u64]) -> String {
     tab_list_in(tabs, current, mine, |_| None)
@@ -1686,6 +1719,12 @@ fn words(did: &Did, tense: Tense, object: bool) -> String {
         }
         NOT_SECURE_ACTION => return format!("{NOT_SECURE} · {}", site("a page")),
         "ask" => ("Asking you", "Asked you", "Couldn't ask you", String::new()),
+        WAIT_FOR_EVENT => (
+            "Waiting for",
+            "Waited for",
+            "Couldn't wait for",
+            target("an event"),
+        ),
         "thought" => ("Thinking", "Thought", "Thought", String::new()),
         SEARCHED => {
             return match (tense, did.text.is_empty(), did.target.parse::<usize>()) {
@@ -1760,7 +1799,7 @@ pub fn step_glyph(tool: &str) -> &'static str {
         "scroll" => "icons/arrow-down.svg",
         "screenshot" => "icons/eye.svg",
         "request" => "icons/arrow-left-right.svg",
-        "wait" => "icons/clock.svg",
+        "wait" | WAIT_FOR_EVENT => "icons/clock.svg",
         "check" => "icons/text-search.svg",
         "list_tabs" | "your_tabs" | "close_tab" | "remove_tab" | "hand_off" | "ask_for_tab"
         | "split_tabs" | "add_to_split" | "separate_tab" | "list_split" | "sort_tabs_by_site" => {
@@ -1856,7 +1895,7 @@ impl StepKind {
             "press_key" => StepKind::Pressed,
             "scroll" => StepKind::Scrolled,
             "request" => StepKind::Requested,
-            "wait" => StepKind::Waited,
+            "wait" | WAIT_FOR_EVENT => StepKind::Waited,
             "check" => StepKind::Checked,
             "thought" => StepKind::Thought,
             "list_tabs" | "close_tab" | "remove_tab" | "pin_tab" | "unpin_tab" | "split_tabs"
@@ -1930,7 +1969,7 @@ pub fn tabs_named(arguments: &Value) -> Vec<u64> {
         .collect()
 }
 
-pub const NO_TAB_OF_ITS_OWN: [&str; 9] = [
+pub const NO_TAB_OF_ITS_OWN: [&str; 10] = [
     "open_tab",
     SEARCHED,
     "list_tabs",
@@ -1940,6 +1979,7 @@ pub const NO_TAB_OF_ITS_OWN: [&str; 9] = [
     "done",
     "sort_tabs_by_site",
     "split_tabs",
+    WAIT_FOR_EVENT,
 ];
 
 pub const NOT_SECURE_ACTION: &str = "open_page";
@@ -2023,6 +2063,7 @@ pub fn describe(action: &str) -> &'static str {
         TYPED => "Waited while you typed",
         "run_steps" => "Ran steps",
         "wait" => "Waited for the page",
+        WAIT_FOR_EVENT => "Waited for an event",
         "check" => "Looked for text on the page",
         "revoked" => "You revoked its permission",
         "revoked all" => "You revoked all its permissions",

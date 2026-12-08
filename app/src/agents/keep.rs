@@ -2,6 +2,7 @@ use gpui::Context;
 use serde_json::Value;
 
 use super::lines::Happened;
+use super::tool::wait::Event;
 use super::{Agents, Gone, ToolResult, site};
 
 pub use woven_agents::keep::*;
@@ -61,6 +62,7 @@ impl Agents {
             },
         );
         self.note_on(&agent, connection, KEPT, &site(&page.url), "", "");
+        self.tab_event(tab, Event::TabTaken, "", cx);
         log!("browser: task {key} keeps {tab} as the user's in space {home}");
         cx.notify();
     }
@@ -87,6 +89,7 @@ impl Agents {
         }
         let url = self.browser.tab(tab, cx).url;
         self.note_on(&agent, connection, GIVEN, &site(&url), "", "");
+        self.tab_event(tab, Event::TabReturned, "", cx);
         log!("browser: task {key} takes {tab} back in space {space}");
         cx.notify();
     }

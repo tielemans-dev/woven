@@ -1,6 +1,7 @@
 use gpui::Context;
 
 use super::tier::{self, Stop, Tier, Why};
+use super::tool::wait::Event;
 use super::{
     Act, Agents, CHANGES_ASK, DOWNLOADS, FENCED, Refused, UNSAVED, act_of, page, site, tools,
 };
@@ -9,7 +10,7 @@ pub const ACCESS_ACTION: &str = "access";
 
 pub(super) const ACTS: [&str; 5] = ["click", "type", "select_option", "press_key", "drag"];
 
-pub(super) const IN_USE_ANSWERS: [&str; 32] = [
+pub(super) const IN_USE_ANSWERS: [&str; 33] = [
     "read_file",
     "list_tabs",
     "your_tabs",
@@ -24,6 +25,7 @@ pub(super) const IN_USE_ANSWERS: [&str; 32] = [
     "screenshot",
     "wait",
     "check",
+    tools::WAIT_FOR_EVENT,
     "request",
     "run_steps",
     "close_tab",
@@ -187,6 +189,10 @@ impl Agents {
             .insert(site.clone(), true);
         self.save();
         log!("browser: agent {answers} always on {site}");
+        let asked = (self.task(key).map(open_stops).into_iter().flatten())
+            .filter(|(agent, _)| *agent == who)
+            .collect();
+        self.answer_stops(asked, Event::QuestionAnswered, cx);
         let Some(task) = self.task_mut(key) else {
             return cx.notify();
         };
@@ -301,6 +307,7 @@ impl Agents {
         if from == tier {
             return;
         }
+        let asked = open_stops(task);
         let Some(task) = self.task_mut(key) else {
             return;
         };
@@ -328,6 +335,11 @@ impl Agents {
         );
         let changed = tier::changed_logged(from, tier);
         self.note_on(&agent, connection, ACCESS_ACTION, "", &changed, "");
+        let answer = match tier > from {
+            true => Event::QuestionAnswered,
+            false => Event::QuestionRefused,
+        };
+        self.answer_stops(asked, answer, cx);
         if runs && !ended {
             self.tell_task(key, tier::changed_turn(from, tier), tier > from, cx);
         }
@@ -335,6 +347,8 @@ impl Agents {
     }
 
     pub fn keep_access(&mut self, key: &str, cx: &mut Context<Self>) {
+        let asked = self.task(key).map(open_stops).unwrap_or_default();
+        self.answer_stops(asked, Event::QuestionRefused, cx);
         let Some(task) = self.task_mut(key) else {
             return;
         };
@@ -354,6 +368,12 @@ impl Agents {
         cx.notify();
     }
 
+    fn answer_stops(&mut self, asked: Vec<(String, u64)>, event: Event, cx: &mut Context<Self>) {
+        for (agent, tab) in asked {
+            self.agent_event(&agent, tab, event, "", cx);
+        }
+    }
+
     pub(super) fn just_stopped(&self, key: &str) -> bool {
         (self.task(key).into_iter().flat_map(|task| &task.stops))
             .any(|stop| !stop.settled && stop.appeared.elapsed() < tier::PROTECT)
@@ -364,6 +384,16 @@ impl Agents {
             .flat_map(|task| task.stops.iter().filter(|stop| !stop.settled).cloned())
             .collect()
     }
+}
+
+fn open_stops(task: &super::task::Task) -> Vec<(String, u64)> {
+    let mut asked: Vec<(String, u64)> = Vec::new();
+    for stop in task.stops.iter().filter(|stop| !stop.settled) {
+        if !asked.iter().any(|(agent, _)| *agent == stop.agent) {
+            asked.push((stop.agent.clone(), stop.tab));
+        }
+    }
+    asked
 }
 
 fn lowered(text: &str) -> String {
