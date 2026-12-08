@@ -2298,6 +2298,27 @@ void host_show_window(void* ui_view) {
   ShowWindow(ui_view, nil, false);
 }
 
+void host_press_page(void* ui_view, double x, double y) {
+  Browser* browser = BrowserWithView(ui_view);
+  NSWindow* window = browser ? browser->window : nil;
+  if (!window) {
+    return;
+  }
+  const NSPoint at = NSMakePoint(x, NSHeight(window.contentView.bounds) - y);
+  for (NSEventType type : {NSEventTypeLeftMouseDown, NSEventTypeLeftMouseUp}) {
+    [NSApp postEvent:[NSEvent mouseEventWithType:type
+                                        location:at
+                                   modifierFlags:0
+                                       timestamp:NSProcessInfo.processInfo.systemUptime
+                                    windowNumber:window.windowNumber
+                                         context:nil
+                                      eventNumber:0
+                                       clickCount:1
+                                         pressure:type == NSEventTypeLeftMouseDown ? 1 : 0]
+             atStart:NO];
+  }
+}
+
 void host_raise_window(void* ui_view) {
   NSWindow* window = ui_view ? ((__bridge NSView*)ui_view).window : nil;
   if (!window) {

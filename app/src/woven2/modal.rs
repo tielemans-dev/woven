@@ -18,6 +18,7 @@ use woven_ui::field::{
     FieldAction, FieldAnchor, FieldHost, FieldMode, ModelChoice, OneField, PANEL_GAP, Placement,
     SUGGESTION_PAD, SUGGESTION_ROW, SUGGESTIONS, Submit, Suggestion, TREFOIL, TREFOIL_GAP,
 };
+use woven_ui::handoff::Move;
 use woven_ui::layout::Rect;
 use woven_ui::stage::{Command as StageCommand, Stage, StageHost, StageView};
 use woven_ui::thread::{TileFocusState, docked_width};
@@ -894,7 +895,15 @@ pub(super) fn thread(window: bc::bc_id, agent: &str, cx: &mut App) -> bool {
                 &thread,
                 window_of,
                 move |modal: &mut Modal, thread, window_of, cx| {
-                    let moved = thread.update(cx, |thread, _| thread.take_moved());
+                    let (moved, press) = thread.update(cx, |thread, cx| {
+                        let workspace = thread.workspace().clone();
+                        let press = workspace.update(cx, |workspace, _| workspace.take_press());
+                        (thread.take_moved(), press)
+                    });
+                    let stepped = moved.iter().any(|(_, step)| *step == Move::StepIn);
+                    let press = (press.zip(modal.placed))
+                        .filter(|_| stepped)
+                        .map(|((x, y), rect)| (rect.x + x, rect.y + y));
                     if thread.read(cx).closed() {
                         modal.hide(cx);
                         cx.defer(move |cx| super::thread_closed(window, cx));
@@ -902,7 +911,12 @@ pub(super) fn thread(window: bc::bc_id, agent: &str, cx: &mut App) -> bool {
                     }
                     modal.place_thread(window_of, cx);
                     if !moved.is_empty() {
-                        cx.defer(move |cx| super::thread_moved(window, moved, cx));
+                        cx.defer(move |cx| {
+                            super::thread_moved(window, moved, cx);
+                            if let Some(at) = press {
+                                super::press_page(window, at);
+                            }
+                        });
                     }
                 },
             );

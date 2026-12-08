@@ -510,6 +510,7 @@ typedef struct {
 void host_set_scripting(const host_scripting* scripting);
 #ifdef __APPLE__
 void host_raise_window(void* ui_view);
+void host_press_page(void* ui_view, double x, double y);
 #endif
 
 #ifdef __cplusplus

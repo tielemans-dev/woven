@@ -299,6 +299,16 @@ fn step_in(window: bc::bc_id, tab: u64, cx: &mut App) {
     STEPS.set(steps);
 }
 
+fn press_page(window: bc::bc_id, (x, y): (f32, f32)) {
+    if x < woven_ui::thread::docked_width() {
+        return;
+    }
+    if let Some((_, _, ui_view)) = live(window) {
+        log!("browser: ui2 press handed to the page at {x:.0},{y:.0}");
+        unsafe { platform::host_press_page(ui_view, x.into(), y.into()) };
+    }
+}
+
 fn handed_back(window: bc::bc_id, tab: u64, cx: &mut App) {
     let mut steps = STEPS.take();
     let back = steps.hand_back(window, tab, &InWindow(window), cx);

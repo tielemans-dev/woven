@@ -236,6 +236,9 @@ pub extern "C" fn host_add_find_bar(ui_view: *mut c_void, view: *mut c_void, rig
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn host_press_page(_: *mut c_void, _: f64, _: f64) {}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn host_show_find_bar(ui_view: *mut c_void, keyboard: bool) {
     show(Kind::FindBar, ui_view, keyboard);
 }

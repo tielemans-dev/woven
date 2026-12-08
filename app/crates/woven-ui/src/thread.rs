@@ -453,6 +453,7 @@ pub struct ThreadWorkspace {
     traces: bool,
     resizing: bool,
     docked: bool,
+    pressed: Option<(f32, f32)>,
     menu: Option<Menu>,
     hint: &'static str,
     input: Entity<TextInput>,
@@ -481,6 +482,7 @@ impl ThreadWorkspace {
             traces: true,
             resizing: false,
             docked: false,
+            pressed: None,
             menu: None,
             hint: REPLY,
             input,
@@ -631,6 +633,17 @@ impl ThreadWorkspace {
         if let TileFocusState::WatchingLive { tab_id } = self.focus_state() {
             self.tile(tab_id, Move::StepIn, cx);
         }
+    }
+
+    pub fn page_press(&mut self, at: (f32, f32), cx: &mut Context<Self>) {
+        if matches!(self.focus_state(), TileFocusState::WatchingLive { .. }) {
+            self.pressed = Some(at);
+        }
+        self.page_input(cx);
+    }
+
+    pub fn take_press(&mut self) -> Option<(f32, f32)> {
+        self.pressed.take()
     }
 
     pub fn hand_back(&mut self, cx: &mut Context<Self>) {
@@ -2064,7 +2077,10 @@ impl ThreadWorkspace {
                     )
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|view, _: &MouseDownEvent, _, cx| view.page_input(cx)),
+                        cx.listener(|view, event: &MouseDownEvent, _, cx| {
+                            let at = (f32::from(event.position.x), f32::from(event.position.y));
+                            view.page_press(at, cx)
+                        }),
                     )
                     .on_scroll(cx.listener(|view, _: &ScrollEvent, _, cx| view.page_input(cx))),
             )
@@ -2115,10 +2131,11 @@ fn square(
 ) -> Stateful<Div> {
     #[cfg(test)]
     crate::button::BUILT.with_borrow_mut(|built| built.push(label.to_string()));
-    #[cfg(not(test))]
-    let _ = label;
+    let probed = crate::probe::track_id(&id.into(), label);
     div()
         .id(id)
+        .relative()
+        .children(probed)
         .flex_none()
         .size(px(28.))
         .flex()
@@ -2685,6 +2702,35 @@ mod tests {
         assert!(
             !host.actions.borrow().contains(&ThreadAction::Close),
             "finishing never closes the thread"
+        );
+    }
+
+    #[gpui::test]
+    fn the_press_that_steps_in_is_kept_for_the_page_and_a_scroll_keeps_none(
+        cx: &mut TestAppContext,
+    ) {
+        let (view, _, cx) = open(AgentState::Working, cx);
+        view.update(cx, |view, cx| view.page_press((300., 200.), cx));
+        assert_eq!(
+            view.update(cx, |view, _| view.take_press()),
+            None,
+            "an unfocused tile has no page to press"
+        );
+
+        view.update(cx, |view, cx| view.focus_tile(4, cx));
+        view.update(cx, |view, cx| view.page_input(cx));
+        assert_eq!(view.update(cx, |view, _| view.take_press()), None);
+        view.update(cx, |view, cx| view.hand_back(cx));
+
+        view.update(cx, |view, cx| view.page_press((300., 200.), cx));
+        assert_eq!(
+            view.update(cx, |view, _| view.take_press()),
+            Some((300., 200.))
+        );
+        assert_eq!(
+            view.update(cx, |view, _| view.take_press()),
+            None,
+            "the press is handed on once"
         );
     }
 

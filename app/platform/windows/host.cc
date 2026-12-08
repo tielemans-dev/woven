@@ -3568,6 +3568,8 @@ void host_add_find_bar(void* ui_view, void* find_bar_view, double right, double 
   corner.top = top;
 }
 
+void host_press_page(void*, double, double) {}
+
 void host_show_find_bar(void* ui_view, bool keyboard) {
   if (auto it = g_find_bars.find(ui_view); it != g_find_bars.end()) {
     HWND hwnd = it->second.floating.hwnd;
