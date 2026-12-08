@@ -565,6 +565,10 @@ source_set("page_dialog_take") {
   sources = [ "page_dialog_take.h" ]
 }
 
+source_set("alt_tap_rule") {
+  sources = [ "alt_tap_rule.h" ]
+}
+
 source_set("dialog_take_back_rule") {
   sources = [ "dialog_take_back_rule.h" ]
 }
@@ -1307,6 +1311,7 @@ source_set("browser_core") {
     ":handed_place",
     ":dialog_take_back_rule",
     ":page_dialog_take",
+    ":alt_tap_rule",
     ":overlay_lend",
     ":live_folder_rule",
     ":pinned_url",
@@ -1750,6 +1755,7 @@ test("browser_core_unittests") {
     "clear_both_engines_unittest.cc",
     "dialog_take_back_rule_unittest.cc",
     "page_dialog_take_unittest.cc",
+    "alt_tap_rule_unittest.cc",
     "history_removal_unittest.cc",
     "idle_check_unittest.cc",
 
@@ -1823,6 +1829,7 @@ test("browser_core_unittests") {
     ":tile_rule",
     ":dialog_take_back_rule",
     ":page_dialog_take",
+    ":alt_tap_rule",
     ":overlay_lend",
     ":live_folder_rule",
     ":native_ad_block_lists",

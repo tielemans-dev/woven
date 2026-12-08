@@ -24,6 +24,7 @@
 #include "base/scoped_multi_source_observation.h"
 #include "base/scoped_observation.h"
 #include "base/task/single_thread_task_runner.h"
+#include "browser_core/alt_tap_rule.h"
 #include "browser_core/dialog_keys.h"
 #include "browser_core/host.h"
 #include "browser_core/page_edge_strips.h"
@@ -176,7 +177,14 @@ class PaneKeyboard : public aura::client::FocusChangeObserver,
     }
   }
 
-  bool FilterMessage(HWND, UINT message, WPARAM w_param, LPARAM, LRESULT*) override {
+  bool FilterMessage(HWND hwnd,
+                     UINT message,
+                     WPARAM w_param,
+                     LPARAM l_param,
+                     LRESULT* result) override {
+    if (alt_taps::KeyMenu(hwnd, message, w_param, l_param, result)) {
+      return true;
+    }
     ui::InputMethod* input_method = widget_->GetInputMethod();
     if (message == WM_SETFOCUS) {
       took_keyboard_.Run();
@@ -256,8 +264,10 @@ class PaneKeyboard : public aura::client::FocusChangeObserver,
 
 namespace alt_taps {
 
-HWND g_pressed_in = nullptr;
-HWND g_tapped_in = nullptr;
+alt_tap_rule::AltTaps<HWND>& Taps() {
+  static alt_tap_rule::AltTaps<HWND> taps;
+  return taps;
+}
 
 bool Held(int key) {
   return (GetKeyState(key) & 0x8000) != 0;
@@ -285,15 +295,14 @@ bool PointerPressed(UINT message) {
   return false;
 }
 
+bool InUI(HWND root, HWND hwnd);
+
 void Tap(HWND root) {
   if (!Host().window_option_tapped) {
     return;
   }
   for (Window* window : Window::All()) {
     if (window->widget() && views::HWNDForWidget(window->widget()) == root) {
-      if (UserSettings().option_reveals_sidebar) {
-        g_tapped_in = root;
-      }
       base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
           FROM_HERE,
           base::BindOnce([](bc_id id) { Host().window_option_tapped(Host().context, id); },
@@ -303,27 +312,23 @@ void Tap(HWND root) {
 }
 
 void Take(const MSG& msg) {
-  g_tapped_in = nullptr;
   const HWND root = msg.hwnd ? GetAncestor(msg.hwnd, GA_ROOT) : nullptr;
   switch (msg.message) {
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
-      if (msg.wParam != VK_MENU) {
-        g_pressed_in = nullptr;
-      } else if (!(msg.lParam & (1 << 30))) {
-        const bool chord = Held(VK_CONTROL) || Held(VK_SHIFT) || Held(VK_LWIN) || Held(VK_RWIN);
-        g_pressed_in = chord ? nullptr : root;
-      }
+      Taps().KeyDown(root, msg.wParam == VK_MENU, (msg.lParam & (1 << 30)) != 0,
+                     Held(VK_CONTROL) || Held(VK_SHIFT) || Held(VK_LWIN) || Held(VK_RWIN));
       break;
     case WM_KEYUP:
     case WM_SYSKEYUP:
-      if (msg.wParam == VK_MENU && root && std::exchange(g_pressed_in, nullptr) == root) {
+      if (msg.wParam == VK_MENU &&
+          Taps().KeyUp(root, true, InUI(root, msg.hwnd)) == alt_tap_rule::Up::kTap) {
         Tap(root);
       }
       break;
     default:
       if (PointerPressed(msg.message)) {
-        g_pressed_in = nullptr;
+        Taps().Pointer();
       }
   }
 }
@@ -341,13 +346,19 @@ void Watch() {
 }
 
 void Deactivated(HWND root) {
-  if (g_pressed_in == root) {
-    g_pressed_in = nullptr;
-  }
+  Taps().Deactivated(root);
 }
 
-bool Tapped(HWND root) {
-  return root && root == g_tapped_in;
+bool KeyMenu(HWND hwnd, UINT message, WPARAM w_param, LPARAM l_param, LRESULT* result) {
+  if (message != WM_SYSCOMMAND || (w_param & 0xFFF0) != SC_KEYMENU || l_param != 0) {
+    return false;
+  }
+  const HWND root = GetAncestor(hwnd, GA_ROOT);
+  if (Taps().PageLeftAlt(root)) {
+    Tap(root);
+  }
+  *result = 0;
+  return true;
 }
 
 }
@@ -851,9 +862,7 @@ class WindowViews : public views::WidgetObserver,
       chrome::SessionEnding();
       return false;
     }
-    if (message == WM_SYSCOMMAND && (w_param & 0xFFF0) == SC_KEYMENU && l_param == 0 &&
-        alt_taps::Tapped(hwnd)) {
-      *result = 0;
+    if (alt_taps::KeyMenu(hwnd, message, w_param, l_param, result)) {
       return true;
     }
     if (message == WM_ACTIVATE && LOWORD(w_param) == WA_INACTIVE) {
@@ -941,6 +950,16 @@ std::map<views::Widget*, std::unique_ptr<WindowViews>>& AllWindowViews() {
 WindowViews* ViewsOf(views::Widget* widget) {
   auto it = AllWindowViews().find(widget);
   return it == AllWindowViews().end() ? nullptr : it->second.get();
+}
+
+bool alt_taps::InUI(HWND root, HWND hwnd) {
+  for (const auto& entry : AllWindowViews()) {
+    if (entry.second->window() == root) {
+      HWND ui = entry.second->ui();
+      return ui && hwnd && (hwnd == ui || IsChild(ui, hwnd));
+    }
+  }
+  return false;
 }
 
 void Hold(aura::Window* parent, aura::Window* view, bool hidden) {
