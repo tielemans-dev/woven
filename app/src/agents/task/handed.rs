@@ -312,7 +312,7 @@ impl Agents {
 
     fn tab_fits(&self, from: u64, tab: u64, cx: &App) -> bool {
         let fenced = || {
-            self.fence_of(&site(&self.browser.tab(tab, cx).url))
+            self.fence_of(tab, &site(&self.browser.tab(tab, cx).url), cx)
                 .is_some()
         };
         self.browser.shows(tab, from, cx)

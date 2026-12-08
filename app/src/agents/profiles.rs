@@ -257,7 +257,8 @@ impl Agents {
             let profile = allowed[0].clone();
             return self.chosen(act, host, profile, Why::Window, cx);
         }
-        if self.fence_of(&host).is_some() {
+        let (window, _) = self.window_profile(&allowed);
+        if self.fence_in(&window.folder, &host).is_some() {
             let (profile, why) = self.window_profile(&allowed);
             return self.chosen(act, host, profile, why, cx);
         }
@@ -306,6 +307,13 @@ impl Agents {
         self.profiles.chosen.insert(key, Chosen { profile, why });
         let risk = self.opening(&mut act, &host, cx);
         self.check(act, host, risk, cx);
+    }
+
+    pub(super) fn fence_profile(&self, act: &Act, cx: &App) -> String {
+        match self.profiles.chosen.get(&(act.agent.clone(), act.call)) {
+            Some(chosen) => chosen.profile.folder.clone(),
+            None => self.act_profile(act, cx),
+        }
     }
 
     pub(super) fn unchoose(&mut self, act: &Act) {
@@ -428,6 +436,7 @@ impl Agents {
     }
 
     pub fn profiles_loaded(&mut self, cx: &mut Context<Self>) {
+        self.fence_moved(cx);
         for act in std::mem::take(&mut self.profiles.loading) {
             self.run(act, cx);
         }

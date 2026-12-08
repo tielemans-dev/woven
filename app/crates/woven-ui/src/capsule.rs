@@ -169,7 +169,7 @@ pub fn popover_width(popover: Popover) -> f32 {
 
 pub fn popover_height(popover: Popover, extensions: usize) -> f32 {
     let (head, rows, separators) = match popover {
-        Popover::SiteControls => (SITE_HEADER, 4, 1),
+        Popover::SiteControls => (SITE_HEADER, 5, 1),
         Popover::Extensions => (EXTENSIONS_HEADER, extensions + 1, 1),
     };
     let children = 1 + rows + separators;
@@ -229,6 +229,7 @@ pub enum CapsuleAction {
     Zoom(ZoomStep),
     ShowSecurity,
     BlockAgents(bool),
+    MarkSensitive(bool),
     SitePermission(SitePermission, SiteValue),
     ClearSiteData,
     Extension(Arc<str>),
@@ -339,6 +340,15 @@ pub fn badge(verdict: SecurityVerdict) -> Option<&'static str> {
 }
 
 pub const AGENTS_ROW: &str = "Agents on this site";
+
+pub const SENSITIVE_ROW: &str = "Sensitive site";
+
+pub fn sensitive_value(on: bool) -> &'static str {
+    match on {
+        true => "On",
+        false => "Off",
+    }
+}
 
 pub fn agents_value(blocked: bool) -> &'static str {
     match blocked {
@@ -1156,6 +1166,7 @@ impl CapsuleView {
             Popover::SiteControls => {
                 let page = &self.page;
                 let blocked = page.agents_blocked;
+                let sensitive = page.agents_sensitive;
                 let link = security_link(page.security).map(|words| {
                     let color = match page.security {
                         SecurityVerdict::NotSecure => theme.signal,
@@ -1228,6 +1239,10 @@ impl CapsuleView {
                     row("woven-site-agents".into(), AGENTS_ROW)
                         .child(value(agents_value(blocked), theme.ink2))
                         .on_click(self.on(CapsuleAction::BlockAgents(!blocked), cx))
+                        .into_any_element(),
+                    row("woven-site-sensitive".into(), SENSITIVE_ROW)
+                        .child(value(sensitive_value(sensitive), theme.ink2))
+                        .on_click(self.on(CapsuleAction::MarkSensitive(!sensitive), cx))
                         .into_any_element(),
                     row("woven-site-clear".into(), CLEAR_SITE_DATA)
                         .on_click(self.on(CapsuleAction::ClearSiteData, cx))
@@ -1580,7 +1595,7 @@ mod tests {
         let site = popover_height(Popover::SiteControls, 0);
         assert_eq!(
             site,
-            2. * POPOVER_PAD + SITE_HEADER + 4. * ROW + SEPARATOR + 5. * ROW_GAP
+            2. * POPOVER_PAD + SITE_HEADER + 5. * ROW + SEPARATOR + 6. * ROW_GAP
         );
     }
 
@@ -1808,6 +1823,27 @@ mod tests {
         cx.simulate_keystrokes("escape");
         assert_eq!(view.read_with(cx, |view, _| view.capsule().popover()), None);
         assert_eq!(*host.actions.borrow(), [CapsuleAction::BlockAgents(true)]);
+    }
+
+    #[gpui::test]
+    fn site_controls_offer_the_sensitive_check_beside_off_limits(cx: &mut TestAppContext) {
+        let page = PageState {
+            agents_sensitive: true,
+            ..secure()
+        };
+        let (view, host, cx) = open(page, cx);
+        view.update_in(cx, |view, window, cx| {
+            window.focus(&view.focus_handle.clone(), cx);
+            view.toggle(Popover::SiteControls, cx)
+        });
+        assert!(drawn(AGENTS_ROW, &view, cx) && drawn(SENSITIVE_ROW, &view, cx));
+        view.update_in(cx, |view, window, cx| {
+            view.act(CapsuleAction::MarkSensitive(false), window, cx)
+        });
+        assert_eq!(
+            *host.actions.borrow(),
+            [CapsuleAction::MarkSensitive(false)]
+        );
     }
 
     #[gpui::test]

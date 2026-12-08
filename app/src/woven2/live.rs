@@ -32,7 +32,8 @@ pub(super) fn host_of(url: &str) -> &str {
 pub(super) fn page_state(
     url: &str,
     page: &Page,
-    fenced: &[String],
+    blocked: bool,
+    sensitive: bool,
     extensions: Vec<Arc<str>>,
     pinned_extensions: Vec<Arc<str>>,
 ) -> PageState {
@@ -46,7 +47,8 @@ pub(super) fn page_state(
         security: verdict(Security::of(url)),
         can_back: page.can_go_back,
         can_forward: page.can_go_forward,
-        agents_blocked: browser::agents::fence::entry_for(fenced, url).is_some(),
+        agents_blocked: blocked,
+        agents_sensitive: sensitive,
         extensions,
         pinned_extensions,
         call,
@@ -169,8 +171,17 @@ pub(super) fn snapshot(
         .filter_map(|&tab| shell.woven_favicon(tab, dark).map(|icon| (tab, icon)))
         .collect();
     let selected = shell.page(tabs.selected);
-    let fenced: Vec<String> = browser::agents::global(cx)
-        .map(|agents| agents.read(cx).fenced().to_vec())
+    let (blocked, sensitive) = browser::agents::global(cx)
+        .map(|agents| {
+            let agents = agents.read(cx);
+            let tab = tabs.selected;
+            let private = shell.private();
+            let marked = |on: Option<bool>| !private && on.unwrap_or(false);
+            (
+                marked(agents.tab_fenced(tab, cx)),
+                marked(agents.tab_sensitive(tab, cx)),
+            )
+        })
         .unwrap_or_default();
     let (extensions, pinned) = (shell.enabled_extensions(), shell.pinned_extensions());
     let viewport = shell.at_page_corner(0., 0., 0.).1;
@@ -186,7 +197,14 @@ pub(super) fn snapshot(
             .collect(),
         favicons,
         folders: folders(&shell.folders(), &order),
-        page: page_state(&selected.url, selected, &fenced, extensions, pinned),
+        page: page_state(
+            &selected.url,
+            selected,
+            blocked,
+            sensitive,
+            extensions,
+            pinned,
+        ),
         downloads: downloads(shell.downloads()),
         media: media(&pages),
         archive: archive(shell.archive()),
@@ -446,7 +464,8 @@ mod tests {
         let quiet = page_state(
             "http://shop.example/cart",
             &Page::default(),
-            &[],
+            false,
+            false,
             Vec::new(),
             Vec::new(),
         );
@@ -456,11 +475,12 @@ mod tests {
         let blocked = page_state(
             "https://bank.example/account",
             &Page::default(),
-            &["bank.example".into()],
+            true,
+            true,
             vec!["1Password".into(), "Reader".into()],
             vec!["Reader".into()],
         );
-        assert!(blocked.agents_blocked);
+        assert!(blocked.agents_blocked && blocked.agents_sensitive);
         assert_eq!(
             blocked.extensions,
             [Arc::from("1Password"), Arc::from("Reader")]
@@ -474,7 +494,8 @@ mod tests {
         let call = page_state(
             "https://meet.example/",
             &calling,
-            &[],
+            false,
+            false,
             Vec::new(),
             Vec::new(),
         )

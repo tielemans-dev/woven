@@ -326,24 +326,13 @@ impl CapsuleHost for PillHost {
                 self.engine.open_page(&target, cx);
             }
             CapsuleAction::BlockAgents(block) => {
-                let url = self
-                    .shell
-                    .upgrade()
-                    .map(|shell| shell.read(cx).page(tab).url.clone());
-                if let (Some(url), Some(agents)) = (url, browser::agents::global(cx)) {
-                    agents.update(cx, |agents, cx| match block {
-                        true => {
-                            agents.fence(&url, cx);
-                        }
-                        false => {
-                            if let Some(entry) =
-                                browser::agents::fence::entry_for(agents.fenced(), &url)
-                                    .map(str::to_owned)
-                            {
-                                agents.unfence(&entry, cx);
-                            }
-                        }
-                    });
+                if let Some(agents) = browser::agents::global(cx) {
+                    agents.update(cx, |agents, cx| agents.fence_tab(tab, block, cx));
+                }
+            }
+            CapsuleAction::MarkSensitive(on) => {
+                if let Some(agents) = browser::agents::global(cx) {
+                    agents.update(cx, |agents, cx| agents.mark_tab_sensitive(tab, on, cx));
                 }
             }
             CapsuleAction::Extension(name) => {

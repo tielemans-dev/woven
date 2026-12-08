@@ -209,7 +209,6 @@ pub struct LiveAgents {
     pub chosen_model: Option<Arc<str>>,
     pub activity: Vec<ActivityEntry>,
     pub grants: Vec<SiteGrant>,
-    pub fenced: Vec<Arc<str>>,
 }
 
 impl Default for LiveAgents {
@@ -224,7 +223,6 @@ impl Default for LiveAgents {
             chosen_model: None,
             activity: Vec::new(),
             grants: Vec::new(),
-            fenced: Vec::new(),
         }
     }
 }
@@ -235,6 +233,8 @@ pub struct LiveProfile {
     pub save_passwords: bool,
     pub save_addresses: bool,
     pub save_payments: bool,
+    pub blocked: Vec<Arc<str>>,
+    pub sensitive: Vec<Arc<str>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -413,7 +413,6 @@ pub fn build_settings_snapshot(live: &Live) -> SettingsState {
             ..Default::default()
         })
         .collect();
-    let blocked = live.agents.fenced.clone();
     let profiles = (live.profiles.iter())
         .map(|profile| Profile {
             name: profile.name.clone(),
@@ -422,7 +421,8 @@ pub fn build_settings_snapshot(live: &Live) -> SettingsState {
                 agent_autofill: false,
                 save_addresses: profile.save_addresses,
                 save_payments: profile.save_payments,
-                blocked: blocked.clone(),
+                blocked: profile.blocked.clone(),
+                sensitive: profile.sensitive.clone(),
             },
         })
         .collect();
@@ -547,8 +547,9 @@ pub enum AgentEdit {
     Notify(Nudge),
     Model(Cli, Arc<str>),
     Revoke { agent: Arc<str>, site: Arc<str> },
-    Fence(Arc<str>),
-    Unfence(Arc<str>),
+    Fence { profile: Arc<str>, site: Arc<str> },
+    Unfence { profile: Arc<str>, site: Arc<str> },
+    Unmark { profile: Arc<str>, site: Arc<str> },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -729,8 +730,18 @@ pub fn route(action: SettingsAction) -> Effect {
                 agent: grant.agent.clone(),
                 site: grant.site.clone(),
             }),
-            Change::Block { site, .. } => Effect::Agents(AgentEdit::Fence(site.clone())),
-            Change::Unblock { site, .. } => Effect::Agents(AgentEdit::Unfence(site.clone())),
+            Change::Block { profile, site } => Effect::Agents(AgentEdit::Fence {
+                profile: profile.clone(),
+                site: site.clone(),
+            }),
+            Change::Unblock { profile, site } => Effect::Agents(AgentEdit::Unfence {
+                profile: profile.clone(),
+                site: site.clone(),
+            }),
+            Change::Unmark { profile, site } => Effect::Agents(AgentEdit::Unmark {
+                profile: profile.clone(),
+                site: site.clone(),
+            }),
             Change::LinkRules => Effect::LinkRules(state.link_rules.clone()),
         },
         SettingsAction::Request(request) => match request {
@@ -823,6 +834,22 @@ fn live_search_engine(profile: u64) -> Option<SearchEngine> {
     search_choice(name)
 }
 
+fn listed_for(profile: &str, cx: &App) -> (Vec<Arc<str>>, Vec<Arc<str>>) {
+    let Some(agents) = agents::global(cx) else {
+        return Default::default();
+    };
+    let agents = agents.read(cx);
+    let Some(folder) = agents.folder_named(profile) else {
+        return Default::default();
+    };
+    let folder = folder.as_str();
+    let shown = |sites: &[String]| sites.iter().map(|site| site.as_str().into()).collect();
+    (
+        shown(agents.fenced(folder)),
+        shown(&agents.sensitive_sites(folder)),
+    )
+}
+
 fn live_agents(cx: &App) -> LiveAgents {
     let Some(agents) = agents::global(cx) else {
         return LiveAgents::default();
@@ -892,11 +919,6 @@ fn live_agents(cx: &App) -> LiveAgents {
         chosen_model,
         activity,
         grants,
-        fenced: agents
-            .fenced()
-            .iter()
-            .map(|site| site.as_str().into())
-            .collect(),
     }
 }
 
@@ -952,11 +974,16 @@ pub fn gather(services: &Services, cx: &App) -> Live {
         },
         agents: live_agents(cx),
         profiles: (profiles.into_iter())
-            .map(|(id, name)| LiveProfile {
-                name: name.into(),
-                save_passwords: offers_to_save(id, Saving::Passwords),
-                save_addresses: offers_to_save(id, Saving::Addresses),
-                save_payments: offers_to_save(id, Saving::Payments),
+            .map(|(id, name)| {
+                let (blocked, sensitive) = listed_for(&name, cx);
+                LiveProfile {
+                    name: name.into(),
+                    blocked,
+                    sensitive,
+                    save_passwords: offers_to_save(id, Saving::Passwords),
+                    save_addresses: offers_to_save(id, Saving::Addresses),
+                    save_payments: offers_to_save(id, Saving::Payments),
+                }
             })
             .collect(),
         spaces,
@@ -991,10 +1018,21 @@ fn edit_agents(edit: AgentEdit, cx: &mut App) {
         AgentEdit::Notify(nudge) => agents.set_notify(nudge, cx),
         AgentEdit::Model(cli, id) => agents.set_task_model(cli, &id, cx),
         AgentEdit::Revoke { agent, site } => agents.revoke(&agent, Some(&site), cx),
-        AgentEdit::Fence(site) => {
-            agents.fence(&site, cx);
+        AgentEdit::Fence { profile, site } => {
+            if let Some(folder) = agents.folder_named(&profile) {
+                agents.fence(&folder, &site, cx);
+            }
         }
-        AgentEdit::Unfence(site) => agents.unfence(&site, cx),
+        AgentEdit::Unfence { profile, site } => {
+            if let Some(folder) = agents.folder_named(&profile) {
+                agents.unfence(&folder, &site, cx);
+            }
+        }
+        AgentEdit::Unmark { profile, site } => {
+            if let Some(folder) = agents.folder_named(&profile) {
+                agents.mark_sensitive(&folder, &site, false, cx);
+            }
+        }
     });
 }
 

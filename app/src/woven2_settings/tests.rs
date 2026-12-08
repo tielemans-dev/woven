@@ -27,6 +27,8 @@ fn profiles() -> Vec<LiveProfile> {
             save_passwords: true,
             save_addresses: false,
             save_payments: false,
+            blocked: Vec::new(),
+            sensitive: Vec::new(),
         })
         .collect()
 }
@@ -436,7 +438,10 @@ fn every_request_routes() {
                 site: "bank.example".into(),
             }
         ),
-        Effect::Agents(AgentEdit::Unfence("bank.example".into()))
+        Effect::Agents(AgentEdit::Unfence {
+            profile: "Work".into(),
+            site: "bank.example".into(),
+        })
     );
     assert_eq!(
         changed(
@@ -446,7 +451,10 @@ fn every_request_routes() {
                 site: "bank.example".into(),
             }
         ),
-        Effect::Agents(AgentEdit::Fence("bank.example".into()))
+        Effect::Agents(AgentEdit::Fence {
+            profile: "Work".into(),
+            site: "bank.example".into(),
+        })
     );
 }
 

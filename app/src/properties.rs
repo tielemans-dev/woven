@@ -129,7 +129,7 @@ proptest! {
             prop_assert!(listed.windows(2).all(|w| w[0] < w[1]));
         }
         let mut reloaded = Sensitive::default();
-        reloaded.load(Some(&sensitive.saved()));
+        reloaded.load(Some(&sensitive.saved()), None);
         prop_assert_eq!(reloaded.profiles(), sensitive.profiles());
         for profile in ["default", "work"] {
             prop_assert_eq!(reloaded.listed(profile), sensitive.listed(profile));

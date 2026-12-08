@@ -2097,7 +2097,9 @@ fn the_composer_offers_only_a_tab_that_fits(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_off_limits_site_is_never_offered_or_handed(cx: &mut TestAppContext) {
     let run = run("handed-off-limits", cx);
-    (run.agents).update(cx, |agents, cx| agents.fence("tickets.example", cx));
+    (run.agents).update(cx, |agents, cx| {
+        agents.fence("Default", "tickets.example", cx)
+    });
     let among = |agent: Option<&str>, cx: &mut TestAppContext| {
         (run.agents).read_with(cx, |agents, cx| {
             agents.fits_among(agent, USERS, &[TRAINS.0, SEATS.0], cx)
@@ -2109,7 +2111,9 @@ fn an_off_limits_site_is_never_offered_or_handed(cx: &mut TestAppContext) {
     assert!(given(&run).is_empty());
     assert_eq!(space_of(&run, SEATS.0), USERS);
     assert_eq!(among(Some(&agent), cx), [TRAINS.0]);
-    (run.agents).update(cx, |agents, cx| agents.unfence("tickets.example", cx));
+    (run.agents).update(cx, |agents, cx| {
+        agents.unfence("Default", "tickets.example", cx)
+    });
     assert_eq!(among(Some(&agent), cx), [TRAINS.0, SEATS.0]);
 }
 

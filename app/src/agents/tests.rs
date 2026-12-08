@@ -11617,7 +11617,11 @@ mod tasks {
         use crate::agents::task::Start;
         let (agents, browser) = ready(None, cx);
         agents.update(cx, |agents, cx| {
-            assert!(agents.fence("https://www.mybank.example/", cx).is_some());
+            assert!(
+                agents
+                    .fence("Default", "https://www.mybank.example/", cx)
+                    .is_some()
+            );
         });
         let start = Start {
             pages: vec![
@@ -16771,6 +16775,7 @@ mod notes;
 mod other_apps;
 mod page_log;
 mod paused;
+mod per_profile;
 mod permission_stopped;
 mod private;
 mod properties;

@@ -406,7 +406,9 @@ fn a_picture_is_kept_only_while_an_agent_could_have_had_it(cx: &mut TestAppConte
     new_document("https://www.example.com/thanks", cx);
     assert!(keeps(cx));
 
-    (run.agents).update(cx, |agents, cx| _ = agents.fence("example.com", cx));
+    (run.agents).update(cx, |agents, cx| {
+        _ = agents.fence("Default", "example.com", cx)
+    });
     assert!(!keeps(cx));
 }
 
@@ -490,7 +492,9 @@ fn a_page_off_limits_keeps_its_site_alone_in_the_log(cx: &mut TestAppContext) {
     let run = Run::new("card-log-fenced", cx);
     let (agent, tab) = at_work(&run, 1, cx);
     let title = (run.agents).read_with(cx, |agents, cx| agents.browser.tab(tab, cx).title);
-    (run.agents).update(cx, |agents, cx| agents.fence("www.example.com", cx));
+    (run.agents).update(cx, |agents, cx| {
+        agents.fence("Default", "www.example.com", cx)
+    });
     run.finish(&agent, cx);
     let log = kept_log(&run, &agent, cx).expect("a log");
     let pages: Vec<&String> = (log.iter())

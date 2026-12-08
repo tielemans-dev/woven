@@ -194,7 +194,7 @@ impl World<'_> {
             each.3 = url;
         }
         self.agents.update(self.cx, |agents, cx| {
-            agents.tab_at(tab, url);
+            agents.tab_at(tab, url, cx);
             agents.sensitive_at(tab, url, cx);
         });
         self.settle();
@@ -245,8 +245,8 @@ impl World<'_> {
             }
             Step::Fence(on) => {
                 self.agents.update(self.cx, |agents, cx| match on {
-                    true => drop(agents.fence(FENCED, cx)),
-                    false => agents.unfence(FENCED, cx),
+                    true => drop(agents.fence("Default", FENCED, cx)),
+                    false => agents.unfence("Default", FENCED, cx),
                 });
                 self.policy.fenced = on;
             }

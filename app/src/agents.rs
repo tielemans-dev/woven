@@ -44,7 +44,7 @@ pub use woven_agents::{
     server_name, strand_parent,
 };
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::Ordering::SeqCst;
@@ -554,7 +554,8 @@ pub struct Agents {
     folders: folders::Folders,
     logged: u64,
     grants: HashMap<String, HashMap<String, bool>>,
-    fenced: Vec<String>,
+    fenced: BTreeMap<String, Vec<String>>,
+    legacy_fenced: Option<Vec<String>>,
     sensitive: sensitive::Sensitive,
     cleared: HashMap<u64, Cleared>,
     doing: HashMap<String, SharedString>,
@@ -829,7 +830,8 @@ impl Agents {
             folders: folders::Folders::default(),
             logged: 0,
             grants: HashMap::new(),
-            fenced: Vec::new(),
+            fenced: BTreeMap::new(),
+            legacy_fenced: None,
             sensitive: sensitive::Sensitive::default(),
             cleared: HashMap::new(),
             doing: HashMap::new(),
@@ -895,14 +897,20 @@ impl Agents {
         }))
         .filter(|(agent, _)| !is_task_id(agent))
         .collect();
-        let fenced = saved.get("fenced").and_then(Value::as_array);
-        self.fenced = Vec::new();
-        for host in fenced.into_iter().flatten().filter_map(Value::as_str) {
-            if let Some(host) = fence::host_of(host).filter(|host| !self.fenced.contains(host)) {
-                self.fenced.push(host);
+        self.fenced = BTreeMap::new();
+        let by_profile = saved.get("fenced_in").and_then(Value::as_object);
+        for (profile, hosts) in by_profile.into_iter().flatten() {
+            let list = fence_list(hosts);
+            if !list.is_empty() {
+                self.fenced.insert(profile.clone(), list);
             }
         }
-        self.sensitive.load(saved.get("sensitive"));
+        self.legacy_fenced = saved
+            .get("fenced")
+            .map(fence_list)
+            .filter(|list| !list.is_empty());
+        self.sensitive
+            .load(saved.get("sensitive"), saved.get("sensitive_removed"));
         let tasks = saved.get("tasks").unwrap_or(&Value::Null);
         self.tasks.default = tasks
             .get("default")
@@ -991,6 +999,7 @@ impl Agents {
         if self.listening() {
             self.start(cx);
         }
+        self.fence_moved(cx);
         cx.notify();
     }
 
@@ -2042,8 +2051,8 @@ impl Agents {
         {
             return Some(call);
         }
-        let Some((site, entry)) =
-            (self.came_to(tab, cx)).and_then(|site| Some((site.clone(), self.fence_of(&site)?)))
+        let Some((site, entry)) = (self.came_to(tab, cx))
+            .and_then(|site| Some((site.clone(), self.fence_of(tab, &site, cx)?)))
         else {
             return Some(call);
         };
@@ -2554,7 +2563,7 @@ impl Agents {
                         return;
                     }
                 };
-                let fenced = self.fence_of(&host).is_some();
+                let fenced = self.fence_of(tab, &host, cx).is_some();
                 let what = match requests.iter().filter(|each| each.changes()).count() {
                     0 if fenced => fence::requests(requests.len(), &host),
                     0 => String::new(),
@@ -3185,10 +3194,10 @@ impl Agents {
     }
 
     pub fn keeps_picture(&self, tab: u64, cx: &App) -> bool {
-        self.keeps_picture_at(tab, &self.browser.tab(tab, cx).url)
+        self.keeps_picture_at(tab, &self.browser.tab(tab, cx).url, cx)
     }
 
-    pub fn keeps_picture_at(&self, tab: u64, url: &str) -> bool {
+    pub fn keeps_picture_at(&self, tab: u64, url: &str, cx: &App) -> bool {
         let withheld = (self.tasks.tasks.iter())
             .filter_map(|task| task.session.as_ref())
             .any(|session| session.withheld && session.tabs.contains(&tab));
@@ -3202,7 +3211,7 @@ impl Agents {
             || self.unkept.marked(tab)
             || withheld
             || sign_in
-            || self.came_to_at(tab, url).is_some())
+            || self.came_to_at(tab, url, cx).is_some())
     }
 
     pub fn held_page(&mut self, tab: u64, page: HeldPage, cx: &mut Context<Self>) {
@@ -3772,7 +3781,12 @@ impl Agents {
                 };
             }
         }
-        if sends && risk != Some(page::ORDER) && self.fence_of(&host).is_some() {
+        if sends
+            && risk != Some(page::ORDER)
+            && self
+                .fence_in(&self.fence_profile(&act, cx), &host)
+                .is_some()
+        {
             risk = Some(FENCED);
         }
         if matches!(act.action, "snapshot" | "screenshot" | "scroll") {
@@ -3785,7 +3799,7 @@ impl Agents {
     }
 
     fn opening(&self, act: &mut Act, site: &str, cx: &App) -> Option<&'static str> {
-        match self.fence_of(site) {
+        match self.fence_in(&self.fence_profile(act, cx), site) {
             Some(entry) => {
                 act.fenced = Fenced::Open(entry);
                 Some(FENCED)
@@ -4023,49 +4037,106 @@ impl Agents {
         grants
     }
 
-    pub fn fenced(&self) -> &[String] {
-        &self.fenced
+    pub fn fenced(&self, profile: &str) -> &[String] {
+        self.fenced.get(profile).map_or(&[], Vec::as_slice)
     }
 
-    pub fn fence(&mut self, typed: &str, cx: &mut Context<Self>) -> Option<String> {
+    pub fn fence(&mut self, profile: &str, typed: &str, cx: &mut Context<Self>) -> Option<String> {
         let host = fence::host_of(typed)?;
-        if !self.fenced.contains(&host) {
-            self.fenced.push(host.clone());
+        let hosts = self.fenced.entry(profile.to_string()).or_default();
+        if !hosts.contains(&host) {
+            hosts.push(host.clone());
             self.save();
-            log!("browser: agents fenced {host}");
+            log!("browser: agents fenced {host} in {profile}");
             cx.notify();
         }
         Some(host)
     }
 
-    pub fn unfence(&mut self, host: &str, cx: &mut Context<Self>) {
-        let before = self.fenced.len();
-        self.fenced.retain(|each| each != host);
-        if self.fenced.len() != before {
-            self.cleared.retain(|_, cleared| cleared.entry != host);
-            self.save();
-            log!("browser: agents unfenced {host}");
-            cx.notify();
+    pub fn unfence(&mut self, profile: &str, host: &str, cx: &mut Context<Self>) {
+        let Some(hosts) = self.fenced.get_mut(profile) else {
+            return;
+        };
+        let before = hosts.len();
+        hosts.retain(|each| each != host);
+        if hosts.len() == before {
+            return;
         }
+        if hosts.is_empty() {
+            self.fenced.remove(profile);
+        }
+        let in_profile: Vec<u64> = (self.cleared.keys().copied())
+            .filter(|&tab| self.profile_of_tab(tab, cx) == profile)
+            .collect();
+        for tab in in_profile {
+            if self
+                .cleared
+                .get(&tab)
+                .is_some_and(|cleared| cleared.entry == host)
+            {
+                self.cleared.remove(&tab);
+            }
+        }
+        self.save();
+        log!("browser: agents unfenced {host} in {profile}");
+        cx.notify();
     }
 
-    fn fence_of(&self, site: &str) -> Option<String> {
-        fence::entry_for(&self.fenced, site).map(str::to_string)
+    pub fn fence_moved(&mut self, cx: &mut Context<Self>) {
+        if self.legacy_fenced.is_none() {
+            return;
+        }
+        let profiles = self.browser.profiles();
+        if profiles.is_empty() {
+            return;
+        }
+        for host in self.legacy_fenced.take().unwrap_or_default() {
+            for profile in &profiles {
+                let hosts = self.fenced.entry(profile.folder.clone()).or_default();
+                if !hosts.contains(&host) {
+                    hosts.push(host.clone());
+                }
+            }
+        }
+        self.save();
+        log!(
+            "browser: agents Off limits moved into {} profiles",
+            profiles.len()
+        );
+        cx.notify();
+    }
+
+    pub fn folder_named(&self, name: &str) -> Option<String> {
+        (self.browser.profiles().into_iter())
+            .find(|profile| profile.name == name)
+            .map(|profile| profile.folder)
+    }
+
+    fn profile_of_tab(&self, tab: u64, cx: &App) -> String {
+        self.browser.space_profile(self.browser.space_of(tab, cx))
+    }
+
+    fn fence_in(&self, profile: &str, site: &str) -> Option<String> {
+        fence::entry_for(self.fenced(profile), site).map(str::to_string)
+    }
+
+    fn fence_of(&self, tab: u64, site: &str, cx: &App) -> Option<String> {
+        self.fence_in(&self.profile_of_tab(tab, cx), site)
     }
 
     fn came_to(&self, tab: u64, cx: &App) -> Option<String> {
-        self.came_to_at(tab, &self.browser.tab(tab, cx).url)
+        self.came_to_at(tab, &self.browser.tab(tab, cx).url, cx)
     }
 
-    fn came_to_at(&self, tab: u64, url: &str) -> Option<String> {
+    fn came_to_at(&self, tab: u64, url: &str, cx: &App) -> Option<String> {
         let site = site(url);
-        let entry = self.fence_of(&site)?;
+        let entry = self.fence_of(tab, &site, cx)?;
         (self.cleared.get(&tab).map(|cleared| &cleared.entry) != Some(&entry)).then_some(site)
     }
 
     fn log_words(&self, tab: u64, why: &str, cx: &App) -> String {
         let site = site(&self.browser.tab(tab, cx).url);
-        match self.fence_of(&site) {
+        match self.fence_of(tab, &site, cx) {
             Some(entry) if why == fence::refused(tab, &site) => fence::logged(&entry),
             _ => why.into(),
         }
@@ -4073,7 +4144,7 @@ impl Agents {
 
     fn clear(&mut self, tab: u64, entry: String, cx: &App) -> Option<Cleared> {
         let from = self.browser.tab(tab, cx).url.to_string();
-        let arrived = self.fence_of(&site(&from)).as_ref() == Some(&entry);
+        let arrived = self.fence_of(tab, &site(&from), cx).as_ref() == Some(&entry);
         let cleared = Cleared {
             entry,
             from,
@@ -4082,11 +4153,13 @@ impl Agents {
         self.cleared.insert(tab, cleared)
     }
 
-    pub fn tab_at(&mut self, tab: u64, url: &str) {
-        let Some(cleared) = self.cleared.get_mut(&tab) else {
+    pub fn tab_at(&mut self, tab: u64, url: &str, cx: &App) {
+        if !self.cleared.contains_key(&tab) {
             return;
-        };
-        if fence::entry_for(&self.fenced, &site(url)) == Some(cleared.entry.as_str()) {
+        }
+        let entry = self.fence_of(tab, &site(url), cx);
+        let cleared = self.cleared.get_mut(&tab).unwrap();
+        if entry.as_deref() == Some(cleared.entry.as_str()) {
             cleared.arrived = true;
         } else if cleared.arrived || (url != cleared.from && is_web(url)) {
             self.cleared.remove(&tab);
@@ -4098,7 +4171,7 @@ impl Agents {
             return;
         };
         let url = self.browser.tab(tab, cx).url;
-        match self.fence_of(&site(&url)).as_ref() == Some(&cleared.entry) {
+        match self.fence_of(tab, &site(&url), cx).as_ref() == Some(&cleared.entry) {
             true => self.cleared.get_mut(&tab).unwrap().arrived = true,
             false => _ = self.cleared.remove(&tab),
         }
@@ -4391,7 +4464,7 @@ impl Agents {
         };
         let host = site(&url);
         let fenced = self.came_to(tab, cx).or_else(|| {
-            let entry = self.fence_of(&host)?;
+            let entry = self.fence_of(tab, &host, cx)?;
             let cleared = self.cleared.get(&tab).map(|cleared| &cleared.entry);
             (cleared != Some(&entry)).then(|| host.clone())
         });
@@ -5787,7 +5860,9 @@ impl Agents {
             "your_tabs": self.your_tabs(),
             "agents": agents,
             "grants": grants,
-            "fenced": self.fenced,
+            "fenced": self.legacy_fenced,
+            "fenced_in": self.fenced,
+            "sensitive_removed": self.sensitive.saved_removed(),
             "sensitive": self.sensitive.saved(),
             "tasks": tasks,
             "scripts": self.scripts,
@@ -5799,6 +5874,21 @@ impl Agents {
             log!("couldn't save the agents' settings: {error}");
         }
     }
+}
+
+fn fence_list(saved: &Value) -> Vec<String> {
+    let mut list: Vec<String> = Vec::new();
+    for host in saved
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        if let Some(host) = fence::host_of(host).filter(|host| !list.contains(host)) {
+            list.push(host);
+        }
+    }
+    list
 }
 
 fn run_so_far(done: &[String]) -> String {
@@ -5958,7 +6048,7 @@ pub fn tab_closed(tab: u64, cx: &mut App) {
 pub fn tab_at(tab: u64, url: &str, cx: &mut App) {
     if let Some(agents) = global(cx) {
         agents.update(cx, |agents, cx| {
-            agents.tab_at(tab, url);
+            agents.tab_at(tab, url, cx);
             agents.sensitive_at(tab, url, cx);
         });
     }

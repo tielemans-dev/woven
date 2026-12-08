@@ -377,10 +377,16 @@ fn with_one_profile_nothing_names_one(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_same_rules_in_every_profile(cx: &mut TestAppContext) {
+fn each_profile_keeps_its_own_off_limits_and_the_agent_obeys_it_there(cx: &mut TestAppContext) {
     let (agents, browser) = three(cx);
     agents.update(cx, |agents, cx| {
-        assert!(agents.fence("https://mybank.example/", cx).is_some());
+        for folder in ["Default", "Profile 2", "Profile 3"] {
+            assert!(
+                agents
+                    .fence(folder, "https://mybank.example/", cx)
+                    .is_some()
+            );
+        }
     });
     for profile in ["Work", "Home", "Bank"] {
         let answer = open(&agents, "https://mybank.example/", Some(profile), cx);
@@ -398,7 +404,11 @@ fn the_same_rules_in_every_profile(cx: &mut TestAppContext) {
 fn an_off_limits_site_reads_no_history(cx: &mut TestAppContext) {
     let (agents, browser) = three(cx);
     agents.update(cx, |agents, cx| {
-        assert!(agents.fence("https://mybank.example/", cx).is_some());
+        assert!(
+            agents
+                .fence("Default", "https://mybank.example/", cx)
+                .is_some()
+        );
     });
     let answer = open(&agents, "https://mybank.example/", None, cx);
     let site = "mybank.example";

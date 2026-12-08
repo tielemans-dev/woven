@@ -671,7 +671,8 @@ impl Browser for Engine {
     }
 
     fn keeps_picture(&self, tab: u64, url: &str, cx: &App) -> bool {
-        browser::agents::global(cx).is_some_and(|agents| agents.read(cx).keeps_picture_at(tab, url))
+        browser::agents::global(cx)
+            .is_some_and(|agents| agents.read(cx).keeps_picture_at(tab, url, cx))
     }
 
     fn card_pictured(

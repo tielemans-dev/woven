@@ -17,7 +17,7 @@ fn users_tabs(run: &Run, cx: &mut TestAppContext) {
     run.browser.profiles.borrow_mut().push((4, "Profile 2"));
     run.agents.update(cx, |agents, cx| {
         agents.mark_sensitive("Default", "mybank.example", true, cx);
-        agents.fence("payroll.example", cx);
+        agents.fence("Default", "payroll.example", cx);
     });
 }
 

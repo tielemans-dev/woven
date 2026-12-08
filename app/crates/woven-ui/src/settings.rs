@@ -541,6 +541,7 @@ pub struct ProfilePrefs {
     pub save_addresses: bool,
     pub save_payments: bool,
     pub blocked: Vec<Arc<str>>,
+    pub sensitive: Vec<Arc<str>>,
 }
 
 impl Default for ProfilePrefs {
@@ -551,6 +552,7 @@ impl Default for ProfilePrefs {
             save_addresses: true,
             save_payments: false,
             blocked: Vec::new(),
+            sensitive: Vec::new(),
         }
     }
 }
@@ -629,6 +631,7 @@ pub enum Change {
     Revoke(SiteGrant),
     Block { profile: Arc<str>, site: Arc<str> },
     Unblock { profile: Arc<str>, site: Arc<str> },
+    Unmark { profile: Arc<str>, site: Arc<str> },
     LinkRules,
 }
 
@@ -999,12 +1002,19 @@ impl SettingsState {
             Pref::Account if self.account.is_some() => Some("End-to-end encrypted".into()),
             Pref::Website => Some(WEBSITE.into()),
             Pref::Source => Some(format!("{SOURCE} · {LICENSE}")),
-            Pref::Blocked => Some(match self.blocked() {
-                [] => "None yet. Agents can open any site you can.".into(),
-                sites => format!(
+            Pref::Blocked => Some(match (self.blocked(), self.sensitive()) {
+                ([], []) => "None yet. Agents can open any site you can.".into(),
+                (sites, []) => format!(
                     "{}: agents cannot open or read these.",
                     few(sites.iter().map(|site| &**site).collect())
                 ),
+                ([], marked) => format!(
+                    "{}: agents stop here before acting.",
+                    few(marked.iter().map(|site| &**site).collect())
+                ),
+                (sites, marked) => {
+                    format!("{} off limits, {} sensitive.", sites.len(), marked.len())
+                }
             }),
             Pref::Grants => Some(match self.grants.as_slice() {
                 [] => "None yet. Agents ask before acting on a site.".into(),
@@ -1141,6 +1151,10 @@ impl SettingsState {
         &self.scope().prefs.blocked
     }
 
+    pub fn sensitive(&self) -> &[Arc<str>] {
+        &self.scope().prefs.sensitive
+    }
+
     pub fn block(&mut self, site: &str) -> Option<Change> {
         let site = site.trim().to_lowercase();
         let profile = self.scope().name.clone();
@@ -1155,11 +1169,19 @@ impl SettingsState {
 
     pub fn unblock(&mut self, at: usize) -> Option<Change> {
         let profile = self.scope().name.clone();
-        let blocked = &mut self.profiles[self.scope].prefs.blocked;
-        (at < blocked.len()).then(|| Change::Unblock {
-            profile,
-            site: blocked.remove(at),
-        })
+        let prefs = &mut self.profiles[self.scope].prefs;
+        let off = prefs.blocked.len();
+        match at {
+            at if at < off => Some(Change::Unblock {
+                profile,
+                site: prefs.blocked.remove(at),
+            }),
+            at if at - off < prefs.sensitive.len() => Some(Change::Unmark {
+                profile,
+                site: prefs.sensitive.remove(at - off),
+            }),
+            _ => None,
+        }
     }
 
     pub fn space_name(&self, id: u64) -> Option<&str> {
@@ -1805,7 +1827,10 @@ impl SettingsView {
         let mut rows = Vec::new();
         match pref {
             Pref::Blocked => {
-                for (at, site) in self.state.blocked().iter().enumerate() {
+                let (blocked, marked) = (self.state.blocked(), self.state.sensitive());
+                let listed = (blocked.iter().map(|site| (site, "Off limits")))
+                    .chain(marked.iter().map(|site| (site, "Sensitive")));
+                for (at, (site, list)) in listed.enumerate() {
                     let remove = button(theme, ("woven-blocked-remove", at), "Remove", false)
                         .on_press(self.listener(cx, move |view, cx| {
                             let change = view.state.unblock(at);
@@ -1816,7 +1841,7 @@ impl SettingsView {
                             theme,
                             ("woven-blocked", at),
                             site.to_string(),
-                            None,
+                            Some(list.to_string()),
                             None,
                             Some(remove.into_any_element()),
                         )
@@ -3019,6 +3044,40 @@ mod tests {
         assert_eq!(state.managing(), None);
         assert!(matches!(state.unblock(0), Some(Change::Unblock { .. })));
         assert_eq!(state.unblock(0), None);
+    }
+
+    #[test]
+    fn off_limits_and_sensitive_sites_share_one_list_per_profile() {
+        let mut state = state();
+        let work = state.scope;
+        state.profiles[work].prefs.blocked = vec!["bank.example".into()];
+        state.profiles[work].prefs.sensitive = vec!["clinic.example".into(), "gov.example".into()];
+        assert_eq!(
+            state.cue(Pref::Blocked).as_deref(),
+            Some("1 off limits, 2 sensitive.")
+        );
+        let profile: Arc<str> = state.scope().name.clone();
+        assert_eq!(
+            state.unblock(1),
+            Some(Change::Unmark {
+                profile: profile.clone(),
+                site: "clinic.example".into(),
+            })
+        );
+        assert_eq!(
+            state.unblock(0),
+            Some(Change::Unblock {
+                profile: profile.clone(),
+                site: "bank.example".into(),
+            })
+        );
+        assert_eq!(
+            state.cue(Pref::Blocked).as_deref(),
+            Some("gov.example: agents stop here before acting.")
+        );
+        assert_eq!(state.unblock(1), None);
+        assert!(matches!(state.unblock(0), Some(Change::Unmark { .. })));
+        assert!(state.sensitive().is_empty() && state.blocked().is_empty());
     }
 
     #[test]

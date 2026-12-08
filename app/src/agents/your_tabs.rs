@@ -26,7 +26,7 @@ impl Agents {
             && !host.is_empty()
             && !sensitive::identity(&host)
             && !self.is_sensitive(profile, &host)
-            && self.fence_of(&host).is_none()
+            && self.fence_in(profile, &host).is_none()
     }
 
     pub(super) fn look_at_your_tabs(&mut self, agent: &str, cx: &App) -> (String, usize) {

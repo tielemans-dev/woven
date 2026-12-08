@@ -84,7 +84,8 @@ impl Agents {
     }
 
     fn kept_from(&self, task: &Task, tab: Option<u64>, site: &str, cx: &App) -> bool {
-        self.fence_of(site).is_some()
+        self.fence_in(&self.browser.space_profile(task.space), site)
+            .is_some()
             || tab.is_some_and(|tab| {
                 task.sends.was_users(tab)
                     || self.withheld(&task.agent, tab)

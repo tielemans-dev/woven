@@ -287,7 +287,11 @@ fn a_search_kept_from_its_engine_is_the_searchs_entry(cx: &mut TestAppContext) {
     let run = Run::new("search-fenced", cx);
     let agent = run.start(Cli::Claude, cx);
     (run.agents).update(cx, |agents, cx| {
-        assert!(agents.fence("https://search.example/", cx).is_some());
+        assert!(
+            agents
+                .fence("Default", "https://search.example/", cx)
+                .is_some()
+        );
     });
     let answer = call(
         &run.agents,

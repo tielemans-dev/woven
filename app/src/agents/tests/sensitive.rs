@@ -106,7 +106,10 @@ fn the_users_mark_and_its_remove(cx: &mut TestAppContext) {
     assert!(marked(&agents, cx).is_empty());
     goes(&agents, &browser, 10, "https://account.gov.uk/sign-in", cx);
     goes(&agents, &browser, 10, "https://clinic.example/records", cx);
-    assert_eq!(marked(&agents, cx), ["clinic.example"]);
+    assert!(
+        marked(&agents, cx).is_empty(),
+        "the next sign-in marked a site the user took off"
+    );
     assert!(
         agents
             .read_with(cx, |agents, _| agents.sensitive_sites("Profile 2"))

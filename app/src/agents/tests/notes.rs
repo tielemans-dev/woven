@@ -327,10 +327,10 @@ fn a_note_is_only_for_the_callers_own_page_on_the_site(cx: &mut TestAppContext) 
     agents.update(cx, |agents, cx| agents.set_notes_on(true, cx));
 
     agents.update(cx, |agents, cx| {
-        agents.fence("github.com", cx);
+        agents.fence("Default", "github.com", cx);
     });
     assert_eq!(now(20, cx), None);
-    agents.update(cx, |agents, cx| agents.unfence("github.com", cx));
+    agents.update(cx, |agents, cx| agents.unfence("Default", "github.com", cx));
 
     let on = answered_on(&agents, &browser, 1, "snapshot", look, pulls_tree(), cx);
     assert_eq!(on.notes, Some(github()));

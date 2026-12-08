@@ -281,7 +281,8 @@ impl Agents {
             tier.label()
         );
         let named = match why {
-            Why::Fenced => self.fence_of(&site).unwrap_or_else(|| site.clone()),
+            Why::Fenced => (self.fence_in(&self.fence_profile(&act, cx), &site))
+                .unwrap_or_else(|| site.clone()),
             _ => site.clone(),
         };
         let refused = Refused {

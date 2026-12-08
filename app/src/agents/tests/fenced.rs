@@ -7,7 +7,7 @@ pub(super) fn fenced(cx: &mut TestAppContext) -> (Entity<Agents>, Rc<Made>) {
     agents.update(cx, |agents, cx| {
         assert_eq!(
             agents
-                .fence("https://www.MyBank.example/login", cx)
+                .fence("Default", "https://www.MyBank.example/login", cx)
                 .as_deref(),
             Some("mybank.example")
         );
@@ -27,7 +27,7 @@ pub(super) fn arrives(
         each.2 = "MyBank";
         each.3 = url;
     }
-    agents.update(cx, |agents, _| agents.tab_at(tab, url));
+    agents.update(cx, |agents, cx| agents.tab_at(tab, url, cx));
 }
 
 fn more_tree() -> String {
@@ -221,7 +221,9 @@ fn an_open_of_a_fenced_site_is_refused_at_every_tier(cx: &mut TestAppContext) {
         "mybank.example is on your Off limits list."
     );
 
-    agents.update(cx, |agents, cx| agents.unfence("mybank.example", cx));
+    agents.update(cx, |agents, cx| {
+        agents.unfence("Default", "mybank.example", cx)
+    });
     (browser.tabs.borrow_mut()).push((25, 2, "MyBank", "https://mybank.example/"));
     let read = call(&agents, "claude-code", "snapshot", json!({ "tab": 25 }), cx);
     assert!(!page_done(&agents, &browser, read, bank_tree(), cx).error);
@@ -261,16 +263,18 @@ fn the_fenced_sites_are_kept(cx: &mut TestAppContext) {
             "not a site",
             "localhost:3000",
         ] {
-            _ = agents.fence(typed, cx);
+            _ = agents.fence("Default", typed, cx);
         }
     });
     let saved = std::fs::read_to_string(&path).unwrap();
     let later = self::agents(&browser, &configs, None, cx);
     later.update(cx, |agents, cx| agents.load(&saved, cx));
-    let kept = later.read_with(cx, |agents, _| agents.fenced().to_vec());
+    let kept = later.read_with(cx, |agents, _| agents.fenced("Default").to_vec());
     assert_eq!(kept, ["mybank.example", "localhost"]);
-    later.update(cx, |agents, cx| agents.unfence("mybank.example", cx));
-    let kept = later.read_with(cx, |agents, _| agents.fenced().to_vec());
+    later.update(cx, |agents, cx| {
+        agents.unfence("Default", "mybank.example", cx)
+    });
+    let kept = later.read_with(cx, |agents, _| agents.fenced("Default").to_vec());
     assert_eq!(kept, ["localhost"]);
     std::fs::remove_dir_all(dir).ok();
 }

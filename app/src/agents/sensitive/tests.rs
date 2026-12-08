@@ -24,7 +24,7 @@ fn marks_are_each_profiles_and_kept() {
     assert!(!sensitive.of("Default", "notbank.example"));
     assert!(!sensitive.of("Profile 2", "bank.example"));
     let mut back = Sensitive::default();
-    back.load(Some(&sensitive.saved()));
+    back.load(Some(&sensitive.saved()), None);
     assert_eq!(back.listed("Default"), ["bank.example"]);
     assert!(back.mark("Default", "bank.example", false));
     assert!(back.profiles().is_empty());

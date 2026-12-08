@@ -56,6 +56,7 @@ pub fn identity(host: &str) -> bool {
 #[derive(Default)]
 pub struct Sensitive {
     marked: HashMap<String, Vec<String>>,
+    removed: HashMap<String, Vec<String>>,
     through: HashMap<u64, bool>,
     openers: HashMap<u64, u64>,
 }
@@ -105,6 +106,27 @@ impl Sensitive {
         }
     }
 
+    pub fn by_user(&mut self, profile: &str, host: &str, on: bool) -> bool {
+        let changed = self.mark(profile, host, on);
+        let Some(host) = fence::host_of(host) else {
+            return changed;
+        };
+        match (on, changed) {
+            (true, _) => forget(&mut self.removed, profile, &host),
+            (false, true) => remember(&mut self.removed, profile, host),
+            (false, false) => {}
+        }
+        changed
+    }
+
+    pub fn by_sign_in(&mut self, profile: &str, host: &str) -> bool {
+        let removed = self.removed.get(profile);
+        if removed.is_some_and(|sites| fence::entry_for(sites, host).is_some()) {
+            return false;
+        }
+        self.mark(profile, host, true)
+    }
+
     pub fn opened(&mut self, tab: u64, opener: u64) {
         self.openers.insert(tab, opener);
     }
@@ -124,25 +146,63 @@ impl Sensitive {
     }
 
     pub fn saved(&self) -> Value {
-        let profiles = (self.marked.iter())
-            .map(|(profile, sites)| (profile.clone(), Value::from(sites.clone())));
-        Value::Object(profiles.collect::<Map<_, _>>())
+        lists(&self.marked)
     }
 
-    pub fn load(&mut self, saved: Option<&Value>) {
+    pub fn saved_removed(&self) -> Value {
+        lists(&self.removed)
+    }
+
+    pub fn load(&mut self, saved: Option<&Value>, removed: Option<&Value>) {
         self.marked.clear();
-        let profiles = saved.and_then(Value::as_object).into_iter().flatten();
-        for (profile, sites) in profiles {
-            let sites = sites.as_array().into_iter().flatten();
-            for site in sites.filter_map(Value::as_str) {
-                self.mark(profile, site, true);
+        self.removed.clear();
+        for (profile, site) in listed(saved) {
+            self.mark(&profile, &site, true);
+        }
+        for (profile, site) in listed(removed) {
+            if let Some(site) = fence::host_of(&site) {
+                remember(&mut self.removed, &profile, site);
             }
         }
     }
 }
 
+fn lists(of: &HashMap<String, Vec<String>>) -> Value {
+    let profiles =
+        (of.iter()).map(|(profile, sites)| (profile.clone(), Value::from(sites.clone())));
+    Value::Object(profiles.collect::<Map<_, _>>())
+}
+
+fn listed(saved: Option<&Value>) -> Vec<(String, String)> {
+    let profiles = saved.and_then(Value::as_object).into_iter().flatten();
+    (profiles.flat_map(|(profile, sites)| {
+        let sites = sites.as_array().into_iter().flatten();
+        sites
+            .filter_map(Value::as_str)
+            .map(|site| (profile.clone(), site.to_string()))
+            .collect::<Vec<_>>()
+    }))
+    .collect()
+}
+
+fn remember(of: &mut HashMap<String, Vec<String>>, profile: &str, host: String) {
+    let sites = of.entry(profile.to_string()).or_default();
+    if let Err(at) = sites.binary_search(&host) {
+        sites.insert(at, host);
+    }
+}
+
+fn forget(of: &mut HashMap<String, Vec<String>>, profile: &str, host: &str) {
+    if let Some(sites) = of.get_mut(profile) {
+        sites.retain(|site| site != host);
+        if sites.is_empty() {
+            of.remove(profile);
+        }
+    }
+}
+
 impl super::Agents {
-    fn act_profile(&self, act: &super::Act, cx: &App) -> String {
+    pub(super) fn act_profile(&self, act: &super::Act, cx: &App) -> String {
         let space = match act.tab {
             0 => (self.judged_task(act))
                 .map_or_else(|| self.browser.agent_space(&act.agent), |task| task.space),
@@ -202,6 +262,25 @@ impl super::Agents {
         }
     }
 
+    pub fn tab_fenced(&self, tab: u64, cx: &App) -> Option<bool> {
+        let (profile, host) = self.tab_site(tab, cx)?;
+        Some(self.fence_in(&profile, &host).is_some())
+    }
+
+    pub fn fence_tab(&mut self, tab: u64, on: bool, cx: &mut Context<Self>) {
+        let Some((profile, host)) = self.tab_site(tab, cx) else {
+            return;
+        };
+        match on {
+            true => _ = self.fence(&profile, &host, cx),
+            false => {
+                while let Some(entry) = self.fence_in(&profile, &host) {
+                    self.unfence(&profile, &entry, cx);
+                }
+            }
+        }
+    }
+
     fn tab_site(&self, tab: u64, cx: &App) -> Option<(String, String)> {
         let url = self.browser.tab(tab, cx).url;
         let host = super::is_web(&url).then(|| super::site(&url))?;
@@ -225,7 +304,7 @@ impl super::Agents {
     }
 
     fn marked(&mut self, profile: &str, host: &str, on: bool) {
-        if self.sensitive.mark(profile, host, on) {
+        if self.sensitive.by_user(profile, host, on) {
             self.save();
             log!(
                 "browser: agents sensitive {} {host}",
@@ -248,7 +327,10 @@ impl super::Agents {
         let profile = self
             .browser
             .space_profile(self.browser.space_of(signed, cx));
-        self.marked(&profile, &host, true);
+        if self.sensitive.by_sign_in(&profile, &host) {
+            self.save();
+            log!("browser: agents sensitive marked {host} after a sign-in");
+        }
     }
 
     fn in_private(&self, tab: u64, cx: &App) -> bool {
