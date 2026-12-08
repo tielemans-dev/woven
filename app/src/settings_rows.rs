@@ -9,7 +9,7 @@ use gpui::{
     px, rgb, svg,
 };
 
-use crate::agents::request::Sent;
+use crate::agents::request::{self, Sent};
 pub use crate::keyboard_ring::{ring, ring_round};
 use crate::palette::{FIELD_PLATE, INK, OVERLAY_DARK, PAPER, TEXT_SECONDARY, darker, ink_states};
 use crate::text_input::Colors;
@@ -937,7 +937,8 @@ pub fn sent_part(
         true => line,
         false => line.truncate(),
     };
-    let to = cut(small(url.to_string().into()).min_w_0().text_color(ink));
+    let written = |text: &str| -> SharedString { request::escaped(text, false).0.into() };
+    let to = cut(small(written(url)).min_w_0().text_color(ink));
     let (shown, more) = sent_shown(sent.len(), all);
     let mut lines: Vec<gpui::AnyElement> = (sent.iter().take(shown))
         .map(|line| {
@@ -946,21 +947,19 @@ pub fn sent_part(
                 .min_w_0()
                 .pl(px(SENT_INDENT * f32::from(line.depth)));
             let row = match (line.name.is_empty(), line.value.is_empty()) {
-                (false, true) => row.child(small(line.name.clone().into()).text_color(detail)),
-                (true, _) => {
-                    row.child(cut(small(line.value.clone().into()).min_w_0()).text_color(ink))
-                }
+                (false, true) => row.child(small(written(&line.name)).text_color(detail)),
+                (true, _) => row.child(cut(small(written(&line.value)).min_w_0()).text_color(ink)),
                 (false, false) => {
                     let value = match line.hidden() {
                         true => detail,
                         false => ink,
                     };
                     row.child(
-                        small(format!("{}: ", line.name).into())
+                        small(format!("{}: ", written(&line.name)).into())
                             .flex_none()
                             .text_color(detail),
                     )
-                    .child(cut(small(line.value.clone().into()).min_w_0()).text_color(value))
+                    .child(cut(small(written(&line.value)).min_w_0()).text_color(value))
                 }
             };
             row.into_any_element()

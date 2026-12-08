@@ -41,7 +41,11 @@ impl Request {
     }
 
     pub fn target(&self) -> String {
-        format!("{} {}", self.methods(), clip(&self.path, 60))
+        format!(
+            "{} {}",
+            self.methods(),
+            escaped(&clip(&self.path, 60), false).0
+        )
     }
 
     pub fn methods(&self) -> String {
@@ -1600,8 +1604,8 @@ pub fn described(arguments: &Value) -> String {
             let text = |name: &str| one.get(name).and_then(Value::as_str).unwrap_or("").trim();
             format!(
                 "{} {}",
-                text("method").to_ascii_uppercase(),
-                clip(text("path"), 40)
+                escaped(&text("method").to_ascii_uppercase(), false).0,
+                escaped(&clip(text("path"), 40), false).0
             )
         }
         Some(many) if !many.is_empty() => format!("{} requests", many.len()),
@@ -2486,6 +2490,36 @@ mod tests {
         );
         assert_eq!(plain("a \u{FE0F}\u{200D}b"), "a b");
         assert_eq!(plain("x\u{2EE}y\u{2DD} z`\u{2BC}\u{201A}'w"), "x'y' z`w");
+    }
+
+    #[test]
+    fn the_row_head_and_the_trace_write_out_what_wouldnt_show() {
+        let path = "/pay/\u{202E}gro\u{200B}.\u{2800}x\u{00A0}y\tz\n\u{FEFF}";
+        let want = "/pay/\\u{202E}gro\\u{200B}.\\u{2800}x\\u{00A0}y\\u{0009}z\\u{000A}\\u{FEFF}";
+        let asked = json!({ "requests": [{ "method": "post", "path": path }] });
+        let request = Request {
+            method: "POST".into(),
+            url: format!("https://a.example{path}"),
+            path: path.into(),
+            headers: Vec::new(),
+            body: String::new(),
+            what: String::new(),
+        };
+        assert!(request.target().ends_with(want), "{}", request.target());
+        assert_eq!(described(&asked), format!("POST {want}"));
+        for raw in [
+            '\u{202E}', '\u{200B}', '\u{2800}', '\u{00A0}', '\t', '\n', '\u{FEFF}',
+        ] {
+            assert!(!request.target().contains(raw) && !described(&asked).contains(raw));
+        }
+        let plain = json!({ "requests": [{ "method": "get", "path": "/a b" }] });
+        assert_eq!(described(&plain), "GET /a b");
+    }
+
+    #[test]
+    fn a_literal_escape_in_the_path_cant_pass_for_a_written_one() {
+        let asked = json!({ "requests": [{ "method": "get", "path": "/\\u{202E}" }] });
+        assert_eq!(described(&asked), "GET /\\u{005C}u{202E}");
     }
 
     #[test]
