@@ -117,6 +117,7 @@ pub enum Command {
     RenameSpace,
     ExportSpace,
     ChangeProfile(Option<u64>),
+    DeleteProfile(Option<u64>),
     RestoreSidebar(u64),
     RestoreEarlierSidebar,
     SelectSpace(usize),
@@ -344,6 +345,7 @@ pub(super) const BAR_COMMANDS: &[(&str, Command, &[&str])] = &[
     (ENTER_FULL_SCREEN, Command::ToggleFullScreen, &["toggle"]),
     (EXIT_FULL_SCREEN, Command::ToggleFullScreen, &["toggle"]),
     row(Command::ChangeProfile(None), &["add profile"]),
+    row(Command::DeleteProfile(None), &["remove profile"]),
     row(Command::CopyUrl, &["link"]),
     row(Command::CopyMarkdownLink, &["link"]),
     row(Command::PasteUrlAsTab, &["clipboard", "open"]),
@@ -923,6 +925,7 @@ impl Command {
             Command::RenameSpace => "rename-space",
             Command::ExportSpace => "export-space",
             Command::ChangeProfile(_) => "change-profile",
+            Command::DeleteProfile(_) => "delete-profile",
             Command::RestoreSidebar(_) => "restore-sidebar",
             Command::RestoreEarlierSidebar => "restore-earlier-sidebar",
             Command::SelectSpace(_) => "select-space",
@@ -1486,6 +1489,7 @@ impl Shell {
             Command::RenameSpace => return self.rename_space(self.space, cx),
             Command::ExportSpace => return self.export_space(self.space, cx),
             Command::ChangeProfile(profile) => return self.change_profile(profile, cx),
+            Command::DeleteProfile(profile) => return self.delete_profile(profile, cx),
             Command::RestoreSidebar(time) => return self.restore_sidebar(time, cx),
             Command::RestoreEarlierSidebar => return self.list_sidebar_backups(cx),
             Command::SelectSpace(index) => return self.show_space_at(Some(index), cx),
@@ -2120,6 +2124,7 @@ pub(super) fn private_runs(command: Command) -> bool {
             | Command::RenameSpace
             | Command::ExportSpace
             | Command::ChangeProfile(_)
+            | Command::DeleteProfile(_)
             | Command::RestoreSidebar(_)
             | Command::RestoreEarlierSidebar
             | Command::SelectSpace(_)

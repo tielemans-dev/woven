@@ -110,15 +110,14 @@ fn exit_leaves_full_screen_and_shows_escape(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn new_profile_asks_its_name_in_an_empty_space(cx: &mut TestAppContext) {
+fn new_profile_asks_its_name_in_any_space(cx: &mut TestAppContext) {
     let profile = [Command::ChangeProfile(None)];
-    let (_, _) = window(cx, &[1]);
-    assert!(
-        listed(cx, "new profile", &profile).is_empty(),
-        "listed with a tab in the Space"
+    let (shell, host) = window(cx, &[1]);
+    assert_eq!(
+        listed(cx, "new profile", &profile),
+        ["New Profile"],
+        "not listed with a tab in the Space"
     );
-    let (shell, host) = window(cx, &[]);
-    assert_eq!(listed(cx, "new profile", &profile), ["New Profile"]);
     shell.update(cx, |shell, cx| {
         shell.run(Command::ChangeProfile(None), "command bar", cx)
     });

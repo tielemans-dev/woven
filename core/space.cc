@@ -7,6 +7,7 @@
 #include <memory>
 #include <numeric>
 #include <set>
+#include <type_traits>
 #include <utility>
 
 #include "base/functional/bind.h"
@@ -763,6 +764,39 @@ void Space::TakeFolder(Space& from, bc_id folder, const std::map<bc_id, bc_id>& 
   }
   ReportChanged();
   from.ReportChanged();
+}
+
+void Space::Retab(const std::map<bc_id, bc_id>& copies) {
+  const auto here = [&](bc_id row) {
+    auto copy = copies.find(row);
+    return copy == copies.end() ? row : copy->second;
+  };
+  const auto keyed = [&](auto& map) {
+    std::remove_reference_t<decltype(map)> renamed;
+    for (auto& [row, value] : map) {
+      renamed.emplace(here(row), std::move(value));
+    }
+    map = std::move(renamed);
+  };
+  std::ranges::transform(pinned_, pinned_.begin(), here);
+  std::ranges::transform(today_, today_.begin(), here);
+  keyed(nodes_);
+  keyed(pinned_urls_);
+  keyed(folder_of_);
+  std::map<bc_id, bc_id> openers;
+  for (const auto& [tab, opener] : openers_) {
+    openers[here(tab)] = here(opener);
+  }
+  openers_ = std::move(openers);
+  std::set<bc_id> expected;
+  std::ranges::transform(expected_, std::inserter(expected, expected.end()), here);
+  expected_ = std::move(expected);
+  for (SplitView& split : splits_) {
+    std::ranges::transform(split.tabs, split.tabs.begin(), here);
+    split.expanded = here(split.expanded);
+    split.focused = here(split.focused);
+  }
+  ReportChanged();
 }
 
 void Space::TakeTodayFolder(Space& from, bc_id folder, const std::map<bc_id, bc_id>& copies) {

@@ -233,6 +233,50 @@ TEST_F(SpaceTest, ASplitsNameAndIconAreItsOwnAndGoWithIt) {
   EXPECT_EQ(home_->SplitIcon(4), "");
 }
 
+std::string Broken(const Space& space);
+
+TEST_F(SpaceTest, ASpaceWhoseTabsAreCopiedKeepsEveryRowFolderSplitAndNode) {
+  Fill();
+  FillToday();
+  work_->Add(20, 12, false);
+  ASSERT_TRUE(work_->SetSplitName(3, "Reading"));
+  const base::Uuid docs_node = work_->NodeOf(docs_)->id;
+  const base::Uuid pinned_node = work_->NodeOf(3)->id;
+  const Rows today = work_->today();
+
+  std::map<bc_id, bc_id> copies;
+  for (bc_id tab : work_->pinned_rows()) {
+    if (!work_->IsFolder(tab)) {
+      copies[tab] = tab + 100;
+    }
+  }
+  for (bc_id tab : today) {
+    copies[tab] = tab + 100;
+  }
+  work_->Retab(copies);
+
+  EXPECT_EQ(work_->pinned_rows(), (Rows{101, docs_, 102, notes_, 103, 104, 105, 106}));
+  Rows moved;
+  for (bc_id tab : today) {
+    moved.push_back(tab + 100);
+  }
+  EXPECT_EQ(work_->today(), moved);
+  EXPECT_EQ(work_->FolderOf(103), notes_);
+  EXPECT_EQ(work_->FolderOf(105), docs_);
+  EXPECT_EQ(work_->PinnedUrl(104), Url(4));
+  EXPECT_EQ(work_->Panes(103), (Rows{103, 104}));
+  EXPECT_EQ(work_->SplitName(104), "Reading");
+  EXPECT_EQ(work_->FolderName(docs_), "Docs");
+  EXPECT_FALSE(work_->IsOpen(notes_));
+  ASSERT_TRUE(work_->NodeOf(103));
+  EXPECT_EQ(work_->NodeOf(103)->id, pinned_node);
+  EXPECT_EQ(work_->NodeOf(docs_)->id, docs_node);
+  EXPECT_FALSE(work_->Has(3));
+  EXPECT_EQ(Space::Holding(103), work_);
+  EXPECT_EQ(Space::Holding(3), nullptr);
+  EXPECT_EQ(Broken(*work_), "");
+}
+
 TEST_F(SpaceTest, TabsCopiedToAnotherProfileTakeTheirPlaces) {
   Fill();
 

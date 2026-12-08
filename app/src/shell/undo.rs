@@ -41,6 +41,8 @@ impl What {
     pub const MERGE_WINDOWS: What = What::quiet("Merge All Windows");
     pub const MOVE_FAVORITE: What = What::quiet("Move Favorite");
     pub const MOVE_TO_SPACE: What = What::said("Move to Space", "Tab Moved to Space");
+    pub const MOVE_SPACE_TO_PROFILE: What =
+        What::said("Move Space to Profile", "Space Moved to Profile");
     pub const MOVE_FOLDER_TO_SPACE: What = What::said("Move to Space", "Folder Moved to Space");
     pub const REMOVE_FROM_SPLIT: What = What::quiet("Remove from Split");
     pub const SPLIT: What = What::quiet("Split View");
@@ -186,6 +188,16 @@ pub(super) enum Edit {
     },
     UndoDeleteSpace(u64),
     DeleteSpace(u64),
+    SpaceProfile {
+        space: u64,
+        profile: u64,
+    },
+    SendBack {
+        in_space: u64,
+        back_to: u64,
+        url: SharedString,
+        pinned: bool,
+    },
     Export {
         space: u64,
         into: u64,
@@ -369,6 +381,8 @@ impl Edit {
             | Edit::Clear(_)
             | Edit::UndoDeleteSpace(_)
             | Edit::DeleteSpace(_)
+            | Edit::SpaceProfile { .. }
+            | Edit::SendBack { .. }
             | Edit::Export { .. }
             | Edit::UndoArchive { .. }
             | Edit::Archive(_) => {}
@@ -713,6 +727,43 @@ impl Edit {
                 .browser
                 .delete_space(space, cx)
                 .then_some(Edit::UndoDeleteSpace(space)),
+            Edit::SpaceProfile { space, profile } => {
+                let was = shell.spaces.iter().find(|each| each.id == space)?.profile;
+                let known = shell.profiles.iter().any(|(each, _)| *each == profile);
+                if !known || was == profile {
+                    return None;
+                }
+                shell.browser.set_space_profile(space, profile, cx);
+                Some(Edit::SpaceProfile {
+                    space,
+                    profile: was,
+                })
+            }
+            Edit::SendBack {
+                in_space,
+                back_to,
+                url,
+                pinned,
+            } => {
+                let tab = shell
+                    .spaces
+                    .iter()
+                    .find(|each| each.id == in_space)
+                    .and_then(|space| {
+                        let rows = if pinned { &space.pinned } else { &space.today };
+                        (rows.iter().copied())
+                            .find(|&row| !space.is_folder(row) && shell.url(row) == url)
+                    })?;
+                shell
+                    .browser
+                    .move_to_space(tab, back_to, &|tab| shell.url(tab), cx);
+                Some(Edit::SendBack {
+                    in_space: back_to,
+                    back_to: in_space,
+                    url,
+                    pinned,
+                })
+            }
             Edit::Export { space, into } => {
                 let back = shell.export_now(space, into, cx)?;
                 Some(Edit::UndoExport {
@@ -1133,8 +1184,18 @@ impl Shell {
             self.move_split(&tabs, &look, space, cx);
             return self.keep(What::MOVE_TO_SPACE, before, cx);
         }
+        let across = match (same_profile, self.spot_of(tab)) {
+            (false, Some(spot)) => Some((spot.space, self.url(tab), pinned || pin)),
+            _ => None,
+        };
         (self.browser).move_to_space(tab, space, &|tab| self.url(tab), cx);
-        self.keep(What::MOVE_TO_SPACE, before, cx);
+        let back = across.map(|(back_to, url, pinned)| Edit::SendBack {
+            in_space: space,
+            back_to,
+            url,
+            pinned,
+        });
+        self.keep(What::MOVE_TO_SPACE, before.or(back), cx);
     }
 
     pub(super) fn move_split(

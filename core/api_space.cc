@@ -53,8 +53,7 @@ bc_id bc_space_profile(bc_id id) {
 bool bc_space_set_profile(bc_id id, bc_id profile) {
   browser_core::Space* space = browser_core::Space::FromId(id);
   const std::string dir = browser_core::ProfileDir(profile);
-  if (!space || space->own() || space->private_session() || dir.empty() ||
-      !space->pinned_rows().empty() || !space->today().empty()) {
+  if (!space || space->own() || space->agent() || space->private_session() || dir.empty()) {
     return false;
   }
   browser_core::LoadProfiles({dir},

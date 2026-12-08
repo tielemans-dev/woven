@@ -114,6 +114,8 @@ impl Command {
             ExportSpace => &["Export Space as Markdown…"],
             ChangeProfile(None) => &["New Profile"],
             ChangeProfile(Some(_)) => &[],
+            DeleteProfile(None) => &["Delete Profile…"],
+            DeleteProfile(Some(_)) => &[],
             RestoreSidebar(_) => &[],
             RestoreEarlierSidebar => &["Restore Earlier Sidebar…"],
             SelectSpace(0) => &["Go to Space 1"],

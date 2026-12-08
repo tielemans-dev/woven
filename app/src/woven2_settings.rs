@@ -584,6 +584,7 @@ pub enum Effect {
     RecoveryWords,
     DeleteAccount,
     Scope(Arc<str>),
+    DeleteProfile(Arc<str>),
     Kept(Pref),
     Close,
 }
@@ -747,6 +748,7 @@ pub fn route(action: SettingsAction) -> Effect {
         SettingsAction::Request(request) => match request {
             Request::Pref(pref) => request_effect(*pref),
             Request::Provider(name) => Effect::Connect(Some(name.clone())),
+            Request::DeleteProfile(name) => Effect::DeleteProfile(name.clone()),
             Request::Stage => Effect::Stage,
             Request::Close => Effect::Close,
         },
@@ -1118,6 +1120,10 @@ fn run(effect: Effect, services: &Services, cx: &mut App) {
         Effect::Connect(provider) => connect(provider, cx),
         Effect::CopyConfig => copy_config(cx),
         Effect::InstallCli => install_cli(cx),
+        Effect::DeleteProfile(name) => match profile_id(&name) {
+            Some(id) => services.app.run(Command::DeleteProfile(Some(id)), cx),
+            None => log!("browser: ui2 settings: no profile named {name}"),
+        },
         Effect::Scope(profile) => log!("browser: ui2 settings for profile {profile}"),
         Effect::Kept(_) => refresh_window(services, cx),
         Effect::Close => close_settings_window(cx),

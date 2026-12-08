@@ -78,6 +78,8 @@ One rule for every ⌘W on the shown tab (Today, pinned, favorite, a tab in a fo
 
 Cross-cutting rule (ours; Arc undoes only Clear and Delete Space, owner's call): ⌘Z / ⇧⌘Z undo and redo across the window's one 100-edit history covering tab close, Clear, move, pin/unpin, favorite, folder, split, rename, Space delete/reorder and archive actions. Edit menu names the step ("Undo Move to Space") and falls back to the page's undo when empty. Private windows keep undo in memory only; quitting ends history. Only irreversible actions ask before acting (Clear History, deleting a profile, removing an extension, clearing kept agent threads).
 
+**Profiles (D23):** any Space moves to another profile with its tabs (order, pinned tabs, folders and splits kept; every page loads again there) from Space menu › Change Profile, and ⌘Z moves it back; a tab moved into another profile's Space undoes too. An agent's hidden Space never moves. Delete Profile is in that submenu and in Settings › Spaces & Profiles: a profile that holds Spaces asks whether they move to another profile or go with it, and the profile itself is always asked about. The first and the last profile can't be deleted.
+
 ### Quit and the last window
 
 "Window" means a browser window, not a tab. Owner's call (27 Nov, #4406), and the platform layer decides the rest:

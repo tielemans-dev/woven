@@ -1,8 +1,11 @@
-use std::sync::Arc;
+use std::{cell::Cell, rc::Rc, sync::Arc};
 
-use gpui::{App, Context, Hsla, Image, Pixels, Point, Rgba, SharedString, rgb};
+use gpui::{App, Context, Hsla, Image, Pixels, Point, Rgba, SharedString, WeakEntity, rgb};
 
-use super::{FavoritesScope, ProfileChoice, Shell};
+use super::{
+    FavoritesScope, ProfileChoice, Shell,
+    undo::{Edit, What},
+};
 use crate::{
     dialog::{Field, Question},
     menu::{Look, Swatch},
@@ -286,23 +289,19 @@ impl Shell {
         &self,
         space: u64,
     ) -> Option<(impl Iterator<Item = ProfileChoice> + '_, bool)> {
-        let entry = self.spaces.iter().find(|each| each.id == space)?;
-        let (current, empty) = (
-            entry.profile,
-            entry.pinned.is_empty() && entry.today.is_empty(),
-        );
+        let current = self.spaces.iter().find(|each| each.id == space)?.profile;
         let choices = (self.profiles.iter()).map(move |(profile, name)| ProfileChoice {
             profile: *profile,
             name: name.clone(),
-            enabled: empty || *profile == current,
+            enabled: true,
             checked: *profile == current,
         });
-        Some((choices, empty))
+        Some((choices, true))
     }
 
     pub(super) fn profile_choices(&self, space: u64) -> Option<(Vec<ProfileChoice>, bool)> {
-        let (choices, empty) = self.profile_choices_iter(space)?;
-        Some((choices.collect(), empty))
+        let (choices, new) = self.profile_choices_iter(space)?;
+        Some((choices.collect(), new))
     }
 
     pub(super) fn change_profile(&mut self, profile: Option<u64>, cx: &mut Context<Self>) {
@@ -310,16 +309,203 @@ impl Shell {
             return;
         };
         match profile {
-            Some(profile)
-                if choices
-                    .iter()
-                    .any(|each| each.profile == profile && each.enabled) =>
-            {
-                self.browser.set_space_profile(self.space, profile, cx)
+            Some(profile) if choices.iter().any(|each| each.profile == profile) => {
+                self.move_space_to_profile(self.space, profile, cx)
             }
             None if new => self.new_profile(self.space, cx),
             _ => {}
         }
+    }
+
+    fn move_space_to_profile(&mut self, space: u64, profile: u64, cx: &mut Context<Self>) {
+        let Some(entry) = self.spaces.iter().find(|each| each.id == space) else {
+            return;
+        };
+        let from = entry.profile;
+        if from == profile || !entry.agent.is_empty() {
+            return;
+        }
+        let tabs = !entry.pinned.is_empty() || !entry.today.is_empty();
+        if !tabs || !self.browser.warn_moving_profiles(cx) {
+            return self.send_space_to_profile(space, profile, cx);
+        }
+        let name = (self.profiles.iter())
+            .find(|(each, _)| *each == profile)
+            .map(|(_, name)| name.clone())
+            .unwrap_or_default();
+        let shell = cx.weak_entity();
+        self.browser.confirm(
+            format!("Move this Space to the “{name}” profile?"),
+            "Its pages load again there, without this profile's cookies and logins, so a site may \
+             ask you to sign in."
+                .into(),
+            "Move",
+            Box::new(move |cx| {
+                shell
+                    .update(cx, |shell, cx| {
+                        shell.browser.set_warn_moving_profiles(false, cx);
+                        shell.send_space_to_profile(space, profile, cx);
+                    })
+                    .ok();
+            }),
+            cx,
+        );
+    }
+
+    fn send_space_to_profile(&mut self, space: u64, profile: u64, cx: &mut Context<Self>) {
+        let Some(from) =
+            (self.spaces.iter().find(|each| each.id == space)).map(|each| each.profile)
+        else {
+            return;
+        };
+        self.browser.set_space_profile(space, profile, cx);
+        let undo = Edit::SpaceProfile {
+            space,
+            profile: from,
+        };
+        self.keep(What::MOVE_SPACE_TO_PROFILE, Some(undo), cx);
+    }
+
+    pub(super) fn delete_profile(&mut self, profile: Option<u64>, cx: &mut Context<Self>) {
+        let Some(profile) = profile.or_else(|| self.shown_space().map(|space| space.profile))
+        else {
+            return;
+        };
+        let Some(name) = (self.profiles.iter())
+            .find(|(each, _)| *each == profile)
+            .map(|(_, name)| name.clone())
+        else {
+            return;
+        };
+        let first = self
+            .profiles
+            .first()
+            .is_some_and(|(each, _)| *each == profile);
+        let spaces: Vec<u64> = (self.spaces.iter())
+            .filter(|space| space.profile == profile)
+            .map(|space| space.id)
+            .collect();
+        let kept = match self.profiles.len() {
+            0 | 1 => Some("The last profile can't be deleted.".to_owned()),
+            profiles => profile_kept(first, profiles, 0, false),
+        };
+        if let Some(why) = kept {
+            let message = format!("The “{name}” profile can't be deleted");
+            return self
+                .browser
+                .confirm(message, why, "OK", Box::new(|_| {}), cx);
+        }
+        let others: Vec<(u64, SharedString)> = (self.profiles.iter())
+            .filter(|(each, _)| *each != profile)
+            .cloned()
+            .collect();
+        if others.is_empty() {
+            return;
+        }
+        let shell = cx.weak_entity();
+        let count = match spaces.len() {
+            0 => String::new(),
+            1 => "1 Space".to_owned(),
+            n => format!("{n} Spaces"),
+        };
+        let go = move |shell: WeakEntity<Self>, stay: Option<u64>| -> Box<dyn FnOnce(&mut App)> {
+            let spaces = spaces.clone();
+            Box::new(move |cx| {
+                shell
+                    .update(cx, |shell, cx| {
+                        shell.clear_profile(profile, &spaces, stay, cx)
+                    })
+                    .ok();
+            })
+        };
+        if count.is_empty() {
+            let detail = "Its logins, cookies, history and extensions are deleted for good, and \
+                          that can't be undone.";
+            let message = format!("Delete the “{name}” profile?");
+            return self.browser.confirm(
+                message,
+                detail.into(),
+                "Delete Profile",
+                go(shell, None),
+                cx,
+            );
+        }
+        let outside = (self.spaces.iter()).any(|space| space.profile != profile);
+        let mut options: Vec<SharedString> = (others.iter())
+            .map(|(_, other)| format!("Move to “{other}”").into())
+            .collect();
+        if outside {
+            options.push("Delete them".into());
+        }
+        let chosen = Rc::new(Cell::new(0));
+        let question = Question {
+            choice: Some(crate::dialog::Choice {
+                label: "Its Spaces".into(),
+                options,
+                chosen: chosen.clone(),
+            }),
+            icon: None,
+            message: format!("Delete the “{name}” profile?").into(),
+            detail: format!(
+                "It holds {count}. Its logins, cookies, history and extensions are deleted for \
+                 good, and that can't be undone."
+            )
+            .into(),
+            list: Vec::new(),
+            action: "Delete Profile".into(),
+            cancel: "Cancel".into(),
+            tone: crate::dialog::Tone::Destructive,
+            also: None,
+            fields: Vec::new(),
+            check: None,
+            on_return: crate::dialog::Return::Cancel,
+        };
+        let others: Vec<u64> = others.into_iter().map(|(id, _)| id).collect();
+        let answered = Box::new(move |_: Vec<String>, cx: &mut App| {
+            let stay = others.get(chosen.get()).copied();
+            go(shell, stay)(cx);
+        });
+        self.browser.tell(question, answered, cx);
+    }
+
+    fn clear_profile(
+        &mut self,
+        profile: u64,
+        spaces: &[u64],
+        stay: Option<u64>,
+        cx: &mut Context<Self>,
+    ) {
+        log!("browser: delete profile {profile}, spaces {spaces:?} to {stay:?}");
+        for &space in spaces {
+            match stay {
+                Some(to) => self.browser.set_space_profile(space, to, cx),
+                None => {
+                    self.browser.delete_space(space, cx);
+                }
+            }
+        }
+        let hidden: Vec<u64> = (self.task_spaces.iter())
+            .filter(|space| space.profile == profile)
+            .map(|space| space.id)
+            .collect();
+        for space in hidden {
+            self.browser.delete_space(space, cx);
+        }
+        self.deleting_profile = Some(profile);
+        self.finish_profile_deletion(cx);
+    }
+
+    pub(super) fn finish_profile_deletion(&mut self, cx: &mut Context<Self>) {
+        let Some(profile) = self.deleting_profile else {
+            return;
+        };
+        let held =
+            (self.spaces.iter().chain(&self.task_spaces)).any(|space| space.profile == profile);
+        if held {
+            return;
+        }
+        self.deleting_profile = None;
+        self.browser.delete_profile(profile, cx);
     }
 
     pub(super) fn move_to_space(

@@ -1463,13 +1463,54 @@ void Window::Unfavorite(bc_id tab, bool pinned, bc_id folder, size_t index) {
 
 void Window::SetSpaceProfile(bc_id space, const std::string& profile) {
   Space* in = Space::FromId(space);
-  if (!in || in->own() || !in->pinned_rows().empty() || !in->today().empty() ||
-      in->profile() == profile) {
+  if (!in || in->own() || in->agent() || in->private_session() || in->profile() == profile ||
+      DeletingSpaces().contains(space)) {
     return;
   }
+  // Every tab is copied into the new profile first, so a page that can't be copied leaves
+  // the Space exactly where it was. The copies take the old tabs' places.
+  std::vector<bc_id> tabs;
+  for (bc_id row : in->pinned_rows()) {
+    if (!in->IsFolder(row)) {
+      tabs.push_back(row);
+    }
+  }
+  tabs.insert(tabs.end(), in->today().begin(), in->today().end());
+  std::map<bc_id, bc_id> copies;
+  for (bc_id tab : tabs) {
+    const bc_id copy = CopyToProfile(tab, profile);
+    if (!copy) {
+      for (const auto& [old, made] : copies) {
+        CloseTab(made, true);
+      }
+      return;
+    }
+    copies[tab] = copy;
+  }
+  in->Retab(copies);
   in->SetProfile(profile);
+  for (auto& [id, window] : Windows()) {
+    for (auto& [held_space, selected] : window->selected_in_space_) {
+      if (auto copy = copies.find(selected); held_space == space && copy != copies.end()) {
+        selected = copy->second;
+      }
+    }
+    if (auto copy = copies.find(window->selected_); copy != copies.end()) {
+      window->selected_ = copy->second;
+    }
+    if (auto copy = copies.find(window->waiting_); copy != copies.end()) {
+      window->waiting_ = copy->second;
+    }
+  }
+  for (const auto& [old, made] : copies) {
+    if (Tab* page = Tab::Get(old)) {
+      page->SetPageMayClose(false);
+    }
+    CloseTab(old, true);
+  }
   Favorites::SpaceMoved(space);
   HiddenFavoritesGone();
+  PanesChanged();
 }
 
 void Window::TabsArrived(const std::vector<bc_id>& tabs) {

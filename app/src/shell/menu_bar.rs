@@ -430,11 +430,11 @@ mod tests {
             enabled,
             checked,
         };
-        let full = vec![
+        let both = vec![
             choice(0, "Default", true, true),
-            choice(5, "Work", false, false),
+            choice(5, "Work", true, false),
         ];
-        assert_eq!(host.menu_bar.borrow().profiles, Some((full, false)));
+        assert_eq!(host.menu_bar.borrow().profiles, Some((both.clone(), true)));
         shell.update(cx, |shell, cx| {
             shell.set_tabs(
                 1,
@@ -445,11 +445,7 @@ mod tests {
                 cx,
             )
         });
-        let empty = vec![
-            choice(0, "Default", true, true),
-            choice(5, "Work", true, false),
-        ];
-        assert_eq!(host.menu_bar.borrow().profiles, Some((empty, true)));
+        assert_eq!(host.menu_bar.borrow().profiles, Some((both, true)));
     }
 
     #[gpui::test]

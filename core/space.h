@@ -129,6 +129,9 @@ class Space {
   void SetPinnedOpen(bool open);
   void DeleteFolder(bc_id folder);
   void TakeFolder(Space& from, bc_id folder, const std::map<bc_id, bc_id>& copies);
+  // Swaps each tab for its copy (a tab absent from `copies` stays), keeping every
+  // row's place, folder, node, opener and split.
+  void Retab(const std::map<bc_id, bc_id>& copies);
 
   bool Split(bc_id tab, bc_id with, GURL url, bool left = false);
   void Separate(bc_id tab);

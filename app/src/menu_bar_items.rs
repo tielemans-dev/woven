@@ -337,6 +337,10 @@ pub fn change_profile((choices, new): &(Vec<shell::ProfileChoice>, bool)) -> Men
                 Command::ChangeProfile(None),
             )
             .disabled(!new),
+            shell::menu_item(
+                Command::DeleteProfile(None).title(),
+                Command::DeleteProfile(None),
+            ),
         ])
         .collect();
     MenuItem::submenu(Menu {

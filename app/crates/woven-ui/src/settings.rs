@@ -639,6 +639,7 @@ pub enum Change {
 pub enum Request {
     Pref(Pref),
     Provider(Arc<str>),
+    DeleteProfile(Arc<str>),
     Stage,
     Close,
 }
@@ -1696,6 +1697,19 @@ impl SettingsView {
             };
             let manage = button(theme, ("woven-profile-manage", at), "Manage", false)
                 .on_press(self.listener(cx, |view, cx| view.host.request(Request::Stage, cx)));
+            let name = profile.name.clone();
+            let delete = button(theme, ("woven-profile-delete", at), "Delete…", false).on_press(
+                self.listener(cx, move |view, cx| {
+                    view.host.request(Request::DeleteProfile(name.clone()), cx)
+                }),
+            );
+            let end = div()
+                .flex()
+                .flex_row()
+                .gap(px(8.))
+                .child(delete)
+                .child(manage)
+                .into_any_element();
             rows.push(
                 setting_row(
                     theme,
@@ -1703,7 +1717,7 @@ impl SettingsView {
                     profile.name.to_string(),
                     Some(cue),
                     None,
-                    Some(manage.into_any_element()),
+                    Some(end),
                 )
                 .into_any_element(),
             );

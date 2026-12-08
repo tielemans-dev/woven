@@ -202,9 +202,7 @@ fn pinning_and_unpinning_are_undone_to_the_same_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn moving_a_tab_to_a_space_of_the_same_profile_is_undone_but_not_to_another_profile(
-    cx: &mut TestAppContext,
-) {
+fn moving_a_tab_to_a_space_of_the_same_profile_is_undone_in_place(cx: &mut TestAppContext) {
     let (shell, host) = plain(cx, vec![10, 11]);
     shell.update(cx, |shell, cx| shell.send_to_space(11, 2, false, cx));
     assert_eq!(host.take_edits(), ["space 11 2"]);
@@ -219,8 +217,7 @@ fn moving_a_tab_to_a_space_of_the_same_profile_is_undone_but_not_to_another_prof
     let (shell, host) = plain(cx, vec![10, 11]);
     shell.update(cx, |shell, cx| shell.send_to_space(11, 3, false, cx));
     host.take_edits();
-    assert!(!undo(&shell, cx));
-    assert!(host.take_edits().is_empty());
+    assert!(!undo(&shell, cx), "undone with nothing in the Space");
 }
 
 #[gpui::test]

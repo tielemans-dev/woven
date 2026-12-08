@@ -1382,7 +1382,9 @@ impl Browser for Recorder {
         std::rc::Rc::new(crate::import::Detached(roots))
     }
 
-    fn delete_profile(&self, _: u64, _: &mut App) {}
+    fn delete_profile(&self, profile: u64, _: &mut App) {
+        self.edit(format!("delete profile {profile}"));
+    }
 
     fn secure_connections(&self, _: u64) -> Option<bool> {
         self.secure_connections.get()
