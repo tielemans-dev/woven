@@ -656,6 +656,11 @@ jobs:
         with:
           name: linux
           path: assets
+      # The curl line's woven-linux-x86_64.tar.xz, its .sha256 and install.sh (tools/linux-install.sh).
+      - uses: actions/download-artifact@v4
+        with:
+          name: woven-linux-native
+          path: assets
       - uses: actions/download-artifact@v4
         with:
           name: notes

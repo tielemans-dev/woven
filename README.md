@@ -31,11 +31,19 @@ woven is licensed under the GPL-3.0-or-later, with no paid features, no license 
 > [!NOTE]
 > woven's first build isn't out yet. Until it is, the latest download is [ilo 0.3.0](https://github.com/tielemans-dev/woven/releases/tag/ilo-v0.3.0), woven's earlier release.
 
-Releases are published on [GitHub Releases](https://github.com/tielemans-dev/woven/releases) for macOS, Windows, and Linux (beta). Once installed, woven updates itself on macOS and Windows, and through Flatpak on Linux.
+Releases are published on [GitHub Releases](https://github.com/tielemans-dev/woven/releases) for macOS, Windows, and Linux (beta). Once installed, woven updates itself on macOS and Windows, and through Flatpak on Linux; the native Linux install updates when you run its install line again.
 
 - **macOS** (macOS 15 Sequoia or later, Apple silicon): download the `.dmg` from GitHub Releases, open it, and drag the app into Applications. Protected video plays through macOS's own engine.
 - **Windows** (64-bit Windows 10 1809 or later): download and run the `-setup.exe` installer from GitHub Releases. Builds aren't signed yet, so Windows may warn before running. Protected video is untested on real Windows hardware.
-- **Linux** (x86-64, native Wayland and X11): install the Flatpak from GitHub Releases (`flatpak install --user <file>.flatpak` or open it in your software center). Protected video uses Google's Widevine module, downloaded only if you opt in.
+- **Linux** (x86-64, native Wayland and X11), two ways. Protected video uses Google's Widevine module, downloaded only if you opt in.
+  - **Flatpak:** install it from GitHub Releases (`flatpak install --user <file>.flatpak` or open it in your software center). Flatpak updates it.
+  - **Native, without Flatpak:** one line, no root, installs a build in your home folder (`~/.local/share/woven`, with `woven` in `~/.local/bin` and an entry in your app launcher) that runs Chromium's own sandbox; run it again to update.
+
+    ```sh
+    curl -fsSL https://github.com/tielemans-dev/woven/releases/latest/download/install.sh | sh
+    ```
+
+    It checks the download's SHA-256 and stops with the reason when the machine can't run woven: another architecture, an older glibc than the build needs, or no user namespaces for the sandbox (on Ubuntu 24.04 and later it prints the AppArmor step that allows them; woven never runs unsandboxed). `… | sh -s -- --uninstall` removes it and keeps your profile in `~/.config/woven`.
 
 ## Build from source
 
@@ -48,7 +56,7 @@ cd app
 ```
 
 - **macOS:** makes `app/build/Browser.app`.
-- **Linux:** makes `app/build/Browser`; `tools/flatpak.sh` packs it as a Flatpak.
+- **Linux:** makes `app/build/Browser`; `tools/flatpak.sh` packs it as a Flatpak, and `tools/linux-tarball.sh` as the native tarball for `tools/linux-install.sh`.
 - **Windows:** run `./setup.sh` and `./build.sh` in Git Bash to make `app/build/Browser` (`chrome.exe` loads `Browser.dll`).
 
 For UI-only work without the engine, run `cargo run --profile fast --bin preview` and `cargo test --profile fast --lib` in `app/`. To build the Chromium engine itself, see [engine/README.md](engine/README.md).

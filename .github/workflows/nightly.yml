@@ -1551,6 +1551,32 @@ jobs:
           path: app/build/woven.flatpak
           retention-days: ${{ inputs.try && 1 || 14 }}
 
+      # The same build as a tarball for the curl line (tools/linux-install.sh), beside the Flatpak: its
+      # install, update and uninstall in a throwaway home, from the files a release attaches.
+      - name: Native tarball
+        if: ${{ steps.engine.outputs.found == 'true' }}
+        run: |
+          tools/linux-install-test.sh
+          out=$RUNNER_TEMP/native
+          tools/linux-tarball.sh app/build/Browser "$out"
+          home=$(mktemp -d)
+          curl_line() { env HOME="$home" WOVEN_RELEASE_URL="file://$out" sh "$out/install.sh" "$@"; }
+          curl_line
+          test -x "$home/.local/share/woven/chrome"
+          test "$(readlink "$home/.local/bin/woven")" = "$home/.local/share/woven/chrome"
+          grep -q "^Exec=\"$home/.local/bin/woven\" %U$" "$home/.local/share/applications/app.woven.browser.desktop"
+          curl_line | grep -q 'woven is updated'
+          curl_line --uninstall
+          test ! -e "$home/.local/share/woven"
+          ls -l "$out"
+      - if: ${{ steps.engine.outputs.found == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: woven-linux-native
+          path: ${{ runner.temp }}/native
+          if-no-files-found: error
+          retention-days: ${{ inputs.try && 1 || 14 }}
+
       - name: Catch the app's cores
         id: catch
         if: ${{ steps.engine.outputs.found == 'true' }}
