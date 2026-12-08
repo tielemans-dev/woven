@@ -185,6 +185,7 @@ mod quitting;
 mod scripting_host;
 use quitting::*;
 mod ad_block_host;
+mod ad_block_lists;
 mod battery_saver_host;
 use battery_saver_host::*;
 mod translate_host;
@@ -1269,6 +1270,9 @@ fn switches_and_host(given: Vec<String>) -> (Vec<CString>, bc::bc_host) {
         tab_top_bar_changed: Some(tab_top_bar_changed),
         tab_popups_blocked: Some(pages::tab_popups_blocked),
         agent_permission: Some(agents_core::agent_permission),
+        ad_block_lists: Some(ad_block_lists::ad_block_lists),
+        ad_block_carried: Some(ad_block_lists::ad_block_carried),
+        ad_block_choices: Some(ad_block_lists::ad_block_choices),
         product: CString::new(browser::product::PRODUCT)
             .unwrap_or_default()
             .into_raw(),

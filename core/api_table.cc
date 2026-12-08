@@ -2,6 +2,7 @@
 #include <cstring>
 
 #include "base/compiler_specific.h"
+#include "browser_core/ad_block.h"
 #include "browser_core/api_internal.h"
 #include "browser_core/host.h"
 #include "browser_core/public/browser_core.h"
@@ -36,6 +37,7 @@ const bc_api* bc_get_api(uint32_t* size) {
       .tab_zoom_percent = &browser_core::api::TabZoomPercent,
       .cookie_notices_hidden = &bc_cookie_notices_hidden,
       .set_cookie_notices_hidden = &bc_set_cookie_notices_hidden,
+      .ad_block_choices_changed = &browser_core::ApplyAdBlockChoices,
   };
   if (size) {
     *size = sizeof(kApi);

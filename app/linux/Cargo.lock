@@ -747,6 +747,7 @@ dependencies = [
  "libc",
  "raw-window-handle",
  "serde_json",
+ "ureq",
  "wayland-client",
  "wayland-protocols-misc",
  "wayland-protocols-wlr",

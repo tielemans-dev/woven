@@ -17,7 +17,6 @@
 #include "base/byte_size.h"
 #include "base/command_line.h"
 #include "base/containers/span.h"
-#include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
@@ -1120,20 +1119,6 @@ bool NativeAdBlock() {
   static const bool native = base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
                                  kEngineSwitch) == kNative;
   return native;
-}
-
-void UseNativeAdBlock(const base::FilePath& folder,
-                      const std::vector<base::FilePath>& lists,
-                      const std::string& filters) {
-  const bc_host& host = Host();
-  if (!host.ad_block_use) {
-    return;
-  }
-  std::string files;
-  for (const base::FilePath& list : lists) {
-    base::StrAppend(&files, {list.AsUTF8Unsafe(), "\n"});
-  }
-  host.ad_block_use(host.context, folder.AsUTF8Unsafe().c_str(), files.c_str(), filters.c_str());
 }
 
 void HoldPopup(content::WebContents* popup,

@@ -15,6 +15,7 @@ use base64::prelude::BASE64_STANDARD;
 use std::time::Instant;
 use woven_core_ffi::log;
 
+pub mod lists;
 mod responses;
 mod scriptlets;
 

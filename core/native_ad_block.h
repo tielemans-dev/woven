@@ -2,14 +2,8 @@
 #define BROWSER_CORE_NATIVE_AD_BLOCK_H_
 
 #include <cstdint>
-#include <string>
-#include <vector>
 
 #include "base/functional/callback_forward.h"
-
-namespace base {
-class FilePath;
-}
 
 namespace content {
 class NavigationThrottleRegistry;
@@ -26,10 +20,6 @@ class GURL;
 namespace browser_core {
 
 bool NativeAdBlock();
-
-void UseNativeAdBlock(const base::FilePath& folder,
-                      const std::vector<base::FilePath>& lists,
-                      const std::string& filters);
 
 void HoldPopup(content::WebContents* popup,
                content::WebContents* opener,

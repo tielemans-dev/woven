@@ -41,6 +41,8 @@ void AddAdBlockHold(content::NavigationThrottleRegistry& registry);
 
 void ApplyAdBlocking();
 
+void ApplyAdBlockChoices();
+
 void ProxyForAdBlock(content::BrowserContext* context,
                      content::RenderFrameHost* frame,
                      content::ContentBrowserClient::URLLoaderFactoryType type,
@@ -58,27 +60,6 @@ void SetAdBlockingOnSite(content::WebContents* contents, bool on);
 std::vector<std::string> AdBlockingOffSites(Profile* profile);
 
 void TurnOnAdBlockingOnSite(Profile* profile, const std::string& site);
-
-struct AdBlockList {
-  std::string key;
-  std::string group;
-  std::string title;
-  bool on = false;
-};
-
-std::vector<AdBlockList> AdBlockLists();
-
-bool AdBlockListsLocked();
-
-void SetAdBlockList(const std::string& key, bool on);
-
-void SetCookieNoticesHidden(bool hidden);
-
-std::string AdBlockFilters();
-
-bool AdBlockFiltersLocked();
-
-void SetAdBlockFilters(const std::string& filters);
 
 std::string AdBlockedOn(content::WebContents* contents);
 

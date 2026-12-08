@@ -1,5 +1,5 @@
 // Everything runs on the main thread, callbacks included, but the four of bc_host's that ask the ad
-// blocker about a page (ad_block_request).
+// blocker about a page (ad_block_request) and the two that hand it its lists (ad_block_lists).
 
 #ifndef BROWSER_CORE_PUBLIC_BROWSER_CORE_H_
 #define BROWSER_CORE_PUBLIC_BROWSER_CORE_H_
@@ -862,10 +862,9 @@ typedef struct bc_host {
   // The strings last only for the call.
   void (*history_listed)(void* context, bc_id profile, uint64_t request,
                          const bc_history_page* pages, size_t count, bool more);
-  // On the main thread.
+  // On the main thread, from an engine older than ad_block_lists alone.
   void (*ad_block_use)(void* context, const char* folder, const char* lists, const char* filters);
-  // The four that ask, alone of every callback, come on a sequence of the core's own, never the
-  // main thread.
+  // The four that ask come on a sequence of the core's own, never the main thread.
   int (*ad_block_request)(void* context, const char* url, const char* source_url, const char* type,
                           bc_writer write, void* out);
   int (*ad_block_response)(void* context, const char* url, const char* source_url,
@@ -934,6 +933,16 @@ typedef struct bc_host {
                             const char* password);
   // |blocked| is how many pop-ups the page's blocker holds; 0 once they're opened or gone.
   void (*tab_popups_blocked)(void* context, bc_id tab, size_t blocked);
+  // On a sequence of the core's own, never the main thread, once the first profile loads. The app
+  // owns the ad blocker's lists, My filters and their updates. |folder| is uBlock Origin's;
+  // |admin| is its administrator's toOverwrite policy as JSON, or "". Returning true asks for the
+  // My filters uBlock Origin kept in its own storage, by ad_block_carried on the same sequence,
+  // NULL when that storage couldn't be read.
+  bool (*ad_block_lists)(void* context, const char* folder, const char* admin);
+  void (*ad_block_carried)(void* context, const char* filters);
+  // On the main thread: the lists and filters uBlock Origin is given, as JSON with "on", "off" and
+  // "filters", each left out for its default.
+  void (*ad_block_choices)(void* context, bc_writer write, void* out);
 } bc_host;
 
 // Call it once, on the main thread; it runs the main run loop.
@@ -971,10 +980,11 @@ typedef struct bc_api {
   void (*profile_reset_zoom)(bc_id profile, const char* host);
   // A tab's zoom in percent, or 0 while it's at its profile's default zoom.
   int (*tab_zoom_percent)(bc_id tab);
-  // Whether the ad blocker hides cookie notices with uBlock Origin's own cookie-notice lists,
-  // EasyList's and its own, on by default. Setting it turns both lists on or off.
+  // The app owns hiding cookie notices; these two are kept, empty, for the ABI.
   bool (*cookie_notices_hidden)(void);
   void (*set_cookie_notices_hidden)(bool on);
+  // Gives uBlock Origin the lists and filters the host's ad_block_choices answers now.
+  void (*ad_block_choices_changed)(void);
 } bc_api;
 
 BC_EXPORT const bc_api* bc_get_api(uint32_t* size);
@@ -1498,6 +1508,7 @@ BC_EXPORT bool bc_ad_blocking(void);
 BC_EXPORT void bc_set_ad_blocking(bool on);
 BC_EXPORT bool bc_cookie_notices_hidden(void);
 BC_EXPORT void bc_set_cookie_notices_hidden(bool on);
+// The app owns the ad blocker's lists and My filters; these six are kept, empty, for the ABI.
 BC_EXPORT size_t bc_ad_block_lists(char* lists, size_t capacity);
 BC_EXPORT bool bc_ad_block_lists_locked(void);
 BC_EXPORT void bc_set_ad_block_list(const char* key, bool on);

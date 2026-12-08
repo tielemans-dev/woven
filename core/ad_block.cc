@@ -6,15 +6,12 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <string_view>
-#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "base/base_paths.h"
 #include "base/command_line.h"
 #include "base/files/file_path.h"
-#include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
@@ -26,7 +23,6 @@
 #include "base/no_destructor.h"
 #include "base/path_service.h"
 #include "base/scoped_observation.h"
-#include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/task/thread_pool.h"
@@ -34,12 +30,11 @@
 #include "base/timer/timer.h"
 #include "base/values.h"
 #include "browser_core/ad_block_carry.h"
-#include "browser_core/ad_block_list_check.h"
 #include "browser_core/ad_block_off_sites.h"
 #include "browser_core/extensions.h"
 #include "browser_core/hooks.h"
+#include "browser_core/host.h"
 #include "browser_core/native_ad_block.h"
-#include "browser_core/native_ad_block_lists.h"
 #include "browser_core/session.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/policy/chrome_browser_policy_connector.h"
@@ -97,14 +92,8 @@ constexpr char kId[] = "oghkpboejbohceocapipmnjifoklonij";
 constexpr char kFilterListsSource[] = "";
 
 constexpr char kUpdatePeriodHours[] = "168";
-constexpr base::TimeDelta kFirstUpdate = base::Seconds(37);
-constexpr base::TimeDelta kFirstUpdateOfStaleLists = base::Seconds(2);
-
-constexpr base::TimeDelta kUpdateAfter = base::Days(5);
 
 constexpr char kOldOffSitesPref[] = "browser_core_off_sites";
-
-constexpr char kFiltersSwitch[] = "ad-block-filters";
 
 constexpr char kListsSwitch[] = "ad-block-lists";
 
@@ -114,185 +103,30 @@ constexpr char kReadyEvent[] = "runtime.onRestartRequired";
 
 constexpr base::TimeDelta kLongestHold = base::Seconds(10);
 
-constexpr const char* kGroups[] = {"default",      "ads",        "privacy", "malware",
-                                   "multipurpose", "annoyances", "regions"};
-
-int GroupRank(const std::string& group) {
-  for (size_t i = 0; i < std::size(kGroups); ++i) {
-    if (group == kGroups[i]) {
-      return static_cast<int>(i);
-    }
-  }
-  return -1;
+void Append(void* out, const char* text, size_t size) {
+  static_cast<std::string*>(out)->append(text, size);
 }
 
-struct Listed {
-  std::string key;
-  std::string group;
-  std::string title;
-  bool on = false;
-  base::FilePath file;
-  std::vector<GURL> addresses;
-  base::TimeDelta update_after;
-};
-
-std::vector<Listed>& Lists() {
-  static base::NoDestructor<std::vector<Listed>> lists;
-  return *lists;
-}
-
-base::FilePath LocalCopy(const base::FilePath& folder, const base::DictValue& entry) {
-  std::vector<std::string> addresses;
-  if (const std::string* one = entry.FindString("contentURL")) {
-    addresses.push_back(*one);
-  } else if (const base::ListValue* several = entry.FindList("contentURL")) {
-    for (const base::Value& address : *several) {
-      if (address.is_string()) {
-        addresses.push_back(address.GetString());
-      }
-    }
-  }
-  for (const std::string& address : addresses) {
-    if (address.find("://") != std::string::npos) {
-      continue;
-    }
-    const base::FilePath file = folder.AppendASCII(address);
-    if (base::PathExists(file)) {
-      return file;
-    }
-  }
-  return base::FilePath();
-}
-
-std::vector<GURL> Addresses(const base::DictValue& entry) {
-  std::vector<GURL> addresses;
-  for (const char* field : {"cdnURLs", "contentURL"}) {
-    std::vector<std::string> strings;
-    if (const std::string* one = entry.FindString(field)) {
-      strings.push_back(*one);
-    } else if (const base::ListValue* several = entry.FindList(field)) {
-      for (const base::Value& address : *several) {
-        if (address.is_string()) {
-          strings.push_back(address.GetString());
-        }
-      }
-    }
-    for (const std::string& address : strings) {
-      if (const GURL url(address); url.SchemeIs(url::kHttpsScheme)) {
-        addresses.push_back(url);
-      }
-    }
-  }
-  return addresses;
-}
-
-std::vector<Listed> ReadLists(const base::FilePath& path) {
-  std::vector<Listed> lists;
-  std::string json;
-  if (!base::ReadFileToString(path, &json)) {
-    LOG(ERROR) << "uBlock Origin's lists couldn't be read from " << path;
-    return lists;
-  }
-  std::optional<base::DictValue> assets = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
-  if (!assets) {
-    return lists;
-  }
-  for (const auto [key, value] : *assets) {
-    const base::DictValue* entry = value.GetIfDict();
-    const std::string* content = entry ? entry->FindString("content") : nullptr;
-    const std::string* group = entry ? entry->FindString("group") : nullptr;
-    const std::string* title = entry ? entry->FindString("title") : nullptr;
-    if (content && *content == "filters" && group && GroupRank(*group) >= 0 && title) {
-      base::FilePath file = DownloadedAdBlockList(key);
-      if (!base::PathExists(file)) {
-        file = LocalCopy(path.DirName().DirName(), *entry);
-      }
-      const std::optional<double> days = entry->FindDouble("updateAfter");
-      lists.push_back({key, *group, *title, !entry->FindBool("off").value_or(false),
-                       std::move(file), Addresses(*entry),
-                       days && *days > 0 ? base::Days(*days) : kUpdateAfter});
-    }
-  }
-  std::ranges::sort(lists, {}, [](const Listed& list) {
-    return std::tuple(GroupRank(list.group), base::ToLowerASCII(list.title));
-  });
-  return lists;
-}
-
-const base::DictValue* AdminOverwrite() {
+std::string AdminOverwrite() {
   if (!g_browser_process || !g_browser_process->browser_policy_connector()) {
-    return nullptr;
+    return std::string();
   }
   const base::Value* overwrite =
       g_browser_process->browser_policy_connector()
           ->GetPolicyService()
           ->GetPolicies(policy::PolicyNamespace(policy::POLICY_DOMAIN_EXTENSIONS, kId))
           .GetValue("toOverwrite", base::Value::Type::DICT);
-  return overwrite ? overwrite->GetIfDict() : nullptr;
+  return overwrite ? base::WriteJson(*overwrite).value_or(std::string()) : std::string();
 }
 
-const base::ListValue* AdminLists() {
-  const base::DictValue* overwrite = AdminOverwrite();
-  const base::ListValue* lists = overwrite ? overwrite->FindList("filterLists") : nullptr;
-  return lists && !lists->empty() ? lists : nullptr;
-}
-
-const base::ListValue* AdminFilters() {
-  const base::DictValue* overwrite = AdminOverwrite();
-  return overwrite ? overwrite->FindList("filters") : nullptr;
-}
-
-bool UserOn(const Listed& list) {
-  const std::map<std::string, bool>& chosen = UserSettings().ad_block_lists;
-  const auto it = chosen.find(list.key);
-  return it == chosen.end()
-             ? AdBlockListOnByDefault(list.key, list.on, UserSettings().cookie_notices_hidden)
-             : it->second;
-}
-
-std::optional<std::string> UserFilters() {
-  if (UserSettings().ad_block_filters) {
-    return UserSettings().ad_block_filters;
+base::DictValue Choices() {
+  const bc_host& host = Host();
+  std::string json;
+  if (host.ad_block_choices) {
+    host.ad_block_choices(host.context, &Append, &json);
   }
-  const base::CommandLine& command_line = *base::CommandLine::ForCurrentProcess();
-  if (!command_line.HasSwitch(kFiltersSwitch)) {
-    return std::nullopt;
-  }
-  return base::JoinString(base::SplitString(command_line.GetSwitchValueASCII(kFiltersSwitch), "\n",
-                                            base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY),
-                          "\n");
-}
-
-void CarryFiltersOver() {
-  static bool tried = false;
-  ProfileManager* manager = g_browser_process->profile_manager();
-  if (!NativeAdBlock() || UserFilters() || AdminFilters() || !manager || tried) {
-    return;
-  }
-  for (Profile* profile : manager->GetLoadedProfiles()) {
-    if (!profile->IsRegularProfile()) {
-      continue;
-    }
-    tried = true;
-    base::ThreadPool::PostTaskAndReplyWithResult(
-        FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
-        base::BindOnce(&ad_block_carry::OldFilters,
-                       profile->GetPath()
-                           .Append(extensions::kLocalExtensionSettingsDirectoryName)
-                           .AppendASCII(kId)),
-        base::BindOnce([](std::optional<std::string> filters) {
-          if (!filters || UserFilters() || AdminFilters()) {
-            return;
-          }
-          if (filters->empty()) {
-            UserSettings().ad_block_filters = std::string();
-            SessionChanged();
-          } else {
-            SetAdBlockFilters(*filters);
-          }
-        }));
-    return;
-  }
+  std::optional<base::DictValue> choices = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+  return choices ? std::move(*choices) : base::DictValue();
 }
 
 policy::PolicyBundle Settings() {
@@ -311,21 +145,7 @@ policy::PolicyBundle Settings() {
   set("adminSettings",
       base::Value(base::WriteJson(base::DictValue().Set("assetsBootstrapLocation", lists))
                       .value_or(std::string())));
-  base::DictValue ilo;
-  if (!Lists().empty()) {
-    base::ListValue on;
-    base::ListValue off;
-    on.Append("user-filters");
-    for (const Listed& list : Lists()) {
-      (UserOn(list) ? on : off).Append(list.key);
-    }
-    ilo.Set("on", std::move(on));
-    ilo.Set("off", std::move(off));
-  }
-  if (std::optional<std::string> filters = UserFilters()) {
-    ilo.Set("filters", *filters);
-  }
-  set("ilo", base::Value(std::move(ilo)));
+  set("ilo", base::Value(Choices()));
   policy::PolicyBundle bundle;
   bundle.Get(policy::PolicyNamespace(policy::POLICY_DOMAIN_EXTENSIONS, kId)) = std::move(map);
   return bundle;
@@ -349,90 +169,32 @@ policy::ConfigurationPolicyProvider* PolicyProvider() {
   return ThePolicy();
 }
 
-void Apply() {
-  ThePolicy()->Update();
+void GiveLists(const base::FilePath& folder,
+               const std::string& admin,
+               const base::FilePath& old_filters) {
+  const bc_host& host = Host();
+  if (!host.ad_block_lists(host.context, folder.AsUTF8Unsafe().c_str(), admin.c_str()) ||
+      !host.ad_block_carried) {
+    return;
+  }
+  const std::optional<std::string> filters = ad_block_carry::OldFilters(old_filters);
+  host.ad_block_carried(host.context, filters ? filters->c_str() : nullptr);
+}
+
+void GiveListsOnce(Profile* profile) {
+  static bool given = false;
   base::FilePath resources;
-  if (!NativeAdBlock() || Lists().empty() ||
+  if (!Host().ad_block_lists || std::exchange(given, true) ||
       !base::PathService::Get(base::DIR_ASSETS, &resources)) {
     return;
   }
-  std::vector<base::FilePath> files;
-  for (const AdBlockList& list : AdBlockLists()) {
-    const auto listed = std::ranges::find(Lists(), list.key, &Listed::key);
-    if (list.on && listed != Lists().end() && !listed->file.empty()) {
-      files.push_back(listed->file);
-    }
-  }
-  UseNativeAdBlock(resources.Append(FILE_PATH_LITERAL("ublock")), files, AdBlockFilters());
-}
-
-std::vector<NativeAdBlockList> ListsToKeepCurrent() {
-  std::vector<NativeAdBlockList> lists;
-  for (const AdBlockList& list : AdBlockLists()) {
-    const auto listed = std::ranges::find(Lists(), list.key, &Listed::key);
-    if (list.on && listed != Lists().end() && !listed->addresses.empty()) {
-      lists.push_back({listed->key, listed->addresses, listed->update_after, listed->file});
-    }
-  }
-  return lists;
-}
-
-base::TimeTicks& LastLook() {
-  static base::TimeTicks last;
-  return last;
-}
-
-void UpdateLists() {
-  static bool updating = false;
-  LastLook() = base::TimeTicks::Now();
-  if (!NativeAdBlock() || !UserSettings().ad_blocking || updating) {
-    return;
-  }
-  updating = true;
-  UpdateNativeAdBlockLists(ListsToKeepCurrent(), g_browser_process->shared_url_loader_factory(),
-                           base::BindOnce([](std::vector<std::string> keys) {
-                             updating = false;
-                             for (const std::string& key : keys) {
-                               const auto listed = std::ranges::find(Lists(), key, &Listed::key);
-                               if (listed != Lists().end()) {
-                                 listed->file = DownloadedAdBlockList(key);
-                               }
-                             }
-                             if (!keys.empty()) {
-                               Apply();
-                             }
-                           }));
-}
-
-void KeepListsCurrent() {
-  base::ThreadPool::PostTaskAndReplyWithResult(
+  base::ThreadPool::PostTaskAndReply(
       FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
-      base::BindOnce(&AnyNativeAdBlockListLongOutOfDate, ListsToKeepCurrent()),
-      base::BindOnce([](bool long_out_of_date) {
-        static base::NoDestructor<base::OneShotTimer> first;
-        first->Start(FROM_HERE, long_out_of_date ? kFirstUpdateOfStaleLists : kFirstUpdate,
-                     base::BindOnce(&UpdateLists));
-      }));
-}
-
-void ReadListsOnce() {
-  static bool read = false;
-  base::FilePath resources;
-  if (std::exchange(read, true) || !base::PathService::Get(base::DIR_ASSETS, &resources)) {
-    return;
-  }
-  base::ThreadPool::PostTaskAndReplyWithResult(
-      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
-      base::BindOnce(&ReadLists, resources.Append(FILE_PATH_LITERAL("ublock"))
-                                     .Append(FILE_PATH_LITERAL("assets"))
-                                     .Append(FILE_PATH_LITERAL("assets.json"))),
-      base::BindOnce([](std::vector<Listed> lists) {
-        Lists() = std::move(lists);
-        Apply();
-        if (NativeAdBlock()) {
-          KeepListsCurrent();
-        }
-      }));
+      base::BindOnce(&GiveLists, resources.Append(FILE_PATH_LITERAL("ublock")), AdminOverwrite(),
+                     profile->GetPath()
+                         .Append(extensions::kLocalExtensionSettingsDirectoryName)
+                         .AppendASCII(kId)),
+      base::BindOnce([] { ThePolicy()->Update(); }));
 }
 
 std::string PatternFor(const GURL& url) {
@@ -673,7 +435,7 @@ void LoadInto(Profile* profile) {
     Followers()[profile] = std::make_unique<Follower>(profile);
     Load(profile);
   }
-  ReadListsOnce();
+  GiveListsOnce(profile);
   HoldExtensionsForSafeStart(profile, held ? 1 : 0);
 }
 
@@ -702,9 +464,6 @@ void AddAdBlockHold(content::NavigationThrottleRegistry& registry) {
     content::RenderFrameHost* parent = navigation.GetParentFrameOrOuterDocument();
     if (!parent) {
       AddNativeAdBlockPage(registry);
-      if (ad_block_list_check::PageLooks(LastLook(), base::TimeTicks::Now())) {
-        UpdateLists();
-      }
       return;
     }
     const GURL page = parent->GetOutermostMainFrame()->GetLastCommittedURL();
@@ -732,10 +491,9 @@ void ApplyAdBlocking() {
   if (!manager) {
     return;
   }
-  Apply();
+  ThePolicy()->Update();
   const bool on = UserSettings().ad_blocking;
   if (NativeAdBlock()) {
-    CarryFiltersOver();
     SetNativeAdBlockOn(on);
     return;
   }
@@ -752,6 +510,10 @@ void ApplyAdBlocking() {
       registrar->DisableExtension(kId, {extensions::disable_reason::DISABLE_USER_ACTION});
     }
   }
+}
+
+void ApplyAdBlockChoices() {
+  ThePolicy()->Update();
 }
 
 void ProxyForAdBlock(content::BrowserContext* context,
@@ -848,77 +610,6 @@ void TurnOnAdBlockingOnSite(Profile* profile, const std::string& site) {
   if (found) {
     KeepOffSites(profile, std::move(sites));
   }
-}
-
-std::vector<AdBlockList> AdBlockLists() {
-  const base::ListValue* admin = AdminLists();
-  std::vector<AdBlockList> lists;
-  for (const Listed& list : Lists()) {
-    lists.push_back({.key = list.key,
-                     .group = list.group,
-                     .title = list.title,
-                     .on = admin ? admin->contains(list.key) : UserOn(list)});
-  }
-  return lists;
-}
-
-bool AdBlockListsLocked() {
-  return AdminLists() != nullptr;
-}
-
-void SetAdBlockList(const std::string& key, bool on) {
-  const auto list = std::ranges::find(Lists(), key, &Listed::key);
-  if (list == Lists().end() || AdminLists()) {
-    return;
-  }
-  if (on == AdBlockListOnByDefault(key, list->on, UserSettings().cookie_notices_hidden)) {
-    UserSettings().ad_block_lists.erase(key);
-  } else {
-    UserSettings().ad_block_lists[key] = on;
-  }
-  SessionChanged();
-  Apply();
-  if (on) {
-    UpdateLists();
-  }
-}
-
-void SetCookieNoticesHidden(bool hidden) {
-  UserSettings().cookie_notices_hidden = hidden;
-  for (std::string_view key : kCookieNoticeAdBlockLists) {
-    UserSettings().ad_block_lists.erase(std::string(key));
-  }
-  SessionChanged();
-  Apply();
-  if (hidden) {
-    UpdateLists();
-  }
-}
-
-std::string AdBlockFilters() {
-  if (const base::ListValue* admin = AdminFilters()) {
-    std::vector<std::string> lines;
-    for (const base::Value& line : *admin) {
-      if (line.is_string()) {
-        lines.push_back(line.GetString());
-      }
-    }
-    return base::JoinString(lines, "\n");
-  }
-  return UserFilters().value_or(std::string());
-}
-
-bool AdBlockFiltersLocked() {
-  return AdminFilters() != nullptr;
-}
-
-void SetAdBlockFilters(const std::string& filters) {
-  if (AdminFilters()) {
-    return;
-  }
-  UserSettings().ad_block_filters = std::string(base::TrimWhitespaceASCII(filters, base::TRIM_ALL));
-  SessionChanged();
-  Apply();
 }
 
 std::string AdBlockedOn(content::WebContents* contents) {

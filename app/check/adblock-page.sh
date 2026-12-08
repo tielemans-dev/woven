@@ -272,11 +272,11 @@ done
 python3 -I -c '
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as f:
-    filters = json.load(f).get("settings", {}).get("ad_block_filters")
+    filters = json.load(f).get("ad_block_filters")
 if filters != "/carried-ad.js":
     sys.exit("My filters after the carry-over: %r" % (filters,))
-' "$carry_dir/Spaces.json" ||
-  fail "the carried filter isn't the profile's My filters in Spaces.json"
+' "$carry_dir/Ad Blocking/Choices.json" ||
+  fail "the carried filter isn't the profile's My filters in Ad Blocking/Choices.json"
 [ -d "$carry_dir/Default/Local Extension Settings/oghkpboejbohceocapipmnjifoklonij" ] ||
   fail "uBlock Origin's storage went with the carry-over, so the way back has no filters"
 
