@@ -124,6 +124,9 @@ class Tab : public content::WebContentsObserver,
   // A system's-engine page first copies its cookies and storage back.
   void Unload(base::OnceClosure then = {});
   bool unloading() const { return unloading_; }
+  // Once unloaded, puts the saved history back to `pinned` alone; false if
+  // there is nothing saved or it is already at `pinned`.
+  bool ResetUnloadedTo(const GURL& pinned);
   bool Repoint(const GURL& url, const std::u16string& title);
   bool AsksBeforeLeaving() const;
   bool may_ask_after_close() const { return unreturned_close_ != 0; }

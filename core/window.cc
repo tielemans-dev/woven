@@ -1236,6 +1236,10 @@ void Window::Unload(bc_id tab, bool split) {
     return;
   }
   const std::vector<bc_id> going = split ? PanesWith(tab) : std::vector<bc_id>{tab};
+  std::map<bc_id, GURL> pinned_urls;
+  for (bc_id each : going) {
+    pinned_urls[each] = space ? space->PinnedUrl(each) : Favorites::Url(each);
+  }
   const auto staying = [&going](bc_id other) {
     return !std::ranges::contains(going, other) && Tab::Loaded(other);
   };
@@ -1260,9 +1264,20 @@ void Window::Unload(bc_id tab, bool split) {
   }
   PanesChanged();
   for (bc_id each : going) {
-    if (Tab* unloading = Tab::Get(each)) {
-      unloading->Unload();
+    Tab* unloading = Tab::Get(each);
+    if (!unloading) {
+      continue;
     }
+    // Closing puts a pinned tab or favourite back at its address, as Arc does,
+    // so it wakes there with no wander behind it.
+    const GURL pinned = pinned_urls.contains(each) ? pinned_urls[each] : GURL();
+    unloading->Unload(base::BindOnce(
+        [](bc_id id, GURL pinned) {
+          if (Tab* tab = Tab::Get(id)) {
+            tab->ResetUnloadedTo(pinned);
+          }
+        },
+        each, pinned));
   }
 }
 

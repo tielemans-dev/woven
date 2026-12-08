@@ -226,6 +226,12 @@ pub(super) enum Edit {
         url: String,
     },
     BackToPinnedUrl(u64),
+    Wake {
+        tab: u64,
+        url: String,
+        show: bool,
+    },
+    Sleep(u64),
     RestoreThread {
         profile: u64,
         past: Box<crate::agent_history::Past>,
@@ -345,7 +351,10 @@ impl Edit {
             | Edit::DeleteBoost { .. }
             | Edit::RestoreThread { .. }
             | Edit::DeleteThread { .. } => {}
-            Edit::Follow { tab, .. } | Edit::BackToPinnedUrl(tab) => id(tab),
+            Edit::Follow { tab, .. }
+            | Edit::BackToPinnedUrl(tab)
+            | Edit::Wake { tab, .. }
+            | Edit::Sleep(tab) => id(tab),
             Edit::Set(prop, _) => match prop {
                 Prop::TabName(each) | Prop::FolderName(each) | Prop::SplitName(each) => id(each),
                 Prop::SpaceName(_) => {}
@@ -393,6 +402,25 @@ impl Edit {
                 }
                 shell.browser.follow(tab, &url, cx);
                 Some(Edit::BackToPinnedUrl(tab))
+            }
+            Edit::Wake { tab, url, show } => {
+                if !shell.has_tab(tab) {
+                    return None;
+                }
+                shell.browser.follow(tab, &url, cx);
+                if show {
+                    shell.select(tab, cx);
+                }
+                Some(Edit::Sleep(tab))
+            }
+            Edit::Sleep(tab) => {
+                if !shell.has_tab(tab) {
+                    return None;
+                }
+                let wake = shell.wake_of(tab)?;
+                shell.show_the_tab_before(tab, false, cx);
+                shell.browser.close(tab, false, &|tab| shell.url(tab), cx);
+                Some(wake)
             }
             Edit::BackToPinnedUrl(tab) => {
                 if !shell.has_tab(tab) {
@@ -902,7 +930,21 @@ impl Shell {
         self.browser.reopen_closed_tab(cx);
     }
 
+    fn wake_of(&self, tab: u64) -> Option<Edit> {
+        let page = self.page(tab);
+        let web = page.url.starts_with("https://") || page.url.starts_with("http://");
+        let pinned = self
+            .spot_of(tab)
+            .is_some_and(|spot| !matches!(spot.at, At::Today { .. }));
+        (pinned && web && page.away_from_pinned_url && !page.unloaded).then(|| Edit::Wake {
+            tab,
+            url: page.url.to_string(),
+            show: self.shown_among(&[tab]).is_some(),
+        })
+    }
+
     pub(super) fn close_tab(&mut self, tab: u64, split: bool, cx: &mut Context<Self>) {
+        let wake = (!split).then(|| self.wake_of(tab)).flatten();
         let closing = self
             .spot_of(tab)
             .filter(|spot| matches!(spot.at, At::Today { .. }));
@@ -912,8 +954,12 @@ impl Shell {
         {
             self.browser.close(tab, false, &|tab| self.url(tab), cx);
             self.closed_preview = None;
-            self.closed_pinned = (!self.blank).then(|| join.clone());
-            return self.keep(What::CLOSE_TAB, Some(join), cx);
+            let edit = match wake {
+                Some(wake) => Edit::Many(vec![join, wake]),
+                None => join,
+            };
+            self.closed_pinned = (!self.blank).then(|| edit.clone());
+            return self.keep(What::CLOSE_TAB, Some(edit), cx);
         }
         let tabs = match (closing, split) {
             (None, _) => Vec::new(),
@@ -930,7 +976,11 @@ impl Shell {
         };
         self.keep(
             what,
-            (!tabs.is_empty()).then_some(Edit::Reopen { tabs, show }),
+            if tabs.is_empty() {
+                wake
+            } else {
+                Some(Edit::Reopen { tabs, show })
+            },
             cx,
         );
     }

@@ -5,6 +5,8 @@
 #include <string_view>
 #include <vector>
 
+#include "base/strings/utf_string_conversions.h"
+#include "components/sessions/core/serialized_navigation_entry.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
 
@@ -190,6 +192,55 @@ TEST(PinnedUrl, RewritingAUrlFromItsOwnSpecKeepsItHome) {
     EXPECT_TRUE(AtPinnedUrl(url, again, GURL())) << url.spec();
     EXPECT_TRUE(AtPinnedUrl(again, url, GURL())) << url.spec();
   }
+}
+
+
+sessions::SerializedNavigationEntry Entry(const char* url, const char* title) {
+  sessions::SerializedNavigationEntry entry;
+  entry.set_virtual_url(GURL(url));
+  entry.set_original_request_url(GURL(url));
+  entry.set_title(base::UTF8ToUTF16(title));
+  return entry;
+}
+
+TEST(PinnedUrl, AClosedTabAwayFromItsAddressIsResetToItAlone) {
+  std::vector<sessions::SerializedNavigationEntry> history = {
+      Entry(kPinned, "Mail"), Entry(kElsewhere, "News"), Entry(kSignIn, "Sign in")};
+  int current = 2;
+  EXPECT_TRUE(ResetToPinnedUrl(history, current, GURL(kPinned)));
+  ASSERT_EQ(history.size(), 1u);
+  EXPECT_EQ(current, 0);
+  EXPECT_EQ(history[0].virtual_url(), GURL(kPinned));
+  EXPECT_EQ(history[0].index(), 0);
+  EXPECT_EQ(history[0].title(), u"Mail");
+}
+
+TEST(PinnedUrl, AResetWithNoEntryAtTheAddressMakesOne) {
+  std::vector<sessions::SerializedNavigationEntry> history = {Entry(kElsewhere, "News")};
+  int current = 0;
+  EXPECT_TRUE(ResetToPinnedUrl(history, current, GURL(kPinned)));
+  ASSERT_EQ(history.size(), 1u);
+  EXPECT_EQ(history[0].virtual_url(), GURL(kPinned));
+  EXPECT_EQ(history[0].original_request_url(), GURL(kPinned));
+}
+
+TEST(PinnedUrl, ATabAlreadyAtItsAddressIsLeftAlone) {
+  std::vector<sessions::SerializedNavigationEntry> history = {Entry(kElsewhere, "News"),
+                                                              Entry(kPinned, "Mail")};
+  int current = 1;
+  EXPECT_FALSE(ResetToPinnedUrl(history, current, GURL(kPinned)));
+  EXPECT_EQ(history.size(), 2u);
+  EXPECT_EQ(current, 1);
+}
+
+TEST(PinnedUrl, NothingToToResetToOrFromIsLeftAlone) {
+  std::vector<sessions::SerializedNavigationEntry> history = {Entry(kElsewhere, "News")};
+  int current = 0;
+  EXPECT_FALSE(ResetToPinnedUrl(history, current, GURL()));
+  EXPECT_EQ(history.size(), 1u);
+  std::vector<sessions::SerializedNavigationEntry> none;
+  int zero = 0;
+  EXPECT_FALSE(ResetToPinnedUrl(none, zero, GURL(kPinned)));
 }
 
 }

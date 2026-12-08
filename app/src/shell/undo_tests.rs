@@ -999,6 +999,84 @@ fn closing_a_pinned_tab_shows_the_tab_used_before(cx: &mut TestAppContext) {
     assert_eq!(picks(&host), ["select 10"]);
 }
 
+fn wander(shell: &Entity<Shell>, cx: &mut TestAppContext, tab: u64, url: &str, away: bool) {
+    shell.update(cx, |shell, cx| {
+        let page = Page {
+            url: url.to_owned().into(),
+            away_from_pinned_url: away,
+            can_go_back: away,
+            ..Page::default()
+        };
+        shell.set_page(tab, page, cx);
+    });
+}
+
+#[gpui::test]
+fn closing_a_pinned_tab_away_from_its_address_is_one_undo_that_wakes_it_there(
+    cx: &mut TestAppContext,
+) {
+    let (shell, host) = window(cx, vec![10], vec![11], Folders::default(), Vec::new());
+    shell.update(cx, |shell, cx| shell.set_selected(10, cx));
+    wander(&shell, cx, 10, "https://example.com/away", true);
+    host.take();
+    shell.update(cx, |shell, cx| shell.close_tab(10, false, cx));
+    assert_eq!(host.take_edits(), ["close 10"]);
+    assert_eq!(titles(&shell, cx).0, Some("Close Tab"));
+    wander(&shell, cx, 10, "https://example.com/", false);
+    assert!(undo(&shell, cx));
+    assert!(
+        host.take()
+            .contains(&"follow 10 https://example.com/away".to_string()),
+        "⌘Z didn't bring the tab back on the page it was on"
+    );
+    assert!(redo(&shell, cx));
+    assert_eq!(host.take_edits(), ["close 10"]);
+    assert!(undo(&shell, cx));
+}
+
+#[gpui::test]
+fn closing_a_pinned_tab_at_its_address_is_not_an_undo_step(cx: &mut TestAppContext) {
+    let (shell, host) = window(cx, vec![10], vec![11], Folders::default(), Vec::new());
+    wander(&shell, cx, 10, "https://example.com/", false);
+    host.take();
+    shell.update(cx, |shell, cx| shell.close_tab(10, false, cx));
+    assert_eq!(host.take_edits(), ["close 10"]);
+    assert!(!undo(&shell, cx));
+}
+
+#[gpui::test]
+fn closing_an_unloaded_pinned_tab_is_not_an_undo_step(cx: &mut TestAppContext) {
+    let (shell, host) = window(cx, vec![10], vec![11], Folders::default(), Vec::new());
+    shell.update(cx, |shell, cx| {
+        let page = Page {
+            url: "https://example.com/away".into(),
+            away_from_pinned_url: true,
+            unloaded: true,
+            ..Page::default()
+        };
+        shell.set_page(10, page, cx);
+    });
+    host.take();
+    shell.update(cx, |shell, cx| shell.close_tab(10, false, cx));
+    assert!(!undo(&shell, cx));
+}
+
+#[gpui::test]
+fn closing_a_favorite_away_from_its_address_is_undone_on_the_away_page(cx: &mut TestAppContext) {
+    let (shell, host) = plain(cx, vec![10, 11]);
+    shell.update(cx, |shell, cx| shell.set_favorites(vec![(90, 1)], cx));
+    wander(&shell, cx, 90, "https://example.com/away", true);
+    host.take();
+    shell.update(cx, |shell, cx| shell.close_tab(90, false, cx));
+    assert_eq!(host.take_edits(), ["close 90"]);
+    wander(&shell, cx, 90, "https://example.com/", false);
+    assert!(undo(&shell, cx));
+    assert!(
+        host.take()
+            .contains(&"follow 90 https://example.com/away".to_string())
+    );
+}
+
 #[gpui::test]
 fn closing_a_favorite_shows_the_tab_used_before(cx: &mut TestAppContext) {
     let (shell, host) = plain(cx, vec![10, 11]);

@@ -714,6 +714,15 @@ SavedTab Tab::Save() const {
   return saved;
 }
 
+bool Tab::ResetUnloadedTo(const GURL& pinned) {
+  if (!unloaded_ || !ResetToPinnedUrl(unloaded_->history, unloaded_->current, pinned)) {
+    return false;
+  }
+  StateChanged();
+  ReportTitle();
+  return true;
+}
+
 bool Tab::Repoint(const GURL& url, const std::u16string& title) {
   if (!unloaded_ || unloaded_->history.empty() || !url.is_valid()) {
     return false;

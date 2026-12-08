@@ -310,7 +310,12 @@ source_set("pinned_url") {
     "pinned_url.cc",
     "pinned_url.h",
   ]
-  deps = [ "//url" ]
+  deps = [
+    "//base",
+    "//components/sessions",
+    "//ui/base",
+    "//url",
+  ]
 }
 
 source_set("crash_report_fields") {
