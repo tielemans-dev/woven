@@ -21,6 +21,12 @@ Never in a public issue, pull request or discussion. woven's own is:
   JavaScript in a page, reach a page that isn't http(s), act without the required permission,
   confirmation or handoff, or act without an entry in the activity log. So is a page that can
   make an agent do any of these.
+  An MCP client's token is plain text: woven writes it into the client's own config, or into the
+  JSON that Copy MCP config puts on your clipboard, and keeps a copy in its agents file. Any
+  process running as you can read it. It gives that client's connection to woven, under the same
+  permission rules and confirmations as the client itself, and nothing else. Turning off Settings ›
+  Providers › Let apps connect over MCP ends the client's sessions, and woven refuses its token
+  until you turn it back on.
 - **Updates**: how woven and its engine are fetched, pinned, packaged and installed
   (`engine/fetch.sh`, `engine/pins.ini`, `.github/workflows/release.yml`), and how a copy updates
   itself. On the Mac it's Sparkle, and on Windows woven's own updater
