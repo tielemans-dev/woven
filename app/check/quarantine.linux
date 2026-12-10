@@ -8,3 +8,13 @@ arrange-order #3993 2026-11-23 a width change with a file for 300 things made a 
 rules #4754 2026-12-03 the hand-off didn't end as its page moved on past the step
 mcp #4754 2026-12-03 the hand-off of the split view's left page
 media #4754 2026-12-03 the Mini Player's first frame was
+arrange-card #4961 2026-12-09 the Boost's card wasn't drawn
+arrange #4961 2026-12-09 the Boost's card wasn't drawn
+boosts #4961 2026-12-09 the Boost's card wasn't drawn
+calls #4961 2026-12-09 the call's question wasn't drawn
+media #4961 2026-12-09 the call's question wasn't drawn
+devices #4961 2026-12-09 the HID chooser's card wasn't drawn
+mcp #4961 2026-12-09 the client's card wasn't drawn
+pair #4961 2026-12-09 the PIN prompt's card wasn't drawn
+rules #4961 2026-12-09 the card of the task that holds the held tab wasn't drawn
+safe-start #4961 2026-12-09 the safe-start card's Turn Back On wasn't drawn

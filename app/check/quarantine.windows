@@ -3,3 +3,13 @@ rules #4753 2026-12-03 the hand-off didn't end as its page moved on past the ste
 link-cards #4753 2026-12-03 an agent's page: the page didn't get the ⇧
 overlays #4753 2026-12-03 the host floats edge knot as well
 peek-motion #4753 2026-12-03 Peek's page was resized more than once, or not to its resting size
+arrange-card #4959 2026-12-09 the Boost's card wasn't drawn
+arrange #4959 2026-12-09 the Boost's card wasn't drawn
+boosts #4959 2026-12-09 the Boost's card wasn't drawn
+calls #4959 2026-12-09 the call's question wasn't drawn
+media #4959 2026-12-09 the call's question wasn't drawn
+devices #4959 2026-12-09 the HID chooser's card wasn't drawn
+mcp #4959 2026-12-09 the client's card wasn't drawn
+pair #4959 2026-12-09 the PIN prompt's card wasn't drawn
+rules #4959 2026-12-09 the card of the task that holds the held tab wasn't drawn
+safe-start #4959 2026-12-09 the safe-start card's Turn Back On wasn't drawn
