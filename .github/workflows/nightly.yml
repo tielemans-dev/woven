@@ -102,7 +102,7 @@ env:
     update-checks
     webrtc tab-drag count ranking everyday hosts policies translate pictures boosts rules
     switch-frames foot-bar later-launch peek-motion safe-start mini-bar page-menu arrange-card
-    arrange arrange-trade arrange-drop arrange-order paste share alt-click
+    arrange arrange-trade arrange-drop arrange-order paste alt-click
   WAYLAND_RUNS: >-
     load keys tabs popup history spaces agents profiles restore relaunch find pinned clear split
     favorites cards extensions adblock adblock-lists adblock-cosmetic adblock-page private little capture board
@@ -113,7 +113,7 @@ env:
     window windows
     media pictures boosts links link-cards notifications switch-frames foot-bar peek-motion rules later-launch
     safe-start mini-bar page-menu arrange-card
-    arrange arrange-trade arrange-drop arrange-order paste share
+    arrange arrange-trade arrange-drop arrange-order paste
   LINUX_SKIPS: |
     keychain: it checks the Mac's Keychain across a change of signing identity, in a check VM
     scripting: AppleScript is the Mac's alone
@@ -2080,7 +2080,7 @@ jobs:
         battery calls cards count everyday extensions favorites hosts
         idle media notifications policies popup preview ranking switch-frames translate webrtc windows
         pictures boosts arrange-card foot-bar peek-motion rules overlays safe-start update-checks sidebar-right alt-click mini-bar
-        page-menu arrange arrange-trade arrange-drop arrange-order panel-shadows share
+        page-menu arrange arrange-trade arrange-drop arrange-order panel-shadows
       WINDOWS_NIGHTS: shots
       WINDOWS_SKIPS: |
         scripting: AppleScript is the Mac's alone

@@ -43,11 +43,6 @@ void DeleteAccount();
 
 bool InSignInWindow(content::WebContents* contents);
 
-GURL ShareServer();
-std::optional<std::array<uint8_t, 32>> ShareKey(std::string_view info);
-using ShareAnswered = base::OnceCallback<void(int status, std::string body)>;
-void AskForShares(std::string method, std::string path, std::string json, ShareAnswered done);
-
 }
 
 #endif

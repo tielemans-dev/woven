@@ -613,41 +613,6 @@ typedef struct bc_sync_activity {
   int refused_kind;
 } bc_sync_activity;
 
-#define BC_SHARE_FOLDER 0
-#define BC_SHARE_SPACE 1
-#define BC_SHARE_TABS 2
-
-#define BC_SHARE_PROBLEM_NONE 0
-#define BC_SHARE_PROBLEM_SIGNED_OUT 1
-#define BC_SHARE_PROBLEM_EMPTY 2
-#define BC_SHARE_PROBLEM_TOO_BIG 3
-#define BC_SHARE_PROBLEM_TOO_MANY 4
-#define BC_SHARE_PROBLEM_SERVER 5
-
-typedef struct bc_share {
-  const char* id;
-  const char* link;
-  int kind;
-  const char* title;
-  size_t tabs;
-  size_t folders;
-  bool has_color;
-  uint32_t color;
-  const char* icon;
-  double shared_at;
-} bc_share;
-
-typedef struct bc_share_found {
-  int kind;
-  const char* title;
-  const char* host;
-  size_t tabs;
-  size_t folders;
-  bool has_color;
-  uint32_t color;
-  const char* icon;
-} bc_share_found;
-
 // Any callback may be null, and a string it's passed lasts only for the call.
 typedef struct bc_sidebar_backup {
   double time;
@@ -906,18 +871,6 @@ typedef struct bc_host {
                             const char* mime,
                             const uint8_t* bytes,
                             size_t size);
-  // The strings last only for the call.
-  void (*share_made)(void* context,
-                     uint64_t request,
-                     const bc_share* share,
-                     size_t left_out,
-                     bool replaced,
-                     int problem);
-  // The strings last only for the call.
-  void (*shares_listed)(void* context, const bc_share* shares, size_t count, int problem);
-  void (*tab_share_found)(void* context, bc_id tab, const bc_share_found* found);
-  // |id| lasts only for the call.
-  void (*unshared)(void* context, const char* id, int problem);
   void (*file_field_done)(void* context, bc_id field, int result, int count);
   // |answer| lasts only for the call.
   void (*profile_read_done)(void* context, uint64_t read, const bc_read_answer* answer);
@@ -2078,21 +2031,6 @@ BC_EXPORT void bc_sync_read_activity(bc_sync_activity* activity);
 BC_EXPORT void bc_sync_choose(int what, bool on);
 
 BC_EXPORT void bc_sync_delete_account(void);
-
-BC_EXPORT bool bc_share_count(int kind,
-                              const bc_id* items,
-                              size_t count,
-                              size_t* tabs,
-                              size_t* folders,
-                              size_t* left_out);
-
-BC_EXPORT uint64_t bc_share_make(int kind, const bc_id* items, size_t count);
-
-BC_EXPORT void bc_share_list(void);
-
-BC_EXPORT void bc_unshare(const char* id);
-
-BC_EXPORT bc_id bc_tab_answer_share(bc_id tab, bc_id space, bool add);
 
 BC_EXPORT size_t bc_window_child_title(bc_id window, char* title, size_t capacity);
 
