@@ -1,0 +1,20 @@
+Lets the core tell a page menu's observers the menu is shown, as Chrome's views menu does when
+it runs the menu. The spelling observer fetches Windows' suggestions then, so a menu the app shows
+in its own needs to say it (//browser_core/page_menu.cc).
+
+--- a/components/renderer_context_menu/render_view_context_menu_base.h
++++ b/components/renderer_context_menu/render_view_context_menu_base.h
+@@ -88,6 +88,13 @@
+
+   const ui::SimpleMenuModel& menu_model() const { return menu_model_; }
+   const content::ContextMenuParams& params() const { return params_; }
++
++  // browser_core: tells the observers the menu is shown, for a menu the core shows itself.
++  void NotifyObserversMenuShown(const gfx::Rect& bounds_in_screen) {
++    for (auto& observer : observers_) {
++      observer.OnContextMenuShown(params_, bounds_in_screen);
++    }
++  }
+
+   // Returns true if the specified command id is known and valid for
+   // this menu. If the command is known |enabled| is set to indicate

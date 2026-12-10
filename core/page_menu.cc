@@ -10,6 +10,7 @@
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/single_thread_task_runner.h"
+#include "base/time/time.h"
 #include "browser_core/agent_space_page.h"
 #include "browser_core/host.h"
 #include "browser_core/tab.h"
@@ -26,6 +27,7 @@
 #include "ui/gfx/geometry/point.h"
 #include "ui/gfx/geometry/point_conversions.h"
 #include "ui/gfx/geometry/rect.h"
+#include "ui/gfx/geometry/size.h"
 #include "ui/gfx/geometry/vector2d.h"
 #include "ui/gfx/text_utils.h"
 #include "ui/menus/simple_menu_model.h"
@@ -47,6 +49,9 @@ struct Row {
   bool enabled = false;
   bool checked = false;
 };
+
+// How long a menu waits for Windows' spelling suggestions before showing without them.
+constexpr base::TimeDelta kSuggestionsWait = base::Milliseconds(250);
 
 #if BUILDFLAG(IS_MAC)
 constexpr char kPreviewLinkTitle[] = "Open Link in Peek";
@@ -115,6 +120,7 @@ PageMenu::PageMenu(content::WebContents* contents,
     : content::WebContentsObserver(contents), tab_(Tab::IdOf(contents)), menu_(std::move(menu)) {}
 
 PageMenu::~PageMenu() {
+  const_cast<ui::SimpleMenuModel&>(menu_->menu_model()).SetMenuModelDelegate(nullptr);
   if (!open_) {
     TellClosed();
   }
@@ -134,17 +140,52 @@ std::unique_ptr<RenderViewContextMenuBase> PageMenu::Show(
   if (Current() && Current()->open_) {
     return nullptr;
   }
-  const gfx::Point dips = view->GetViewBounds().origin() +
-                          gfx::Vector2d(menu->params().x, menu->params().y) -
-                          window->widget()->GetClientAreaBoundsInScreen().OffsetFromOrigin();
+  const gfx::Point screen =
+      view->GetViewBounds().origin() + gfx::Vector2d(menu->params().x, menu->params().y);
+  const gfx::Point dips = screen - window->widget()->GetClientAreaBoundsInScreen().OffsetFromOrigin();
   const gfx::Point point =
       gfx::ScaleToRoundedPoint(dips, platform::PointsPerDip(window->widget()));
   Current() = base::WrapUnique(new PageMenu(contents, std::move(menu)));
-  Current()->Report(window->id(), point.x(), point.y());
+  Current()->Start(window->id(), point.x(), point.y(), gfx::Rect(screen, gfx::Size()));
   return nullptr;
 }
 
-void PageMenu::Report(bc_id window, double x, double y) {
+void PageMenu::Start(bc_id window, double x, double y, const gfx::Rect& bounds) {
+  window_ = window;
+  x_ = x;
+  y_ = y;
+#if BUILDFLAG(IS_WIN)
+  // Chrome fetches Windows' spelling suggestions when its own menu is shown, and adds them to the
+  // menu after: say so, and show the menu once they are in (or when they are not coming).
+  if (!menu_->params().misspelled_word.empty()) {
+    waiting_ = true;
+    const_cast<ui::SimpleMenuModel&>(menu_->menu_model()).SetMenuModelDelegate(this);
+    menu_->NotifyObserversMenuShown(bounds);
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
+        FROM_HERE,
+        base::BindOnce(&PageMenu::ReportWaiting, weak_factory_.GetWeakPtr()),
+        kSuggestionsWait);
+    return;
+  }
+#endif
+  Report();
+}
+
+void PageMenu::OnMenuStructureChanged() {
+  if (waiting_) {
+    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&PageMenu::ReportWaiting, weak_factory_.GetWeakPtr()));
+  }
+}
+
+void PageMenu::ReportWaiting() {
+  if (std::exchange(waiting_, false)) {
+    const_cast<ui::SimpleMenuModel&>(menu_->menu_model()).SetMenuModelDelegate(nullptr);
+    Report();
+  }
+}
+
+void PageMenu::Report() {
   auto& model = const_cast<ui::SimpleMenuModel&>(menu_->menu_model());
   const Row peek = {
       .command = BC_PAGE_MENU_PREVIEW_LINK,
@@ -162,7 +203,7 @@ void PageMenu::Report(bc_id window, double x, double y) {
   for (const Row& row : rows) {
     items.push_back({row.command, row.title.c_str(), row.parent, row.enabled, row.checked});
   }
-  Host().tab_page_menu(Host().context, window, tab_, x, y, items.data(), items.size());
+  Host().tab_page_menu(Host().context, window_, tab_, x_, y_, items.data(), items.size());
 }
 
 void PageMenu::Close(bc_id tab, int command) {
