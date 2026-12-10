@@ -581,7 +581,7 @@ void UpdateOcclusion(NSWindow* window) {
       ![static_cast<id<BrowserCoreOccludedWindow>>(window) isOccluded]) {
     return;
   }
-  Class<BrowserCoreOcclusionChecker> checker = NSClassFromString(@"WebContentsOcclusionCheckerMac");
+  Class<BrowserCoreOcclusionChecker> checker = NSClassFromString(@"WindowOcclusionCheckerMac");
   [[checker sharedInstance] performOcclusionStateUpdates];
 }
 

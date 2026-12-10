@@ -46,7 +46,7 @@ portablelinux_rustup "$work"
 if [ "$(cat "$src/.portablelinux-tag" 2>/dev/null)" != "$stamp" ]; then
   _src_dir=$work/next
   _out_dir=$_src_dir/out/Default
-  fetch_sources false false
+  fetch_sources false false ""
   ln -sfn "$work/rustup" "$_src_dir/rustup"
   apply_patches
   apply_domsub

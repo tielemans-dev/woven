@@ -1425,6 +1425,7 @@ source_set("browser_core") {
     ":withheld_fields",
     "//base",
     "//base:i18n",
+    "//base/i18n:language_tag",
     "//cc",
     "//chrome/app:command_ids",
     "//chrome/app:generated_resources",

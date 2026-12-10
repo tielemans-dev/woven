@@ -12,7 +12,7 @@ bring back what it cleared.
 
 --- a/net/extras/sqlite/sqlite_persistent_shared_dictionary_store.cc
 +++ b/net/extras/sqlite/sqlite_persistent_shared_dictionary_store.cc
-@@ -329,6 +329,10 @@
+@@ -334,6 +334,10 @@
    SizeOrError GetTotalDictionaryCount();
  
    // SQLitePersistentStoreBackendBase implementation
@@ -23,7 +23,7 @@ bring back what it cleared.
    bool CreateDatabaseSchema() override;
    std::optional<int> DoMigrateDatabaseSchema() override;
    void DoCommit() override;
-@@ -1065,6 +1069,10 @@
+@@ -1070,6 +1074,10 @@
    if (!transaction.Commit()) {
      return base::unexpected(Error::kFailedToCommitTransaction);
    }
@@ -31,27 +31,27 @@ bring back what it cleared.
 +  // so a power cut could bring back what was cleared. The checkpoint makes the
 +  // clear durable, and truncating the log drops the cleared rows it held.
 +  db()->CheckpointDatabase(/*truncate=*/true);
-   return base::ok(
-       std::set<base::UnguessableToken>(tokens.begin(), tokens.end()));
+   return base::ok(std::move(tokens));
  }
-@@ -1114,6 +1122,8 @@
+ 
+@@ -1118,6 +1126,8 @@
    }
  
    transaction.Commit();
 +  // browser_core: as in ClearAllDictionariesImpl.
 +  db()->CheckpointDatabase(/*truncate=*/true);
-   return base::ok(
-       std::set<base::UnguessableToken>(tokens.begin(), tokens.end()));
+   return base::ok(std::move(tokens));
  }
-@@ -1281,6 +1291,8 @@
+ 
+@@ -1284,6 +1294,8 @@
      }
    }
    transaction.Commit();
 +  // browser_core: as in ClearAllDictionariesImpl.
 +  db()->CheckpointDatabase(/*truncate=*/true);
-   return base::ok(
-       std::set<base::UnguessableToken>(tokens.begin(), tokens.end()));
+   return base::ok(std::move(tokens));
  }
+ 
 --- a/net/extras/sqlite/sqlite_persistent_store_backend_base.cc
 +++ b/net/extras/sqlite/sqlite_persistent_store_backend_base.cc
 @@ -103,7 +103,8 @@

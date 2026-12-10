@@ -20,9 +20,9 @@ a window maximized as it shows can be, keeps the window's bounds, as a minimized
 as empty ones would ask for an empty window geometry, which xdg-shell forbids (#3456).
 --- a/ui/ozone/platform/wayland/host/wayland_toplevel_window.cc
 +++ b/ui/ozone/platform/wayland/host/wayland_toplevel_window.cc
-@@ -6,12 +6,14 @@
- 
+@@ -8,12 +8,14 @@
  #include <string>
+ #include <vector>
  
 +#include "base/functional/bind.h"
  #include "base/logging.h"
@@ -35,7 +35,7 @@ as empty ones would ask for an empty window geometry, which xdg-shell forbids (#
  #include "base/unguessable_token.h"
  #include "third_party/skia/include/core/SkPath.h"
  #include "ui/base/hit_test.h"
-@@ -653,6 +655,20 @@
+@@ -673,6 +675,20 @@
    }
  
    pending_configure_state_.tiled_edges = window_states.tiled_edges;
@@ -56,10 +56,10 @@ as empty ones would ask for an empty window geometry, which xdg-shell forbids (#
    pending_configure_state_.window_state = window_state;
  
    // Width or height set to 0 means that we should decide on width and height by
-@@ -687,6 +703,13 @@
-   } else if (ShouldSetBounds(window_state)) {
-     bounds_dip = !restored_bounds_dip().IsEmpty() ? restored_bounds_dip()
-                                                   : GetBoundsInDIP();
+@@ -744,6 +760,15 @@
+       pending_configure_state_.geometry_size_dip =
+           applied_state().geometry_size_dip;
+     }
 +  } else if (keeps_asked) {
 +    // browser_core: one with no size sent before the compositor heard the
 +    // state kept above, as mutter's answer to a window's first commit can be,
@@ -67,10 +67,12 @@ as empty ones would ask for an empty window geometry, which xdg-shell forbids (#
 +    // answer brings some, as a minimized window does: empty ones would ask for
 +    // an empty window geometry, which xdg-shell forbids (#3456).
 +    bounds_dip = GetBoundsInDIP();
++    pending_configure_state_.geometry_size_dip =
++        applied_state().geometry_size_dip;
    } else if (bounds_dip.IsEmpty()) {
      // 0x0 maximized/fullscreen configure with no size from an earlier
      // configure in this batch: keep the current bounds.
-@@ -737,6 +760,65 @@
+@@ -802,6 +827,64 @@
  
    ProcessSequencePoint(seq);
    MaybeApplyLatestStateRequest(/*force=*/false);
@@ -117,8 +119,7 @@ as empty ones would ask for an empty window geometry, which xdg-shell forbids (#
 +    return;
 +  }
 +  if (held.window_state == PlatformWindowState::kFullScreen) {
-+    xdg_toplevel_->SetFullscreen(
-+        GetWaylandOutputForDisplayId(held.display_id));
++    SendSetFullscreen(held.display_id);
 +  } else if (held.window_state == PlatformWindowState::kMaximized) {
 +    if (from == PlatformWindowState::kFullScreen) {
 +      xdg_toplevel_->UnSetFullscreen();
@@ -135,8 +136,8 @@ as empty ones would ask for an empty window geometry, which xdg-shell forbids (#
 +  connection()->Flush();
  }
  
- bool WaylandToplevelWindow::OnInitialize(
-@@ -989,6 +1071,8 @@
+ void WaylandToplevelWindow::OnFrameCommitted(int64_t seq) {
+@@ -1056,6 +1139,8 @@
        return applied_state().window_state == state ||
               GetLatestRequestedState().window_state == state;
      };
@@ -145,7 +146,7 @@ as empty ones would ask for an empty window geometry, which xdg-shell forbids (#
      // Call UnSetMaximized only if current state is normal. Otherwise, if the
      // current state is fullscreen and the previous is maximized, calling
      // UnSetMaximized may result in wrong restored window position that clients
-@@ -996,6 +1080,10 @@
+@@ -1063,6 +1148,10 @@
      if (window_state == PlatformWindowState::kMinimized) {
        SendSetMinimized();
        pending_minimize_ = true;
@@ -154,9 +155,9 @@ as empty ones would ask for an empty window geometry, which xdg-shell forbids (#
 +      // asked once it has answered the last request (MaybeSendHeldState).
 +      held_state_ = HeldState{window_state, fullscreen_display_id};
      } else if (window_state == PlatformWindowState::kFullScreen) {
-       xdg_toplevel_->SetFullscreen(
-           GetWaylandOutputForDisplayId(fullscreen_display_id));
-@@ -1011,6 +1099,11 @@
+       SendSetFullscreen(fullscreen_display_id);
+     } else if (window_state == PlatformWindowState::kMaximized) {
+@@ -1077,6 +1166,11 @@
          xdg_toplevel_->UnSetMaximized();
        }
      }
@@ -170,7 +171,7 @@ as empty ones would ask for an empty window geometry, which xdg-shell forbids (#
    auto previous_state = applied_state().window_state;
 --- a/ui/ozone/platform/wayland/host/wayland_toplevel_window.h
 +++ b/ui/ozone/platform/wayland/host/wayland_toplevel_window.h
-@@ -233,6 +233,13 @@
+@@ -261,6 +261,13 @@
    // Try to announce the appmenu associated with this toplevel, if there's any.
    void TryAnnounceAppmenu();
  
@@ -184,9 +185,9 @@ as empty ones would ask for an empty window geometry, which xdg-shell forbids (#
    std::unique_ptr<XdgToplevel> xdg_toplevel_;
  
    // True if it's maximized before requesting the window state change from the
-@@ -252,6 +259,20 @@
-   // taken to mean that the window was restored.
-   wl::Object<wl_callback> minimize_sync_callback_;
+@@ -296,6 +303,20 @@
+   std::optional<int64_t> pending_bounds_viz_seq_;
+   wl::Object<wl_callback> bounds_sync_callback_;
  
 +  // browser_core: a state change asked while the compositor's answer to the
 +  // last one isn't acked yet waits here, the latest one only. sway configures a

@@ -87,7 +87,6 @@
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params_utils.h"
 #include "chrome/browser/ui/tabs/public/tab_dialog_manager.h"
-#include "chrome/browser/ui/tabs/public/tab_features.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -877,8 +876,7 @@ void Window::DialogPressed(views::Widget* window, views::Widget* dialog) {
 
 tabs::TabDialogManager* Window::DialogsOf(content::WebContents* contents) {
   tabs::TabInterface* tab = contents ? tabs::TabInterface::MaybeGetFromContents(contents) : nullptr;
-  tabs::TabFeatures* features = tab ? tab->GetTabFeatures() : nullptr;
-  return features ? features->tab_dialog_manager() : nullptr;
+  return tabs::TabDialogManager::From(tab);
 }
 
 views::Widget* Window::TabDialog(content::WebContents* contents) {
@@ -2208,8 +2206,8 @@ void Window::Show(content::WebContents* contents, const gfx::Rect& frame) {
     tiles::PlacedByWindow(pane);
   }
   if (newly_shown && !IsAgentTab(contents)) {
-    tabs::TabFeatures* features = tabs::TabInterface::GetFromContents(contents)->GetTabFeatures();
-    if (tabs::TabDialogManager* dialogs = features ? features->tab_dialog_manager() : nullptr;
+    if (tabs::TabDialogManager* dialogs =
+            tabs::TabDialogManager::From(tabs::TabInterface::GetFromContents(contents));
         dialogs && dialogs->UpdateDialogVisibility()) {
       dialogs->UpdateModalDialogBounds();
     }

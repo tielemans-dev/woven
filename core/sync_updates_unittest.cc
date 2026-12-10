@@ -59,7 +59,7 @@ class SyncUpdatesTest : public testing::Test {
     processor_ = processor.get();
     worker_->ConnectSync(std::move(processor));
     cryptographer_.AddEncryptionKey(kKey);
-    cryptographer_.SelectDefaultEncryptionKey(kKey);
+    cryptographer_.SelectPrimaryEncryptionKey(kKey);
     worker_->EnableEncryption();
   }
 

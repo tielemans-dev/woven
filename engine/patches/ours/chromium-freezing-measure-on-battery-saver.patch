@@ -8,7 +8,7 @@ at once.
 
 --- a/components/performance_manager/freezing/freezing_policy.h
 +++ b/components/performance_manager/freezing/freezing_policy.h
-@@ -241,6 +241,10 @@
+@@ -254,6 +254,10 @@
    void DiscardFrozenPagesWithGrowingMemoryOnMemoryMeasurement(
        const resource_attribution::QueryResultMap& results);
  
@@ -21,10 +21,10 @@ at once.
    void UpdateFrozenStateOnCPUMeasurement(
 --- a/components/performance_manager/freezing/freezing_policy.cc
 +++ b/components/performance_manager/freezing/freezing_policy.cc
-@@ -245,25 +245,8 @@
-           /*context_filter=*/base::NullCallback(),
-           /*cpu_proportion_type=*/resource_attribution::CPUProportionTracker::
-               CPUProportionType::kBackground) {
+@@ -252,25 +252,8 @@
+           base::FeatureList::IsEnabled(features::kInfiniteTabsFreezing)
+               ? InfiniteTabFreezingStatus::kActiveWithPeriodicUnfreezing
+               : InfiniteTabFreezingStatus::kInactive) {
 -  if (base::FeatureList::IsEnabled(features::kCPUMeasurementInFreezingPolicy) ||
 -      base::FeatureList::IsEnabled(
 -          features::kMemoryMeasurementInFreezingPolicy)) {
@@ -49,7 +49,7 @@ at once.
  #if BUILDFLAG(IS_WIN)
    if (base::FeatureList::IsEnabled(
            features::kInfiniteTabsFreezingOnMemoryPressure) ||
-@@ -305,11 +288,47 @@
+@@ -299,11 +282,47 @@
  
  void FreezingPolicy::ToggleFreezingOnBatterySaverMode(bool is_enabled) {
    is_battery_saver_active_ = is_enabled;

@@ -8,7 +8,7 @@ only: the core decides where, through content::SetPageLinkDragHandler.
 
 --- a/content/browser/web_contents/web_contents_view_aura.cc
 +++ b/content/browser/web_contents/web_contents_view_aura.cc
-@@ -1668,6 +1668,21 @@
+@@ -1704,6 +1704,21 @@
    std::unique_ptr<DropData> drop_data = std::make_unique<DropData>();
    // Calling this here as event.data might become invalid inside the callback.
    PrepareDropData(drop_data.get(), event.data());
@@ -30,7 +30,8 @@ only: the core decides where, through content::SetPageLinkDragHandler.
    DropMetadata drop_metadata(event);
    web_contents_->GetRenderWidgetHostAtPointAsynchronously(
        web_contents_->GetRenderViewHost()->GetWidget()->GetView(),
-@@ -1684,4 +1699,8 @@
+@@ -1719,6 +1734,10 @@
+ }
  
  void WebContentsViewAura::OnDragExited() {
 +  // browser_core: the core's targets go with the drag.
@@ -39,12 +40,14 @@ only: the core decides where, through content::SetPageLinkDragHandler.
 +
    if (web_contents_->ShouldIgnoreInputEvents()) {
      // Don't compute the results of exiting, but clean up the flag to avoid
-@@ -1926,6 +1945,18 @@
-     std::unique_ptr<ui::OSExchangeData> data,
-     ui::mojom::DragOperation& output_drag_op,
-     std::unique_ptr<ui::LayerTreeOwner> drag_image_layer_owner) {
+     // hanging the renderer process. See crbug.com/434130454.
+@@ -1997,6 +2016,19 @@
+     return;
+   }
+ 
 +  // browser_core: a link let go on the targets of the app's split view opens
-+  // there, and the page doesn't see the drop. |exit_drag| leaves the page.
++  // there, and the page doesn't see the drop. |drop_cancel_cleanup| leaves the
++  // page.
 +  if (data) {
 +    DropData drop_data;
 +    PrepareDropData(&drop_data, *data);
@@ -60,7 +63,7 @@ only: the core decides where, through content::SetPageLinkDragHandler.
    // reset.
 --- a/content/browser/web_contents/web_drag_dest_mac.mm
 +++ b/content/browser/web_contents/web_drag_dest_mac.mm
-@@ -363,6 +363,10 @@
+@@ -364,6 +364,10 @@
  }
  
  - (void)draggingExited {
@@ -71,7 +74,7 @@ only: the core decides where, through content::SetPageLinkDragHandler.
    if (_webContents->ShouldIgnoreInputEvents()) {
      return;
    }
-@@ -423,6 +427,22 @@
+@@ -424,6 +428,22 @@
                                        info->location_in_view);
    }
  
@@ -94,7 +97,7 @@ only: the core decides where, through content::SetPageLinkDragHandler.
    if (!_dropDataFiltered || !_dropDataUnfiltered) {
      return NSDragOperationNone;
    }
-@@ -559,6 +579,29 @@
+@@ -560,6 +580,29 @@
      return NO;
    }
  

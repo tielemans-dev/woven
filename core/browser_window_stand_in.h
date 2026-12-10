@@ -21,6 +21,7 @@
 #include "chrome/browser/ui/location_bar/location_bar.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/unowned_user_data/scoped_unowned_user_data.h"
+#include "ui/base/window_open_disposition.h"
 #include "ui/views/controls/webview/unhandled_keyboard_event_handler.h"
 #include "ui/views/widget/widget.h"
 #include "ui/views/widget/widget_observer.h"
@@ -171,6 +172,8 @@ class NoFindBar : public FindBar {
                              const std::u16string& find_text) override {}
   void AudibleAlert() override {}
   bool IsFindBarVisible() const override;
+  bool IsMatchCase() const override { return false; }
+  void SetMatchCase(bool match_case) override {}
   void RestoreSavedFocus() override {}
   bool HasGlobalFindPasteboard() const override;
   void UpdateFindBarForChangedWebContents() override {}

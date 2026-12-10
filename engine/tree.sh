@@ -221,7 +221,7 @@ rebase_platform() {
   uc_tag=$(git config -f "$engine/pins.ini" ungoogled-chromium.tag)
   git -C "$dir/ungoogled-chromium" fetch -q --depth 1 origin "refs/tags/$uc_tag:refs/tags/$uc_tag"
   git -C "$dir/ungoogled-chromium" -c advice.detachedHead=false checkout -q "refs/tags/$uc_tag"
-  for file in $(cd "$copies" && find patches -name '*.patch' -type f | sort); do
+  for file in $([ ! -d "$copies/patches" ] || { cd "$copies" && find patches -name '*.patch' -type f | sort; }); do
     if [ ! -f "$dir/$file" ]; then
       echo "$name has no $file for ilo's rebased copy to replace" >&2
       return 1

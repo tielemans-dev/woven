@@ -97,7 +97,7 @@ Hooks only: the logic is in browser_core/platform/linux/wayland.cc.
  void WaylandEventWatcher::WlDisplayCheckForErrors() {
 --- a/ui/ozone/platform/wayland/BUILD.gn
 +++ b/ui/ozone/platform/wayland/BUILD.gn
-@@ -675,6 +675,8 @@
+@@ -690,6 +690,8 @@
    visibility += [
      ":ui_test_support",
      ":wayland",
@@ -108,7 +108,7 @@ Hooks only: the logic is in browser_core/platform/linux/wayland.cc.
    sources = [
 --- a/ui/ozone/platform/wayland/common/wayland_util.cc
 +++ b/ui/ozone/platform/wayland/common/wayland_util.cc
-@@ -270,9 +270,22 @@
+@@ -271,9 +271,22 @@
    return result;
  }
  
@@ -222,7 +222,7 @@ Hooks only: the logic is in browser_core/platform/linux/wayland.cc.
 @@ -345,8 +345,10 @@
  
  wl::Object<wl_surface> WaylandConnection::CreateSurface() {
-   DCHECK(compositor_);
+   CHECK(compositor_, base::NotFatalUntil::M163);
 -  return wl::Object<wl_surface>(
 -      wl_compositor_create_surface(compositor_.get()));
 +  wl::Object<wl_surface> surface(wl_compositor_create_surface(compositor_.get()));
@@ -263,7 +263,7 @@ Hooks only: the logic is in browser_core/platform/linux/wayland.cc.
  }  // namespace ui
 --- a/ui/ozone/platform/wayland/host/wayland_toplevel_window.cc
 +++ b/ui/ozone/platform/wayland/host/wayland_toplevel_window.cc
-@@ -770,6 +770,13 @@
+@@ -869,6 +869,13 @@
    return xdg_toplevel() ? xdg_toplevel()->IsConfigured() : false;
  }
  
@@ -276,10 +276,10 @@ Hooks only: the logic is in browser_core/platform/linux/wayland.cc.
 +
  void WaylandToplevelWindow::SetWindowGeometry(
      const PlatformWindowDelegate::State& state) {
-   DCHECK(connection()->SupportsSetWindowGeometry());
+   CHECK(connection()->SupportsSetWindowGeometry(), base::NotFatalUntil::M163);
 --- a/ui/ozone/platform/wayland/host/wayland_toplevel_window.h
 +++ b/ui/ozone/platform/wayland/host/wayland_toplevel_window.h
-@@ -78,6 +78,7 @@
+@@ -82,6 +82,7 @@
    bool OnInitialize(PlatformWindowInitProperties properties,
                      PlatformWindowDelegate::State* state) override;
    bool IsActive() const override;
@@ -289,9 +289,9 @@ Hooks only: the logic is in browser_core/platform/linux/wayland.cc.
    base::WeakPtr<WaylandWindow> AsWeakPtr() override;
 --- a/ui/ozone/platform/wayland/host/wayland_window.h
 +++ b/ui/ozone/platform/wayland/host/wayland_window.h
-@@ -321,6 +321,14 @@
-     return latched_state_;
-   }
+@@ -335,6 +335,14 @@
+   gfx::Point GetWindowGeometryOriginInWaylandDIP(
+       const PlatformWindowDelegate::State& state) const;
  
 +  // browser_core: whether the compositor's answer to the state the window has
 +  // is latched, with no configure in flight after it

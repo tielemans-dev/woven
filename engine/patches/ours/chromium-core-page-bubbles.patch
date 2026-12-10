@@ -1,15 +1,15 @@
 Ends what a page can ask of Chrome's bubbles in the core's windows as if the user had dismissed
 it: a device chooser (WebHID, WebUSB, Web Serial, Web Bluetooth), the safety tip on a lookalike
-domain, the File System Access prompt to restore a file's permission, the low-storage bubble, the
-prompt to remote a cast tab's video, and the iOS promo after a saved password. Each anchors to a
-BrowserView, which the core's windows don't have, and a device request dereferenced the null in
-bubble_anchor_util and took the browser down (issue #1640). A device request goes to the core's
+domain, the File System Access prompt to restore a file's permission, the low-storage bubble, and
+the iOS promo after a saved password (Chromium 159 drops the prompt to remote a cast tab's video).
+Each anchors to a BrowserView, which the core's windows don't have, and a device request
+dereferenced the null in bubble_anchor_util and took the browser down (issue #1640). A device request goes to the core's
 chooser instead (//browser_core/hooks.h, #1649), before fullscreen drops; without one, dropping
 its controller settles it as a cancel, so the page gets the rejection a user's cancel gives it.
 
 --- a/chrome/browser/ui/views/permissions/chooser_bubble_ui.cc
 +++ b/chrome/browser/ui/views/permissions/chooser_bubble_ui.cc
-@@ -18,6 +18,8 @@
+@@ -19,6 +19,8 @@
  #include "chrome/browser/ui/views/bubble_anchor_util_views.h"
  #include "chrome/browser/ui/views/chrome_widget_sublevel.h"
  #include "chrome/browser/ui/views/device_chooser_content_view.h"
@@ -18,7 +18,7 @@ its controller settles it as a cancel, so the page gets the rejection a user's c
  #include "chrome/browser/ui/views/location_bar/location_bar_bubble_delegate_view.h"
  #include "chrome/browser/ui/views/title_origin_label.h"
  #include "components/permissions/chooser_controller.h"
-@@ -48,6 +50,12 @@
+@@ -49,6 +51,12 @@
  
  using bubble_anchor_util::AnchorConfiguration;
  
@@ -31,7 +31,7 @@ its controller settles it as a cancel, so the page gets the rejection a user's c
  namespace {
  
  AnchorConfiguration GetChooserAnchorConfiguration(
-@@ -355,6 +363,19 @@
+@@ -381,6 +389,19 @@
    }
  #endif  // BUILDFLAG(ENABLE_EXTENSIONS_CORE)
  
@@ -61,7 +61,7 @@ its controller settles it as a cancel, so the page gets the rejection a user's c
  #include "chrome/browser/ui/views/page_info/page_info_view_factory.h"
  #include "chrome/grit/theme_resources.h"
  #include "components/security_state/core/security_state.h"
-@@ -231,6 +232,10 @@
+@@ -228,6 +229,10 @@
    if (!browser) {
      return;
    }
@@ -74,7 +74,7 @@ its controller settles it as a cancel, so the page gets the rejection a user's c
        bubble_anchor_util::GetPageInfoAnchorConfiguration(
 --- a/chrome/browser/ui/views/file_system_access/file_system_access_restore_permission_bubble_view.cc
 +++ b/chrome/browser/ui/views/file_system_access/file_system_access_restore_permission_bubble_view.cc
-@@ -10,6 +10,7 @@
+@@ -11,6 +11,7 @@
  #include "chrome/browser/ui/file_system_access/file_system_access_ui_helpers.h"
  #include "chrome/browser/ui/views/bubble_anchor_util_views.h"
  #include "chrome/browser/ui/views/file_system_access/file_system_access_scroll_panel.h"
@@ -82,7 +82,7 @@ its controller settles it as a cancel, so the page gets the rejection a user's c
  #include "chrome/browser/ui/views/title_origin_label.h"
  #include "chrome/grit/generated_resources.h"
  #include "components/permissions/permission_util.h"
-@@ -141,6 +142,12 @@
+@@ -144,6 +145,12 @@
        browser->GetActiveTabInterface()->GetContents() != web_contents) {
      return nullptr;
    }
@@ -108,21 +108,6 @@ its controller settles it as a cancel, so the page gets the rejection a user's c
    auto* control = browser_view->toolbar_button_provider()->GetAppMenuControl();
    views::BubbleAnchor anchor =
        control ? control->GetAnchor() : views::BubbleAnchor();
---- a/chrome/browser/ui/views/media_router/media_remoting_dialog_view.cc
-+++ b/chrome/browser/ui/views/media_router/media_remoting_dialog_view.cc
-@@ -46,6 +46,12 @@
-     std::move(permission_callback).Run(false);
-     return false;
-   }
-+  if (!BrowserView::GetBrowserViewForBrowser(browser)) {
-+    // browser_core: the core's windows have no toolbar to point at, so the
-+    // video isn't remoted, as when the tab has no window.
-+    std::move(permission_callback).Run(false);
-+    return false;
-+  }
-   auto anchor = BrowserView::GetBrowserViewForBrowser(browser)
-                     ->toolbar_button_provider()
-                     ->GetPinnedToolbarActions()
 --- a/chrome/browser/ui/desktop_to_mobile_promos/ios_promos_utils.cc
 +++ b/chrome/browser/ui/desktop_to_mobile_promos/ios_promos_utils.cc
 @@ -183,6 +183,12 @@
