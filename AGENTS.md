@@ -21,7 +21,7 @@ Open-source Arc-style browser: ungoogled-chromium (`engine/`, C++ core in `core/
 - Never run plain `screencapture` over the desktop: use `tools/window-screenshot.sh <pid> out.png` or `tools/window-record.sh <pid> <seconds> out.mp4`.
 - Open dev/preview windows off main monitor: `BROWSER_DISPLAY=builtin` or `HEADLESS_STAGE_DISPLAY=<id>` (fail-closed) on Mac, `tools/headless.sh` on Linux.
 - Test with throwaway profiles (`~/Library/Caches/browser-app`); never touch real Chrome/Arc profiles or logged-in accounts without sign-off.
-- Ask before starting a fresh Chromium checkout, major bump, or GN args change. Build via `engine/build.sh` (never plain `ninja`, which can OOM/panic the Mac). Read `engine/README.md` before changing pins or patches.
+- Ask before fresh Chromium checkouts or major bumps. Scoped GN (Generate Ninja) edits are OK. Use `engine/build.sh`, never plain `ninja` (Mac OOM). Read `engine/README.md` before pin or patch edits.
 - Never edit `app/.deps/` in place (shared read-only cache); use `ILO_SETUP_LOCAL=1 ./setup.sh` and regenerate patches.
 - Never create folders in `~/Projects`; scratch/downloads go in gitignored `.deps/` or `~/.cache`.
 - Never run `lldb` (auth prompt); diagnose hangs with `sample <pid>`, crashes with `~/Library/Logs/DiagnosticReports` (`___forwarding___` = freed ObjC object).
@@ -44,4 +44,4 @@ Walk before calling work done:
 - `app/`: `./setup.sh` (`ui`/`dev`), `cargo test --profile fast --lib` (`--release` before push), `./build.sh`, `./check.sh [runs...]`, `cargo run --profile fast --bin preview`, `BROWSER_CHECK=1`. Stop spawned processes (`pgrep -fl Browser.app` empty); report skipped driven checks.
 - Resize captures (`sips -Z 1000`) before inspecting. Run `python3 -I tools/check-lints.py`.
 - Taste: simple systems, smallest unsurprising model, no speculative complexity; put the why in commit messages.
-- Commit (`git commit -s`, conventional title, human authorship) and open PRs only when asked; one issue per worktree from `origin/main`; keep scratch notes out of repo. Ask before breaking a conflicting rule.
+- For requested work, commit (`git commit -s`, conventional title, human author), push and open PRs as needed. Ask before merges, releases or rule exceptions. One issue per worktree from `origin/main`. Keep notes out of repo.
