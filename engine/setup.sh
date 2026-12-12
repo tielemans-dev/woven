@@ -50,6 +50,24 @@ stage() {
   mv "$stamps/$name.started" "$stamps/$name.done"
 }
 
+mac_clang_159() {
+  local llvm=$1/third_party/llvm-build/Release+Asserts
+  local archive=clang-llvmorg-24-init-17044-gc3223914-1.tar.xz
+  local sha=f9294be515a0096120c497bdb70374e3846baa244f039a68444ff44899510c74
+  [ "$(cat "$llvm/.woven-clang" 2>/dev/null)" != "$sha" ] || return 0
+  if [ ! -f "$2/$archive" ]; then
+    curl -fsSL --retry 3 -o "$2/$archive.partial" \
+      "https://commondatastorage.googleapis.com/chromium-browser-clang/Mac_arm64/$archive"
+    mv "$2/$archive.partial" "$2/$archive"
+  fi
+  [ "$(shasum -a 256 <"$2/$archive" | cut -d' ' -f1)" = "$sha" ] ||
+    { echo "$archive does not match Chromium 159's DEPS" >&2; return 1; }
+  tar -xJf "$2/$archive" -C "$llvm"
+  "$llvm/bin/clang++" -x c++ -c /dev/null -o /dev/null -fsanitize=alloc-token \
+    -Xclang=-falloc-token-mode=typefunchashpointersplit
+  echo "$sha" >"$llvm/.woven-clang"
+}
+
 fetch_ungoogled() {
   rm -rf "$ucm"
   git clone -q -c advice.detachedHead=false --depth 1 --branch "$ucm_tag" --recurse-submodules \
@@ -124,6 +142,12 @@ if [ -n "$update" ] && [ -x "$live/third_party/rust-toolchain/bin/bindgen" ] &&
 fi
 [ -x third_party/rust-toolchain/bin/bindgen ] || ./tools/rust/build_bindgen.py --skip-test
 [ -x "$crubit" ] || "$ucm/build_crubit.sh"
+# The rebased 158 Mac recipe supplies libclang for bindgen, but its Clang 23
+# rejects 159's allocator instrumentation. Overlay the compiler and linker
+# from Chromium's DEPS after building the host tools, including on kept bases.
+if [[ $version = 159.* && $ucm_tag = 158.* ]]; then
+  mac_clang_159 "$src" "$deps/downloads"
+fi
 cd "$engine"
 
 esbuild_version=$(esbuild --version)
