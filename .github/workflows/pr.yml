@@ -111,6 +111,7 @@ jobs:
             tools/nightly-release.sh
             tools/nightly-release.py
             tools/nightly-release-test.sh
+            tools/appcast.py
             tools/engine-fetch-test.sh
             tools/engine-changes.sh
             tools/engine-changes-test.sh

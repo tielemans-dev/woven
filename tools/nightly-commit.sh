@@ -29,13 +29,26 @@ engine() {
   done <<< "$(printf '%s' "$built" | sort -n)"
   [ -n "$found" ] && echo "$found"
 }
+# Release builds fetch by core key. A change to a build script alone can leave
+# the published engine valid even when the history comparison stops earlier.
+keyed() {
+  local matches
+  matches=$(tools/core-key.sh --built "$1" "$2" <<< "$tags") || exit 1
+  [ -n "$matches" ]
+}
 fits() {
   local built
+  keyed "$1" "$2" && return 0
   built=$(engine "$1" "$2") && tools/core-same.sh "$built" "$2" core engine ':(exclude)*.md'
 }
 
 head=$(git rev-parse HEAD)
 while :; do
+  if keyed mac "$head"; then
+    commit=$head
+    echo "A Mac engine has the core key of ${commit:0:12}." >&2
+    break
+  fi
   mac=$(engine mac "$head") ||
     { echo "No Mac engine in $repo was built from main's history." >&2; exit 1; }
   start=
@@ -48,7 +61,8 @@ while :; do
   changed=
   if [ -n "$start" ]; then
     for each in "$start" $(git rev-list --first-parent --reverse "$start..$head" -- core engine ':(exclude)*.md'); do
-      tools/core-same.sh "$mac" "$each" core engine ':(exclude)*.md' 2> /dev/null || { changed=$each; break; }
+      tools/core-same.sh "$mac" "$each" core engine ':(exclude)*.md' 2> /dev/null ||
+        keyed mac "$each" || { changed=$each; break; }
     done
   fi
   if [ -z "$changed" ]; then
