@@ -3,12 +3,12 @@ from pathlib import Path
 import runpy
 import unittest
 
-continuation = runpy.run_path(str(Path(__file__).with_name("engine-cache.py")))["continuation"]
+cache = runpy.run_path(str(Path(__file__).with_name("engine-cache.py")))
 SHA = "a" * 40
 
 
-def next_slice(previous="", hits=0, writes=100, errors=0, location="s3, name: test"):
-    return continuation({
+def report(hits=0, writes=100, errors=0, location="s3, name: test"):
+    return {
         "cache_location": location,
         "stats": {
             "cache_hits": {"counts": {"C/C++": hits}},
@@ -17,10 +17,21 @@ def next_slice(previous="", hits=0, writes=100, errors=0, location="s3, name: te
             "cache_read_errors": 0,
             "cache_timeouts": 0,
         },
-    }, SHA, previous)
+    }
+
+
+def next_slice(previous="", **kwargs):
+    return cache["continuation"](report(**kwargs), SHA, previous)
 
 
 class Progress(unittest.TestCase):
+    def test_shard_needs_remote_progress(self):
+        cache["check_shard"](report())
+        cache["check_shard"](report(hits=1, writes=0))
+        for bad in (report(writes=0), report(errors=1), report(location="Local disk")):
+            with self.assertRaises(SystemExit):
+                cache["check_shard"](bad)
+
     def test_bounded(self):
         first = next_slice()
         self.assertEqual(first, f"{SHA}:1:100")
