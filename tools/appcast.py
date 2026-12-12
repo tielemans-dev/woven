@@ -121,6 +121,14 @@ def finish(appcast, aside_path, windows):
 def nightly(appcast, build, keep):
     tree = ET.parse(appcast)
     channel = tree.getroot().find("channel")
+    # Retained builds and deltas predate the repository transfer. The publisher
+    # verifies every enclosure against the current repository before uploading.
+    old = "https://github.com/MartinPTielemans/woven/releases/download/"
+    current = "https://github.com/tielemans-dev/woven/releases/download/"
+    for enclosure in channel.iter("enclosure"):
+        url = enclosure.get("url", "")
+        if url.startswith(old):
+            enclosure.set("url", current + url[len(old):])
     items = channel.findall("item")
     for item in items:
         short = item.find(s("shortVersionString"))
