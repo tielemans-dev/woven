@@ -105,6 +105,8 @@ jobs:
             .github/scripts/ci-changes-test.sh
             tools/core-same.sh
             tools/core-same-test.sh
+            tools/core-linux-pack.sh
+            tools/core-linux-pack-test.sh
             tools/core-key.sh
             tools/nightly-commit.sh
             tools/nightly-commit-test.sh
@@ -139,6 +141,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - run: tools/core-same-test.sh
+      - run: tools/core-linux-pack-test.sh
       - run: tools/nightly-commit-test.sh
       - run: tools/nightly-release-test.sh
       - run: tools/engine-fetch-test.sh
@@ -255,36 +258,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          name=engine-linux-core-$(git config -f engine/pins.ini chromium.version)
-          full() {
-            echo "::notice::$1 So the core is compiled in a tree of its own."
-            echo "$1 So the core is compiled in a tree of its own." >> "$GITHUB_STEP_SUMMARY"
+          # The newest trusted pack (Engine on Linux's, or main's Core pack on Linux) that stands
+          # for this head, never a pull request's or merge group's: tools/core-linux-pack.sh.
+          if ! found=$(tools/core-linux-pack.sh find); then
+            echo "::notice::$found So the core is compiled in a tree of its own."
+            echo "$found So the core is compiled in a tree of its own." >> "$GITHUB_STEP_SUMMARY"
             exit 0
-          }
-          run= sha=
-          for artifact in $(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=20" \
-            --jq '.artifacts[] | select(.expired | not) | "\(.workflow_run.id),\(.workflow_run.head_sha)"'); do
-            ours=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${artifact%,*}" --jq '
-              (.path == ".github/workflows/engine.yml" or .path == ".github/workflows/engine-linux.yml") and .head_repository.full_name == $ENV.GITHUB_REPOSITORY
-              and (.event == "push" or .event == "schedule" or .event == "workflow_dispatch")')
-            if [ "$ours" = true ]; then
-              run=${artifact%,*} sha=${artifact#*,}
-              break
-            fi
-          done
-          [ -n "$run" ] || full "No Engine on Linux run has packed the core's headers for Chromium ${name#engine-linux-core-}."
-          git fetch -q --depth=1 --no-tags origin "$sha" || full "The pack's commit, $sha, can't be fetched."
-          paths=$(git diff --name-only "$sha" HEAD)
-          changed=$(echo "$paths" | grep -E \
-            '^engine/(pins\.ini|args\.gn|tree\.sh|check-linux\.sh|linux/|patches/ungoogled-chromium-portablelinux/)|^(core|engine/patches)/(.*/)?[^/]*\.(mojom|proto|pdl|idl|json5|gni?)$|^engine/patches/(.*/)?BUILD\.gn$' || true)
-          # A core BUILD.gn that only adds or drops plain .cc/.h sources leaves the pack as good as
-          # it was: the check compiles a new file with the core's flags and notes a dropped one.
-          for gn in $(echo "$paths" | grep -E '^core/(.*/)?BUILD\.gn$' || true); do
-            git diff -U0 "$sha" HEAD -- "$gn" | python3 -I engine/core_syntax.py plain-sources ||
-              changed+=$'\n'"$gn"
-          done
-          changed=$(echo "$changed" | sed '/^$/d')
-          [ -z "$changed" ] || full "Since the pack's commit, $sha, this changes what the pack can't follow: $(echo "$changed" | tr '\n' ' ')"
+          fi
+          read -r run sha name <<<"$found"
           printf 'run=%s\nname=%s\nsha=%s\n' "$run" "$name" "$sha" >> "$GITHUB_OUTPUT"
           echo "Checking against run $run's $name, built at $sha." | tee -a "$GITHUB_STEP_SUMMARY"
       - if: steps.pack.outputs.run != ''
@@ -396,11 +377,7 @@ jobs:
         name: Drop older ccaches
         env:
           GH_TOKEN: ${{ github.token }}
-          KEEP: ${{ steps.ccache.outputs.cache-primary-key }}
-        run: |
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?key=core-linux-ccache-&per_page=100" \
-            --jq '.actions_caches[] | select(.key != $ENV.KEEP) | .id' |
-            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" --silent || true; done
+        run: tools/core-linux-pack.sh prune
       - if: github.event_name != 'pull_request' || steps.pack.outputs.run == '' || steps.check.outputs.full
         uses: ./.github/actions/tree-proof
         with:

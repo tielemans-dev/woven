@@ -21,6 +21,9 @@ pack <src> <out.tar.zst> <out dir> <toolchain dir>: the same for the Windows eng
 pack --platform linux <src> <out.tar.zst>: the same for the Linux engine's build, in out/Default,
   with the tests' target, which that build compiles too. The sysroot it compiles against is in the
   tree, so it's packed with the tree's headers. Its build files are rewritten as the Windows pack's.
+pack --platform linux --core-only <src> <out.tar.zst>: the same from a tree engine/check-linux.sh
+  compiled, not a built engine (engine-linux.yml, on main): its gen/ holds only the headers the
+  core's targets needed, so the pack says so in core-only.txt.
 plain-sources: reads a BUILD.gn's unified diff on stdin and exits 0 if it only adds or removes plain
   .cc/.h source entries, which a check follows, and 1 otherwise (Core on Linux's pack step).
 check <pack dir> <checkout> [<engine dir>]: runs clang -fsyntax-only on each core file the engine
@@ -34,7 +37,9 @@ check <pack dir> <checkout> [<engine dir>]: runs clang -fsyntax-only on each cor
 check --platform linux <pack dir> <checkout> <engine dir>: the same against a Linux pack, with
   each file its build compiled, tests included. Where the pack can't stand for the engine, as the
   branch needs an engine patch the packed headers don't take or changes what the engine generates
-  headers from, it exits 3, and Core on Linux compiles the core in a tree of its own instead.
+  headers from, it exits 3, and Core on Linux compiles the core in a tree of its own instead. So
+  does a core-only pack where a file finds no header it includes: one generated for a target the
+  core didn't need yet is missing from the pack, not from the engine.
 check --platform windows <pack dir> <checkout> <engine dir>: the same against the Windows cross
   build's pack, with clang-cl /Zs on each file that build compiled, platform/win/ included. Run it
   in a Visual Studio developer environment: the pack holds nothing of Microsoft's, so MSVC's and the
@@ -76,6 +81,7 @@ MICROSOFT = {
 TOOLCHAIN_PARTS = ["windows kits", "vc/tools", "win_sdk", "vs_files", "dia sdk"]
 WINDOWS_FILES = ["tools/clang/scripts/update.py", "build/vs_toolchain.py"]
 CORE_FILES = "core-files.txt"
+CORE_ONLY = "core-only.txt"
 NO_TOOLCHAIN = "/windows-toolchain"
 GENERATES = re.compile(r"\.(mojom|proto|pdl|idl|json5|gni?)$|(^|/)BUILD\.gn$")
 
@@ -89,7 +95,7 @@ def files_under(src, top, keep=lambda name: True, skip=()):
         )
 
 
-def pack(src, archive, out=OUT, toolchain=None, linux=False):
+def pack(src, archive, out=OUT, toolchain=None, linux=False, core_only=False):
     windows = toolchain is not None
     if linux:
         out = LINUX_OUT
@@ -119,6 +125,10 @@ def pack(src, archive, out=OUT, toolchain=None, linux=False):
     if not core_files:
         sys.exit("No core files in the tree's browser_core.")
     written = {os.path.join(out, CORE_FILES): "".join(p + "\n" for p in core_files).encode()}
+    if core_only:
+        written[os.path.join(out, CORE_ONLY)] = (
+            b"gen/ holds only the headers engine/check-linux.sh generated for the core's targets.\n"
+        )
     names = in_tree(src, toolchain, names)
     if windows:
         not_microsoft(names)
@@ -585,7 +595,7 @@ def check(pack_dir, checkout, built=None, linux=False, changed_file=None, window
         ]
         retried = {source: (code, err) for source, code, err in pool.map(run, again)}
 
-    failed, reflagged = [], []
+    failed, reflagged, unfound = [], [], []
     for source, code, err in results:
         if source in retried:
             first = err
@@ -605,10 +615,21 @@ def check(pack_dir, checkout, built=None, linux=False, changed_file=None, window
             print("::endgroup::")
         if code:
             failed.append("core/" + source)
+            if missing_headers_only(err):
+                unfound.append("core/" + source)
             for path, line, col, message in errors(err):
                 path = re.sub(r"^\.\./\.\./browser_core/", "core/", path)
                 print(f"::error file={path},line={line},col={col}::{message}")
 
+    if unfound and unfound == failed and linux and os.path.exists(os.path.join(out_dir, CORE_ONLY)):
+        instead = (
+            "The pack holds only the headers generated for the core's targets, and "
+            + ", ".join(unfound)
+            + " includes one it doesn't hold. So the core is compiled in a tree of this branch's own instead."
+        )
+        print(f"::notice::{instead}")
+        summary("\n\n".join([*engine_lines, instead]))
+        return FALL_BACK
     os_name = "Linux" if linux else "Windows" if windows else "the Mac"
     scope_note = f" of {total_jobs} ({scope})" if scope else ""
     lines = [*engine_lines, f"Checked {len(jobs)}{scope_note} core files for {os_name}; {len(failed)} failed."]
@@ -657,6 +678,7 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     linux = windows = False
     changed_file = None
+    core_only = False
     filtered = []
     i = 0
     while i < len(args):
@@ -666,6 +688,9 @@ if __name__ == "__main__":
         elif args[i : i + 2] == ["--platform", "windows"]:
             windows = True
             i += 2
+        elif args[i] == "--core-only":
+            core_only = True
+            i += 1
         elif args[i] == "--changed" and i + 1 < len(args):
             changed_file = args[i + 1]
             i += 2
@@ -675,8 +700,10 @@ if __name__ == "__main__":
     args = filtered
     if args == ["plain-sources"]:
         sys.exit(0 if plain_sources_only(sys.stdin.read()) else 1)
-    if args[:1] == ["pack"] and not windows and len(args) in ((3,) if linux else (3, 4, 5)):
-        pack(*args[1:], linux=linux)
+    if args[:1] == ["pack"] and not windows and (linux or not core_only) and len(args) in (
+        (3,) if linux else (3, 4, 5)
+    ):
+        pack(*args[1:], linux=linux, core_only=core_only)
     elif args[:1] == ["check"] and len(args) in (3, 4):
         sys.exit(check(*args[1:], linux=linux, changed_file=changed_file, windows=windows))
     else:
