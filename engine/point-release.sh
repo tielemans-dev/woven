@@ -210,6 +210,7 @@ done | paste -sd+ - | sed 's#^#engine/point-#' >"$work/pr-branch"
   echo
   if [ ${#conflicts[@]} -eq 0 ] && [ ${#problems[@]} -eq 0 ]; then
     echo "**Applies cleanly.**"
+    touch "$work/pr-clean"
   else
     for c in ${conflicts[@]+"${conflicts[@]}"}; do echo "- Conflicts: \`$c\`"; done
     for p in ${problems[@]+"${problems[@]}"}; do echo "- $p"; done
@@ -217,6 +218,6 @@ done | paste -sd+ - | sed 's#^#engine/point-#' >"$work/pr-branch"
     echo "A lane rebases the patches before the builds, as for a new major."
   fi
   echo
-  echo "Not yet run: the incremental Dev and Release builds (\`engine/setup.sh update\`, then \`engine/build.sh\`), the full check, and a \`good/…\` tag. The Action opens this with \`GITHUB_TOKEN\`, so no workflow ran on it; the integrator's builds and check are the gate."
+  echo "Not yet run: the incremental Dev and Release builds (\`engine/setup.sh update\`, then \`engine/build.sh\`), the full check, and a \`good/…\` tag. The scheduled job may warm the compiler cache for this commit. The integrator's builds and check are the gate."
 } >"$work/pr-body"
 echo "point-release: $(cat "$work/pr-title")" >&2
