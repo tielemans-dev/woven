@@ -1193,7 +1193,11 @@ jobs:
     if: >-
       ${{ (inputs.job == 'point-release' || github.event.schedule == '17 6 * * *') }}
     concurrency: engine-point-release
+    outputs:
+      sha: ${{ steps.candidate.outputs.sha }}
+      targets: ${{ steps.candidate.outputs.targets }}
     permissions:
+      actions: read
       contents: write
       pull-requests: write
       issues: write
@@ -1218,6 +1222,7 @@ jobs:
           done
 
       - name: Open the pull request
+        id: proposal
         run: |
           [ -e "$WORK/pr-title" ] || exit 0
           branch=$(cat "$WORK/pr-branch")
@@ -1230,6 +1235,64 @@ jobs:
           git switch -c "$branch"
           git commit -s -qm "$(cat "$WORK/pr-title")" engine/pins.ini
           git push -q origin "$branch"
-          gh pr create --base main --head "$branch" --title "$(cat "$WORK/pr-title")" --body-file "$WORK/pr-body" ||
-            { echo "Branch: \`$branch\`. Open its pull request by hand."; echo; cat "$WORK/pr-body"; } |
-            gh issue create --title "$(cat "$WORK/pr-title")" --body-file -
+          if gh pr create --base main --head "$branch" --title "$(cat "$WORK/pr-title")" --body-file "$WORK/pr-body"; then
+            if [ -f "$WORK/pr-clean" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; fi
+          else
+              { echo "Branch: \`$branch\`. Open its pull request by hand."; echo; cat "$WORK/pr-body"; } |
+              gh issue create --title "$(cat "$WORK/pr-title")" --body-file -
+          fi
+      - id: candidate
+        if: >-
+          steps.proposal.outputs.clean == 'true' && github.event_name == 'schedule'
+          && github.repository == 'tielemans-dev/woven' && github.ref == 'refs/heads/main'
+          && env.SCCACHE_BUCKET != '' && env.ILO_SCCACHE != '0' && vars.ENGINE_PREBUILD != '0'
+        env:
+          HAS_WINDOWS: ${{ secrets.ILO_WIN_TOOLCHAIN_URL != '' }}
+        run: tools/engine-prebuild.sh >> "$GITHUB_OUTPUT"
+
+  prebuild:
+    needs: point-release
+    if: needs.point-release.outputs.sha != '' && needs.point-release.outputs.targets != ''
+    name: Warm ${{ matrix.platform }} compiler cache
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 115
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.point-release.outputs.targets) }}
+    env:
+      ENGINE_PROFILE: official
+      ENGINE_CACHE_PROBE: '1'
+      BUILD_JOBS: '4'
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.point-release.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache: false
+      - uses: ./.github/actions/engine-runner
+        with:
+          windows-toolchain-url: ${{ matrix.platform == 'windows' && secrets.ILO_WIN_TOOLCHAIN_URL || '' }}
+      - name: Warm the cache without packaging or publishing
+        run: |
+          path=engine/linux
+          if [ "$PLATFORM" = windows ]; then path=engine/windows/cross; fi
+          work="$ILO_ENGINE_ROOT/$PLATFORM"
+          "$path/prepare.sh" "$work"
+          status=0
+          timeout -k 5m -s INT 75m "$path/build.sh" "$work" || status=$?
+          if [ "$status" = 124 ]; then
+            echo "Warm-up budget reached." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$status" != 0 ]; then
+            exit "$status"
+          fi
+      - if: always()
+        name: sccache stats
+        run: . engine/tree.sh && sccache_summary "$ILO_ENGINE_ROOT/$PLATFORM/src/out/Default/args.gn"
