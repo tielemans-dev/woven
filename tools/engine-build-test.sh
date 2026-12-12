@@ -68,6 +68,12 @@ case $(ENGINE_PROFILE=fast args) in *is_component_build*) fail "fast is a compon
 case $(ENGINE_PROFILE=fast args) in *use_thin_lto=false*) ;; *) fail "fast lost its flags" ;; esac
 case $(ENGINE_PROFILE=fast ENGINE_COMPONENT=0 args) in *is_component_build*) fail "ENGINE_COMPONENT=0 asks for a component build" ;; esac
 case $(ENGINE_PROFILE=fast ENGINE_COMPONENT=1 args) in *is_component_build=true*) ;; *) fail "fast + ENGINE_COMPONENT=1 isn't a component build" ;; esac
+case $(ENGINE_PROFILE=fast tree "engine_gn_args linux") in
+  *use_mold=false*) ;; *) fail "fast Linux would look for the missing CIPD mold" ;;
+esac
+case $(ENGINE_PROFILE=official tree "engine_gn_args linux")$(ENGINE_PROFILE=fast args) in
+  *use_mold*|*use_lld*) fail "changed the official or non-Linux linker" ;;
+esac
 got=$(ENGINE_COMPONENT=1 tree "engine_gn_args; echo status=\$?")
 case $got in *"needs ENGINE_PROFILE=fast"*) ;; *) fail "official + ENGINE_COMPONENT=1 isn't refused: $got" ;; esac
 case $got in *is_component_build*) fail "official + ENGINE_COMPONENT=1 got a component flag" ;; esac

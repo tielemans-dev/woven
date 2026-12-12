@@ -40,6 +40,9 @@ engine_profile_args() {
   [ "$profile" = fast ] || return 0
   printf '%s\n' '# ENGINE_PROFILE=fast (engine/tree.sh)' is_official_build=false use_thin_lto=false \
     chrome_pgo_phase=0 symbol_level=0 v8_symbol_level=0 blink_symbol_level=0
+  # Chromium defaults to a CIPD copy of mold for fast Linux builds. The
+  # portable tree ships LLVM's lld instead. Never pass Linux args to other targets.
+  if [ "${1:-}" = linux ]; then echo use_mold=false; fi
   # A component build links chrome from many shared libraries (.so, .dll, .dylib), so a change to the
   # core relinks one of them, not all of Chromium. Off unless asked: Linux's and Windows's package.sh
   # ship the monolithic chrome and refuse a component tree, and app/build.sh prod refuses a Mac one.
@@ -131,7 +134,7 @@ engine_sccache_args() {
 # to their args.gn.
 engine_gn_args() {
   echo '# engine_gn_args (engine/tree.sh)'
-  engine_profile_args && engine_sccache_args
+  engine_profile_args "$@" && engine_sccache_args
 }
 
 # sccache's environment for a build whose args.gn (the one argument) has it as cc_wrapper. A runner
