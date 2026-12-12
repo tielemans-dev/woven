@@ -32,6 +32,7 @@ jobs:
       actions: read
     outputs:
       core_linux: ${{ steps.proven.outputs.core_linux }}
+      core_linux_reused: ${{ steps.reused.outputs.run }}
       app_linux: ${{ steps.proven.outputs.app_linux }}
       app_mac: ${{ steps.proven.outputs.app_mac }}
       app_windows: ${{ steps.proven.outputs.app_windows }}
@@ -49,6 +50,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/scripts/tree-proven.sh
+            .github/scripts/core-reused.sh
             .github/scripts/ci-changes.cjs
             .github/scripts/ci-changes.sh
             .github/actions/ci-changes/
@@ -58,6 +60,16 @@ jobs:
 
       - id: detect
         uses: ./.github/actions/ci-changes
+
+      # A merge group whose tree an earlier run already checked in full skips only Core on Linux: the
+      # Mac and Windows syntax checks and every other job still run. Any doubt leaves the job running.
+      - id: reused
+        if: github.event_name == 'merge_group' && steps.detect.outputs.core_linux == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(.github/scripts/core-reused.sh "$(git rev-parse 'HEAD^{tree}')")
+          echo "run=$run" >> "$GITHUB_OUTPUT"
 
       - id: proven
         env:
@@ -103,6 +115,8 @@ jobs:
             .github/scripts/ci-changes.test.cjs
             .github/scripts/ci-changes.sh
             .github/scripts/ci-changes-test.sh
+            .github/scripts/core-reused.sh
+            .github/scripts/core-reused-test.sh
             tools/core-same.sh
             tools/core-same-test.sh
             tools/core-linux-pack.sh
@@ -160,6 +174,7 @@ jobs:
       - run: tools/linux-install-test.sh
       - run: node --test .github/scripts/ci-changes.test.cjs
       - run: .github/scripts/ci-changes-test.sh
+      - run: .github/scripts/core-reused-test.sh
 
 
   sign-off:
@@ -246,7 +261,7 @@ jobs:
 
   core_linux:
     if: >-
-      ${{ needs.changes.outputs.core_linux == 'true' }}
+      ${{ needs.changes.outputs.core_linux == 'true' && needs.changes.outputs.core_linux_reused == '' }}
     needs: changes
     name: Core on Linux
     runs-on: ubuntu-24.04
@@ -360,6 +375,7 @@ jobs:
           restore-keys: core-linux-ccache-${{ hashFiles('engine/pins.ini') }}-
 
       - if: steps.pack.outputs.run == '' || steps.check.outputs.full
+        name: Compile the full core
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
         run: |
@@ -1745,7 +1761,8 @@ jobs:
           echo "$RESULTS" | jq -e '.changes.outputs as $gates
             | all(to_entries[];
                 .value.result == "success"
-                or (.value.result == "skipped" and $gates[.key | split("-")[0]] == "false"))' > /dev/null
+                or (.value.result == "skipped" and $gates[.key | split("-")[0]] == "false")
+                or (.key == "core_linux" and .value.result == "skipped" and ($gates.core_linux_reused // "") != ""))' > /dev/null
 
       - name: Hold a PR that breaks the core ABI or changes the look
         if: always() && github.ref != 'refs/heads/main'
