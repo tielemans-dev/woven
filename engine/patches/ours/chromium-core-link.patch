@@ -3,7 +3,7 @@ Windows, the framework on Mac.
 
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
-@@ -436,6 +436,7 @@
+@@ -440,6 +440,7 @@
        ":chrome_dll_manifest",
        ":chrome_dll_version",
        ":dependencies",
@@ -11,11 +11,11 @@ Windows, the framework on Mac.
        "//chrome/app:chrome_dll_resources",
        "//chrome/app:command_ids",
        "//chrome/app/theme:chrome_unscaled_resources",
-@@ -1311,6 +1312,7 @@
+@@ -1338,6 +1339,7 @@
  
      deps = [
        ":dependencies",
 +      "//browser_core",
        "//build:chromeos_buildflags",
+       "//chrome/app:chrome_crash_user_streams",
        "//chrome/app:command_ids",
-       "//chrome/browser:chrome_browser_application_mac",

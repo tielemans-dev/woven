@@ -123,7 +123,7 @@ tags="$ucw_tag $ucl_stamp"
 if [ "$(cat "$src/.windows-tags" 2>/dev/null)" != "$tags" ]; then
   _src_dir=$work/next
   _out_dir=$_src_dir/out/Default
-  fetch_sources false false
+  fetch_sources false false ""
   if [ ! -f "$_src_dir/.patched.stamp" ]; then
     "$_main_repo/utils/prune_binaries.py" "$_src_dir" "$work/pruning.list"
     components=(directx-headers webauthn multimedia-redirection)

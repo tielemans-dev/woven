@@ -10,6 +10,7 @@
 
 #include "base/command_line.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/ref_counted.h"
 #include "base/memory/weak_ptr.h"
@@ -818,7 +819,7 @@ bool RunExtensionCommand(content::WebContents* contents,
     return false;
   }
   if (auto* granter = extensions::ActiveTabPermissionGranter::FromWebContents(contents)) {
-    granter->GrantIfRequested(extension);
+    granter->GrantIfRequested(extension, base::DoNothing());
   }
   auto args = base::MakeRefCounted<extensions::EventArgs>();
   args->data.Append(name);

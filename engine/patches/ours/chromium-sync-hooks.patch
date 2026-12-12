@@ -33,8 +33,8 @@ g_browser_core_sync_password_tag, so the hash the server sees is keyed with the 
 +  // browser_core: the core has yet to answer a request for a token.
 +  bool browser_core_token_pending_ = false;
  
-   // If RequestAccessToken fails with transient error then retry requesting
-   // access token with exponential backoff.
+   // If `RequestAccessTokenNow()` fails with transient error then retry
+   // requesting access token with exponential backoff.
 @@ -277,6 +279,9 @@
    std::vector<base::OnceCallback<void(signin::AccessTokenInfo)>>
        access_token_callbacks_;
@@ -106,7 +106,7 @@ g_browser_core_sync_password_tag, so the hash the server sees is keyed with the 
  
    // Initialize the sync account, without (immediately) notifying the delegate
    // aka the SyncService. (If the account's managed-ness isn't known yet and
-@@ -303,7 +334,7 @@
+@@ -306,7 +337,7 @@
        // error until GAIA succeeds at sending a new token, and we won't request
        // a new token unless sync reports a token failure. But to be safe, don't
        // schedule request if this happens.
@@ -115,7 +115,7 @@ g_browser_core_sync_password_tag, so the hash the server sees is keyed with the 
          // A request is already in flight; nothing further needs to be done at
          // this point.
          DCHECK(access_token_info_.token.empty());
-@@ -359,6 +390,7 @@
+@@ -362,6 +393,7 @@
    access_token_info_ = signin::AccessTokenInfo();
    request_access_token_retry_timer_.Stop();
    ongoing_access_token_fetch_.reset();
@@ -123,7 +123,7 @@ g_browser_core_sync_password_tag, so the hash the server sees is keyed with the 
    weak_ptr_factory_.InvalidateWeakPtrs();
    NotifyAccessTokenCallbacks(signin::AccessTokenInfo());
  }
-@@ -556,7 +588,7 @@
+@@ -559,7 +591,7 @@
    DCHECK(connection_open_);
  
    // Only one active request at a time.
@@ -132,7 +132,7 @@ g_browser_core_sync_password_tag, so the hash the server sees is keyed with the 
      DCHECK(access_token_info_.token.empty());
      DCHECK(!request_access_token_retry_timer_.IsRunning());
      return;
-@@ -575,6 +607,14 @@
+@@ -578,6 +610,14 @@
    // Finally, kick off a new access token fetch.
    partial_token_status_.token_request_time = base::Time::Now();
    partial_token_status_.token_response_time = base::Time();
@@ -147,7 +147,7 @@ g_browser_core_sync_password_tag, so the hash the server sees is keyed with the 
    ongoing_access_token_fetch_ =
        identity_manager_->CreateAccessTokenFetcherForAccount(
            sync_account_.Get().account_info.account_id,
-@@ -589,8 +629,9 @@
+@@ -592,8 +632,9 @@
      signin::AccessTokenInfo access_token_info) {
    DCHECK(registered_for_auth_notifications_);
  
@@ -185,7 +185,7 @@ g_browser_core_sync_password_tag, so the hash the server sees is keyed with the 
    instance_id::InstanceIDDriver* instance_id_driver =
 --- a/components/sync/service/sync_service_impl.cc
 +++ b/components/sync/service/sync_service_impl.cc
-@@ -85,6 +85,13 @@
+@@ -84,6 +84,13 @@
  #include "components/sync/protocol/nigori_specifics.pb.h"
  #endif  // BUILDFLAG(IS_ANDROID)
  
@@ -199,7 +199,7 @@ g_browser_core_sync_password_tag, so the hash the server sees is keyed with the 
  namespace syncer {
  
  namespace {
-@@ -237,7 +244,10 @@
+@@ -233,7 +240,10 @@
        channel_(init_params.channel),
        debug_identifier_(std::move(init_params.debug_identifier)),
        sync_service_url_(
@@ -211,7 +211,7 @@ g_browser_core_sync_password_tag, so the hash the server sees is keyed with the 
        crypto_(this, sync_client_->GetTrustedVaultClient()),
        url_loader_factory_(std::move(init_params.url_loader_factory)),
        network_connection_tracker_(
-@@ -648,7 +658,9 @@
+@@ -630,7 +640,9 @@
    } else {
      params.engine_components_factory =
          EngineComponentsFactoryImpl::CreateForServerSync(
@@ -265,9 +265,9 @@ g_browser_core_sync_password_tag, so the hash the server sees is keyed with the 
      static_assert(kUncommittedVersion < 0,
                    "kUncommittedVersion must be negative");
      CHECK_NE(update_entity->version(), kUncommittedVersion);
-@@ -965,6 +985,10 @@
+@@ -972,6 +992,10 @@
           (data_type_state_.encryption_key_name() ==
-           cryptographer_->GetDefaultEncryptionKeyName()));
+           cryptographer_->GetPrimaryEncryptionKeyName()));
  
 +  if (g_browser_core_sync_commit) {
 +    g_browser_core_sync_commit(type_, response);
@@ -276,7 +276,7 @@ g_browser_core_sync_password_tag, so the hash the server sees is keyed with the 
    return std::make_unique<CommitContributionImpl>(
        type_, data_type_state_.type_context(), std::move(response),
        base::BindOnce(&DataTypeWorker::OnCommitResponse,
-@@ -1011,6 +1035,10 @@
+@@ -1018,6 +1042,10 @@
  }
  
  bool DataTypeWorker::CanCommitItems() const {

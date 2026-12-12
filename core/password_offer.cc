@@ -24,7 +24,6 @@
 #include "chrome/browser/ui/passwords/bubble_controllers/save_update_bubble_controller.h"
 #include "chrome/browser/ui/passwords/manage_passwords_ui_controller.h"
 #include "chrome/browser/ui/passwords/passwords_model_delegate.h"
-#include "chrome/browser/ui/tabs/public/tab_features.h"
 #include "chrome/grit/generated_resources.h"
 #include "components/password_manager/core/browser/password_form.h"
 #include "components/password_manager/core/common/password_manager_ui.h"
@@ -139,9 +138,8 @@ WEB_CONTENTS_USER_DATA_KEY_IMPL(KeyIcon);
 
 void PasswordOffer::WatchKey(content::WebContents* contents) {
   tabs::TabInterface* tab = tabs::TabInterface::MaybeGetFromContents(contents);
-  tabs::TabFeatures* features = tab ? tab->GetTabFeatures() : nullptr;
   page_actions::PageActionController* actions =
-      features ? features->page_action_controller() : nullptr;
+      tab ? page_actions::PageActionController::From(tab) : nullptr;
   if (!actions || !actions->ActionExists(kActionShowPasswordsBubbleOrPage)) {
     return;
   }

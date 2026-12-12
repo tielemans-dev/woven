@@ -71,11 +71,10 @@ first file and exported as the clipboard's is; it says which of the two it asks 
 diff --color -ruN a/chrome/browser/download/chrome_download_manager_delegate.cc b/chrome/browser/download/chrome_download_manager_delegate.cc
 --- a/chrome/browser/download/chrome_download_manager_delegate.cc
 +++ b/chrome/browser/download/chrome_download_manager_delegate.cc
-@@ -186,6 +186,16 @@
- #include "components/enterprise/connectors/core/reporting_event_router.h"  // nogncheck crbug.com/40147906
+@@ -189,6 +189,16 @@
  #endif  // BUILDFLAG(ENTERPRISE_CLOUD_CONTENT_ANALYSIS)
  #endif  // BUILDFLAG(SAFE_BROWSING_DOWNLOAD_PROTECTION)
-+
+ 
 +// browser_core: whether the core takes Chrome's question of where |download|'s
 +// file goes, before any sheet is made for it, which it does for a download of
 +// a page in an agent's Space the user doesn't hold (//browser_core/hooks.h).
@@ -85,14 +84,14 @@ diff --color -ruN a/chrome/browser/download/chrome_download_manager_delegate.cc 
 +    const base::FilePath& suggested_path,
 +    DownloadConfirmationReason reason,
 +    DownloadTargetDeterminerDelegate::ConfirmationCallback* callback) = nullptr;
- 
++
  using content::BrowserThread;
  using content::DownloadManager;
-@@ -1633,6 +1643,14 @@
-     DownloadTargetDeterminerDelegate::ConfirmationCallback callback) {
+ using download::DownloadItem;
+@@ -1690,6 +1700,14 @@
    CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M161);
    CHECK(!download->IsTransient(), base::NotFatalUntil::M161);
-+
+ 
 +  // browser_core: a question the core takes is answered already, and no sheet
 +  // is made for it.
 +  if (g_browser_core_takes_download_question &&
@@ -100,10 +99,10 @@ diff --color -ruN a/chrome/browser/download/chrome_download_manager_delegate.cc 
 +                                             &callback)) {
 +    return;
 +  }
- 
++
  // TODO(xingliu): We should abstract a DownloadFilePicker interface and make all
  // platform use it.
-diff --color -ruN a/chrome/browser/media/webrtc/media_capture_devices_dispatcher.cc b/chrome/browser/media/webrtc/media_capture_devices_dispatcher.cc
+ #if BUILDFLAG(IS_ANDROID)
 --- a/chrome/browser/media/webrtc/media_capture_devices_dispatcher.cc
 +++ b/chrome/browser/media/webrtc/media_capture_devices_dispatcher.cc
 @@ -64,6 +64,14 @@
@@ -121,11 +120,10 @@ diff --color -ruN a/chrome/browser/media/webrtc/media_capture_devices_dispatcher
  using blink::MediaStreamDevices;
  using content::BrowserThread;
  using content::MediaCaptureDevices;
-@@ -140,6 +148,16 @@
-     content::MediaResponseCallback callback,
+@@ -129,6 +137,16 @@
      const extensions::Extension* extension) {
    CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M161);
-+
+ 
 +  // browser_core: a request the core refuses ends here, as one the user
 +  // denied.
 +  if (g_browser_core_no_media_access &&
@@ -135,10 +133,10 @@ diff --color -ruN a/chrome/browser/media/webrtc/media_capture_devices_dispatcher
 +        blink::mojom::MediaStreamRequestResult::PERMISSION_DENIED, nullptr);
 +    return;
 +  }
- 
++
  #if BUILDFLAG(IS_ANDROID)
    // Kill switch for getDisplayMedia() on browser side to prevent renderer from
-diff --color -ruN a/chrome/browser/printing/print_view_manager.cc b/chrome/browser/printing/print_view_manager.cc
+   // bypassing blink side checks.
 --- a/chrome/browser/printing/print_view_manager.cc
 +++ b/chrome/browser/printing/print_view_manager.cc
 @@ -57,6 +57,13 @@
@@ -155,7 +153,7 @@ diff --color -ruN a/chrome/browser/printing/print_view_manager.cc b/chrome/brows
  namespace printing {
  
  namespace {
-@@ -311,6 +318,14 @@
+@@ -313,6 +320,14 @@
    policy::DlpContentManager::Get()->CheckPrintingRestriction(
        web_contents(), rfh_id, std::move(callback));
  #else
@@ -170,10 +168,9 @@ diff --color -ruN a/chrome/browser/printing/print_view_manager.cc b/chrome/brows
    std::move(callback).Run(/*should_proceed=*/true);
  #endif
  }
-diff --color -ruN a/chrome/browser/ui/web_applications/web_app_dialog_utils.cc b/chrome/browser/ui/web_applications/web_app_dialog_utils.cc
 --- a/chrome/browser/ui/web_applications/web_app_dialog_utils.cc
 +++ b/chrome/browser/ui/web_applications/web_app_dialog_utils.cc
-@@ -68,6 +68,11 @@
+@@ -73,6 +73,11 @@
  #include "components/metrics/structured/structured_metrics_client.h"  // nogncheck
  #endif
  
@@ -185,7 +182,7 @@ diff --color -ruN a/chrome/browser/ui/web_applications/web_app_dialog_utils.cc b
  namespace web_app {
  
  namespace {
-@@ -98,8 +103,12 @@
+@@ -123,8 +128,12 @@
    // in the middle of which the installation might be cancelled if the user
    // changes tabs, or closes the web contents. Explicitly exit the install
    // flow earlier if that happens.
@@ -199,25 +196,25 @@ diff --color -ruN a/chrome/browser/ui/web_applications/web_app_dialog_utils.cc b
      CHECK(install_tracker);
      install_tracker->ReportResult(webapps::MlInstallUserResponse::kIgnored);
      std::move(web_app_acceptance_callback)
-diff --color -ruN a/chrome/browser/webshare/share_service_impl.cc b/chrome/browser/webshare/share_service_impl.cc
 --- a/chrome/browser/webshare/share_service_impl.cc
 +++ b/chrome/browser/webshare/share_service_impl.cc
-@@ -42,6 +42,11 @@
- #include "components/safe_browsing/core/browser/db/database_manager.h"
+@@ -43,6 +43,11 @@
  #include "components/safe_browsing/core/browser/db/v5_get_hash_protocol_manager.h"
  #endif
-+
+ 
 +// browser_core: whether the page in |frame| is refused the system's sheet to
 +// share with, which the core says of a page in an agent's Space the user
 +// doesn't hold (//browser_core/hooks.h).
 +bool (*g_browser_core_no_share)(content::RenderFrameHost* frame) = nullptr;
- 
++
  // IsDangerousFilename() and IsDangerousMimeType() should be kept in sync with
  // //third_party/blink/renderer/modules/webshare/FILE_TYPES.md
-@@ -336,6 +341,14 @@
+ // //components/browser_ui/webshare/android/java/src/org/chromium/components/browser_ui/webshare/ShareServiceImpl.java
+@@ -338,6 +343,14 @@
+     std::move(callback).Run(blink::mojom::ShareError::PERMISSION_DENIED);
      return;
    }
- 
++
 +  // browser_core: a share the core refuses is answered as one from a tab that
 +  // isn't in front is, before a file is read or anything is shown.
 +  if (g_browser_core_no_share &&
@@ -225,11 +222,9 @@ diff --color -ruN a/chrome/browser/webshare/share_service_impl.cc b/chrome/brows
 +    std::move(callback).Run(blink::mojom::ShareError::PERMISSION_DENIED);
 +    return;
 +  }
-+
+ 
  #if BUILDFLAG(IS_CHROMEOS)
    sharesheet_client_.Share(title, text, share_url, std::move(files),
-                            std::move(callback));
-diff --color -ruN a/components/permissions/permission_context_base.cc b/components/permissions/permission_context_base.cc
 --- a/components/permissions/permission_context_base.cc
 +++ b/components/permissions/permission_context_base.cc
 @@ -77,6 +77,15 @@
@@ -261,12 +256,10 @@ diff --color -ruN a/components/permissions/permission_context_base.cc b/componen
        case content::PermissionStatusSource::FENCED_FRAME:
        case content::PermissionStatusSource::INSECURE_ORIGIN:
        case content::PermissionStatusSource::VIRTUAL_URL_DIFFERENT_ORIGIN:
-@@ -365,6 +380,15 @@
-   if (IsPermissionKillSwitchOn()) {
-     return content::PermissionResult(
+@@ -367,6 +382,15 @@
          PermissionStatus::DENIED, content::PermissionStatusSource::KILL_SWITCH);
-+  }
-+
+   }
+ 
 +  // browser_core: a page the core refuses this kind is answered as Chrome
 +  // answers a page its own actor works on, before any saved setting is read.
 +  if (render_frame_host && g_browser_core_no_permission &&
@@ -274,13 +267,14 @@ diff --color -ruN a/components/permissions/permission_context_base.cc b/componen
 +    return content::PermissionResult(
 +        PermissionStatus::DENIED,
 +        content::PermissionStatusSource::ACTOR_OVERRIDE);
-   }
- 
++  }
++
    if (base::FeatureList::IsEnabled(features::kGlicActorPermissionsAutoReject) &&
-diff --color -ruN a/components/permissions/permission_request_manager.cc b/components/permissions/permission_request_manager.cc
+       render_frame_host) {
+     content::WebContents* web_contents =
 --- a/components/permissions/permission_request_manager.cc
 +++ b/components/permissions/permission_request_manager.cc
-@@ -71,6 +71,13 @@
+@@ -73,6 +73,13 @@
  #include "components/permissions/android/android_permission_util.h"
  #endif
  
@@ -294,21 +288,20 @@ diff --color -ruN a/components/permissions/permission_request_manager.cc b/compo
  namespace permissions {
  
  const char kAbusiveNotificationRequestsEnforcementMessage[] =
-@@ -222,6 +229,13 @@
-   DCHECK(source_frame);
+@@ -225,6 +232,13 @@
    DCHECK_EQ(content::WebContents::FromRenderFrameHost(source_frame),
              web_contents());
-+
+ 
 +  // browser_core: a request the core takes is never queued, shown, counted or
 +  // recorded, and ends with this call.
 +  if (g_browser_core_takes_permission_request &&
 +      g_browser_core_takes_permission_request(source_frame, request.get())) {
 +    return;
 +  }
- 
++
    if (base::CommandLine::ForCurrentProcess()->HasSwitch(
            switches::kDenyPermissionPrompts)) {
-diff --color -ruN a/content/browser/file_system_access/file_system_access_handle_base.cc b/content/browser/file_system_access/file_system_access_handle_base.cc
+     request->PermissionDenied();
 --- a/content/browser/file_system_access/file_system_access_handle_base.cc
 +++ b/content/browser/file_system_access/file_system_access_handle_base.cc
 @@ -5,6 +5,7 @@
@@ -386,10 +379,9 @@ diff --color -ruN a/content/browser/file_system_access/file_system_access_handle
    CHECK(manager_, base::NotFatalUntil::M159);
  
    // We support sandboxed file system and local file systems on all platforms.
-diff --color -ruN a/content/browser/renderer_host/clipboard_host_impl.cc b/content/browser/renderer_host/clipboard_host_impl.cc
 --- a/content/browser/renderer_host/clipboard_host_impl.cc
 +++ b/content/browser/renderer_host/clipboard_host_impl.cc
-@@ -69,6 +69,12 @@
+@@ -70,6 +70,12 @@
  #include "content/public/common/url_constants.h"
  #endif  // BUILDFLAG(IS_CHROMEOS)
  
@@ -402,7 +394,7 @@ diff --color -ruN a/content/browser/renderer_host/clipboard_host_impl.cc b/conte
  namespace content {
  
  namespace {
-@@ -90,7 +96,12 @@
+@@ -91,7 +97,12 @@
      return GetContentClient()->browser()->IsClipboardPasteAllowed(
          &*render_frame_host_);
    }
@@ -415,11 +407,10 @@ diff --color -ruN a/content/browser/renderer_host/clipboard_host_impl.cc b/conte
 +  }
  
    BrowserContext* GetBrowserContext() override {
-     return GetContentClient()->browser()->GetUserBrowserContext(
-diff --color -ruN a/content/browser/renderer_host/render_frame_host_impl.cc b/content/browser/renderer_host/render_frame_host_impl.cc
+     return GetUserBrowserContext(*render_frame_host_);
 --- a/content/browser/renderer_host/render_frame_host_impl.cc
 +++ b/content/browser/renderer_host/render_frame_host_impl.cc
-@@ -402,6 +402,15 @@
+@@ -407,6 +407,15 @@
               base::FEATURE_ENABLED_BY_DEFAULT);
  }  // namespace features
  
@@ -435,10 +426,11 @@ diff --color -ruN a/content/browser/renderer_host/render_frame_host_impl.cc b/co
  namespace content {
  
  class RenderFrameHostOrProxy {
-@@ -10031,6 +10040,14 @@
+@@ -10370,6 +10379,14 @@
+     send_did_cancel(std::move(popup_client));
      return;
    }
- 
++
 +  // browser_core: nor for a page the core refuses one, whose select stays
 +  // shut.
 +  if (g_browser_core_no_page_popup &&
@@ -446,36 +438,34 @@ diff --color -ruN a/content/browser/renderer_host/render_frame_host_impl.cc b/co
 +    send_did_cancel(std::move(popup_client));
 +    return;
 +  }
-+
+ 
    auto* view = render_view_host()->delegate_->GetDelegateView();
    if (!view) {
-     send_did_cancel(std::move(popup_client));
-diff --color -ruN a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
 --- a/content/browser/web_contents/web_contents_impl.cc
 +++ b/content/browser/web_contents/web_contents_impl.cc
-@@ -287,6 +287,11 @@
- #if BUILDFLAG(IS_IOS) && !BUILDFLAG(IS_IOS_TVOS)
+@@ -285,6 +285,11 @@
  #include "content/browser/ios/nfc_host.h"
  #endif
-+
+ 
 +// browser_core: set by the core, defined in render_frame_host_impl.cc.
 +CONTENT_EXPORT extern bool (*g_browser_core_no_page_popup)(
 +    content::RenderFrameHost* frame,
 +    bool system_menu);
- 
++
  namespace content {
  
-@@ -6256,6 +6261,13 @@
-       !rwh->is_active()) {
-     // If the OS window isn't focused, then don't open select element popups for
-     // it: https://issues.ch40m1um.qjz9zk/issues/365089001
-+    render_widget_host_impl->ShutdownAndDestroyWidget(true);
-+    return;
-+  }
+ namespace {
+@@ -6288,6 +6293,13 @@
+     render_widget_host_impl->ShutdownAndDestroyWidget(true);
+     return;
+   }
 +
 +  // browser_core: nor a popup window for a page the core refuses one.
 +  if (g_browser_core_no_page_popup &&
 +      g_browser_core_no_page_popup(creator_rfh, /*system_menu=*/false)) {
-     render_widget_host_impl->ShutdownAndDestroyWidget(true);
-     return;
-   }
++    render_widget_host_impl->ShutdownAndDestroyWidget(true);
++    return;
++  }
+ 
+   // GetOutermostWebContents() returns |this| if there are no outer WebContents.
+   auto* outer_web_contents = GetOuterWebContents();

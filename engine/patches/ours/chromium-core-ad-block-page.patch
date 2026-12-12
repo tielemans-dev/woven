@@ -8,7 +8,7 @@ browser sends it something, which it does only with --ad-block-engine=native.
 
 --- a/chrome/renderer/BUILD.gn
 +++ b/chrome/renderer/BUILD.gn
-@@ -128,6 +128,7 @@
+@@ -129,6 +129,7 @@
    deps = [
      ":process_state",
      "//browser_core:error_page",
@@ -27,9 +27,9 @@ browser sends it something, which it does only with --ad-block-engine=native.
    "+components/actor/public",
 --- a/chrome/common/chrome_isolated_world_ids.h
 +++ b/chrome/common/chrome_isolated_world_ids.h
-@@ -19,6 +19,10 @@
-   // Isolated world ID for internal Chrome features.
-   ISOLATED_WORLD_ID_CHROME_INTERNAL,
+@@ -25,6 +25,10 @@
+   // Isolated world ID for Chrome Actor.
+   ISOLATED_WORLD_ID_ACTOR,
  
 +  // browser_core: the browser's own ad blocker, which watches a page's classes
 +  // and ids there (//browser_core/ad_block_page_agent.h).
@@ -59,7 +59,7 @@ browser sends it something, which it does only with --ad-block-engine=native.
    new prerender::NoStatePrefetchRenderFrameObserver(render_frame);
  
    auto content_settings_delegate =
-@@ -1487,6 +1492,9 @@
+@@ -1509,6 +1514,9 @@
  
  void ChromeContentRendererClient::RunScriptsAtDocumentStart(
      content::RenderFrame* render_frame) {
