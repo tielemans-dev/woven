@@ -12,7 +12,7 @@ const JOBS = {
     /^app\/Cargo\.toml$/,
     LAYOUT_TABLES,
   ],
-  core_linux: [/^core\//, /^engine\//],
+  core_linux: [/^core\//, /^engine\//, /^tools\/core-linux-pack\.sh$/],
   app_linux: [
     /^app\//,
     /^core\/public\//,

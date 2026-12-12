@@ -1,0 +1,195 @@
+# Core pack on Linux: main's own Linux syntax pack and ccache for Core on Linux (pr.yml), without an
+# engine build. Engine on Linux packs the core's headers only when it builds Chromium (nightly, or a
+# dispatch), so after main changes what headers are generated from (engine/linux/, tree.sh,
+# check-linux.sh, pins.ini, a core .mojom or BUILD.gn dep, the engine's patches) every pull request
+# compiled the core in a tree of its own, against a ccache only a main push that ran Core on Linux in
+# full saved, which a tree a merge group proved skips. This job compiles the core as
+# engine/check-linux.sh does, packs that tree (core_syntax.py pack --core-only), and saves its ccache
+# from main, where every pull request can read it.
+#
+# It runs only on main, in this repository, and only when no trusted pack stands for main's head
+# (tools/core-linux-pack.sh find --producer) or main has no ccache for the pinned Chromium; a pull
+# request or merge group never makes a pack pr.yml takes. The weekly run notices an expired pack or
+# an evicted ccache.
+name: Core pack on Linux
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - core/**/BUILD.gn
+      - core/**/*.gni
+      - core/**/*.mojom
+      - core/**/*.proto
+      - core/**/*.pdl
+      - core/**/*.idl
+      - core/**/*.json5
+      - engine/pins.ini
+      - engine/args.gn
+      - engine/tree.sh
+      - engine/check-linux.sh
+      - engine/linux/**
+      - engine/series
+      - engine/patches/**
+      - engine/core_syntax.py
+      - tools/core-linux-pack.sh
+      - .github/workflows/engine-linux.yml
+  schedule:
+    - cron: '40 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Compile and pack even if a pack and ccache already stand for main's head
+        type: boolean
+        default: false
+
+permissions: {}
+
+# One at a time, the newest head waiting: a push while one runs replaces the push still waiting.
+concurrency:
+  group: core-pack-linux
+  cancel-in-progress: false
+
+jobs:
+  decide:
+    name: Decide
+    if: github.repository == 'tielemans-dev/woven' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force || false }}
+          CCACHE_PREFIX: core-linux-ccache-${{ hashFiles('engine/pins.ini') }}-
+        run: |
+          say() { echo "$*" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          build=false
+          if [ "$FORCE" = true ]; then
+            build=true
+            say "Dispatched with force."
+          elif ! found=$(tools/core-linux-pack.sh find --producer); then
+            build=true
+            say "$found So this compiles the core and packs it."
+          else
+            read -r run sha _ <<<"$found"
+            say "Run $run's pack, made at $sha, stands for $GITHUB_SHA."
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=$CCACHE_PREFIX&ref=refs/heads/main" --jq '.total_count')
+            if [ "${count:-0}" = 0 ]; then
+              build=true
+              say "Main has no ccache for this Chromium ($CCACHE_PREFIX), so this compiles the core to save one."
+            fi
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+  pack:
+    name: Compile and pack the core
+    needs: decide
+    if: needs.decide.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: '1.26'
+          cache: false
+
+      # gperf and the tools as Core on Linux (pr.yml) has them (#2425).
+      - id: gperf
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/gperf
+          key: gperf_3.1-1build1_amd64
+      - if: steps.gperf.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/gperf"
+          cd "$RUNNER_TEMP/gperf"
+          deb=gperf_3.1-1build1_amd64.deb
+          for host in archive.ubuntu.com/ubuntu mirrors.edge.kernel.org/ubuntu azure.archive.ubuntu.com/ubuntu; do
+            if curl -fsS --retry 3 --max-time 60 -o "$deb" "http://$host/pool/universe/g/gperf/$deb" &&
+              echo "f6701027304592fe819d219a5ee00d8b56ba4b2a05a7623dd923f1884d595042  $deb" | sha256sum -c --quiet; then
+              exit 0
+            fi
+            echo "::warning::gperf didn't come from $host, so the next host is tried (#2425)."
+          done
+          echo "::error::No host gave gperf 3.1-1build1 (#2425)."
+          exit 1
+      - if: steps.gperf.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/gperf
+          key: ${{ steps.gperf.outputs.cache-primary-key }}
+      - name: Install tools
+        run: |
+          sudo dpkg -i "$RUNNER_TEMP"/gperf/gperf_*.deb
+          for tool in clang-format ninja zstd; do
+            command -v "$tool" >/dev/null || { echo "::error::The runner image no longer has $tool (#2425)."; exit 1; }
+          done
+          sudo npm install -g --prefix /usr esbuild typescript
+          command -v ccache >/dev/null || sudo apt-get install -y -qq --no-install-recommends ccache ||
+            { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ccache; }
+          ccache --version | head -1
+      - name: Make room
+        run: |
+          df -h / /mnt
+          sudo mkdir /mnt/work
+          sudo chown "$USER" /mnt/work
+
+      - id: ccache
+        name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: core-linux-ccache-${{ hashFiles('engine/pins.ini') }}-${{ github.sha }}
+          restore-keys: core-linux-ccache-${{ hashFiles('engine/pins.ini') }}-
+
+      # The tree is /mnt/work/linux/src, not Core on Linux's /mnt/work/src: the pack refuses a
+      # file naming the directory above the tree's parent, and /mnt is too common for that.
+      # CCACHE_BASEDIR (check-linux.sh) keeps the two trees' compiles the same to ccache.
+      - name: Compile the core
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+        run: |
+          mkdir -p "$CCACHE_DIR"
+          engine/check-linux.sh /mnt/work/linux
+
+      - id: pack
+        name: Pack
+        run: |
+          mkdir -p "$RUNNER_TEMP/core"
+          python3 -I engine/core_syntax.py pack --platform linux --core-only /mnt/work/linux/src "$RUNNER_TEMP/core/core-syntax.tar.zst"
+          echo "name=engine-linux-core-$(git config -f engine/pins.ini chromium.version)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pack.outputs.name }}
+          path: ${{ runner.temp }}/core/core-syntax.tar.zst
+          retention-days: 90
+          compression-level: 0
+
+      - name: Keep one ccache
+        if: steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+      - if: steps.ccache.outputs.cache-hit != 'true'
+        name: Drop older ccaches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/core-linux-pack.sh prune

@@ -53,10 +53,10 @@ class MacPack(unittest.TestCase):
         write(os.path.join(at, "gen", "made.h"), f"// from {src}/browser_core/x.mojom\n")
         write(os.path.join(at, "gen", "plain.h"), "#pragma once\n")
 
-    def pack(self, *out):
+    def pack(self, *out, **kw):
         archive = os.path.join(self.scratch, "core-syntax.tar.zst")
         with mock.patch("sys.stdout", io.StringIO()):
-            core_syntax.pack(self.src, archive, *out)
+            core_syntax.pack(self.src, archive, *out, **kw)
         tar = subprocess.run(["zstd", "-dc", archive], capture_output=True, check=True).stdout
         with tarfile.open(fileobj=io.BytesIO(tar)) as t:
             for m in t.getmembers():
@@ -101,6 +101,16 @@ class MacPack(unittest.TestCase):
             self.pack()
         self.assertIn("name the build machine's home", str(stopped.exception))
         self.assertFalse(os.path.exists(os.path.join(self.scratch, "core-syntax.tar.zst")))
+
+
+    def test_a_core_only_linux_pack_says_so(self):
+        self.build("out/Default")
+        marker = "src/out/Default/" + core_syntax.CORE_ONLY
+        self.assertNotIn(marker, self.pack(linux=True))
+        packed = self.pack(linux=True, core_only=True)
+        self.assert_anonymous(packed)
+        self.assertIn(marker, packed)
+        self.assertIn("src/out/Default/gen/made.h", packed)
 
 
 class SelectJobs(unittest.TestCase):
@@ -240,6 +250,54 @@ class WindowsCheck(unittest.TestCase):
         with self.assertRaises(SystemExit) as stopped:
             core_syntax.check(self.pack, self.checkout, windows=True)
         self.assertIn("INCLUDE", str(stopped.exception))
+
+
+class LinuxCheck(unittest.TestCase):
+    """check --platform linux, with a clang++ that can't find a generated header for gen.cc."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.pack = os.path.join(scratch.name, "pack")
+        self.checkout = os.path.join(scratch.name, "checkout")
+        self.out = os.path.join(self.pack, "src", "out", "Default")
+        write(
+            os.path.join(self.out, "obj", "browser_core", "browser_core.ninja"),
+            "include_dirs = -I../.. -Igen\n"
+            "build obj/browser_core/browser_core/a.o: cxx ../../browser_core/browser_core.cc\n"
+            "build obj/browser_core/browser_core/g.o: cxx ../../browser_core/gen.cc\n",
+        )
+        write(os.path.join(self.out, "obj", "browser_core", "browser_core_unittests.ninja"), "")
+        write(os.path.join(self.out, core_syntax.CORE_FILES), "browser_core.cc\ngen.cc\n")
+        for name in ["browser_core.cc", "gen.cc"]:
+            write(os.path.join(self.checkout, "core", name), "int x;\n")
+        clang = os.path.join(self.pack, "src", core_syntax.CLANG, "bin", "clang++")
+        write(
+            clang,
+            "#!/bin/sh\n"
+            'case "$*" in *gen.cc*)\n'
+            "  echo \"../../browser_core/gen.cc:1:10: fatal error: 'components/x/x.mojom.h' file not found\" >&2\n"
+            "  exit 1 ;;\n"
+            "esac\n",
+        )
+        os.chmod(clang, 0o755)
+        os.environ.pop("GITHUB_STEP_SUMMARY", None)
+
+    def check(self):
+        with mock.patch("sys.stdout", io.StringIO()) as out:
+            status = core_syntax.check(self.pack, self.checkout, linux=True)
+        return status, out.getvalue()
+
+    def test_an_engine_pack_reports_a_missing_header(self):
+        status, out = self.check()
+        self.assertEqual(status, 1)
+        self.assertIn("Failed: core/gen.cc.", out)
+
+    def test_a_core_only_pack_falls_back_on_a_missing_header(self):
+        write(os.path.join(self.out, core_syntax.CORE_ONLY), "core only\n")
+        status, out = self.check()
+        self.assertEqual(status, core_syntax.FALL_BACK)
+        self.assertIn("core/gen.cc includes one it doesn't hold", out)
 
 
 class Errors(unittest.TestCase):

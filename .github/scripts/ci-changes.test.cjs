@@ -55,6 +55,10 @@ test("the engine's series runs the core's jobs", () => {
   assert.deepEqual(started("engine/series"), ["core_linux"]);
 });
 
+test("the Linux pack's lookup runs the core's Linux job", () => {
+  assert.deepEqual(started("tools/core-linux-pack.sh"), ["check_scripts", "core_linux"]);
+});
+
 test("the site and the iPhone app run only their own jobs", () => {
   assert.deepEqual(started("site/index.html"), ["site"]);
   assert.deepEqual(started("mobile/ios/App.swift"), ["mobile_ios"]);
