@@ -17,6 +17,18 @@ Chromium built as Chrome's framework from ungoogled-chromium + `engine/series`.
 
 - **Hosted continuation**. Linux and Windows cross-builds with a bucket first check for a cache hit on a small compile with the generated core flags. On a build timeout, a manual free-runner branch dispatch may start up to two more runs at the same commit and profile. Each needs new remote writes and no cache I/O errors. The second retry also needs hits and a higher total of hits plus writes. An incomplete run stays red and links its successor in the summary. Only a completed build reaches the usual test and packaging steps. Set `ILO_SCCACHE=0` to skip the probe and continuation. To measure the cost of a full output checkpoint locally, run `tools/engine-checkpoint-bench.sh path/to/out/Default`. It discards the compressed stream.
 
+## Parallel official builds
+
+For a new major, dispatch **Engine** on the same commit once each for `engine-linux`, `engine-windows-cross` and `engine-mac`. Select `runner=github`, `profile=official` and one of these modes.
+
+- `parallel=benchmark` measures a cold build. Each run uses its own `benchmark/<run-id>/` prefix in the shared compiler cache and starts without a Mac tree. It skips engine publication, Mac tree pruning and Linux/Windows re-dispatch. The Mac stages can still pass a tree within the run. Benchmark objects use bucket storage until they expire under your bucket policy.
+- `parallel=build` uses the ordinary cache, Mac tree and publication rules. The two Linux-hosted targets can still continue after a timeout. Those retries go straight to the full build.
+- `parallel=serial` is the default. Schedules, pushes and incremental builds need no extra runners.
+
+Linux and Windows each use eight Ubuntu workers. Mac uses ten shards with at most five running at once. Each worker prepares the pinned source, checks remote sccache with the generated compiler flags, then builds a stable share of the requested binaries' object files. Prerequisites can overlap. A worker reaching its time budget must show usable cache activity. Other compile failures stop the build. Only the final runner requests the full binaries. It rebuilds any missing objects, links, tests where applicable and packages as usual.
+
+The timing summary counts from workflow creation through the final job, including queue time. Compare all three runs against the 12-hour goal. A failed or continued run does not establish a passing time. Remote cache traffic, runner availability and the final link can dominate. To test locally with a tiny C++ build and an isolated disk cache, run `TEST_SHARD_CACHE=1 python3 -I tools/engine-shard-test.py`.
+
 ## Platform & toolchain traps
 
 - **macOS SDK**: requires the universal Xcode SDK version pinned in Chromium's `build/config/mac/mac_sdk.gni` (26.5 for Chromium 156 to 158), even when a newer Xcode is installed (macOS 27 SDK stubs break pinned LLVM's linker). `chromium-xcode-build-define.patch` prevents Xcode bumps from forcing full rebuilds.

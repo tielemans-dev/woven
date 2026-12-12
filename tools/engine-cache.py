@@ -58,6 +58,13 @@ def probe(out, platform):
     subprocess.run(["sccache", "--zero-stats"], check=True, stdout=subprocess.DEVNULL)
 
 
+def check_shard(report):
+    hits, writes, errors = counters(report)
+    print(f"Shard cache: {hits} hits, {writes} writes, {errors} errors.")
+    if hits + writes == 0 or errors or not report["cache_location"].lower().startswith("s3,"):
+        sys.exit("::error::No reliable shared cache progress on this worker.")
+
+
 def continuation(report, sha, previous):
     hits, writes, errors = counters(report)
     print(f"Build cache: {hits} hits, {writes} writes, {errors} errors.")
@@ -75,10 +82,12 @@ def continuation(report, sha, previous):
 if __name__ == "__main__":
     if sys.argv[1] == "probe":
         probe(*sys.argv[2:])
+    elif sys.argv[1] == "shard":
+        check_shard(stats())
     elif sys.argv[1] == "progress":
         resume = continuation(stats(), os.environ["GITHUB_SHA"], os.getenv("RESUME"))
         if resume:
             with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                 print(f"resume={resume}", file=out)
     else:
-        sys.exit("expected probe or progress")
+        sys.exit("expected probe, shard or progress")
