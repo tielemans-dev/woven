@@ -1,0 +1,16 @@
+sccache 0.21 rejects an unknown cc1 option after a separate -Xclang. Clang
+accepts the joined spelling too, which sccache hashes as one driver argument.
+Keep Chromium's allocator instrumentation and mode unchanged.
+
+--- a/build/config/sanitizers/BUILD.gn
++++ b/build/config/sanitizers/BUILD.gn
+@@ -773,8 +773,7 @@
+   if (use_alloc_token) {
+     cflags = [
+       "-fsanitize=alloc-token",
+-      "-Xclang",
+-      "-falloc-token-mode=typefunchashpointersplit",
++      "-Xclang=-falloc-token-mode=typefunchashpointersplit",
+     ]
+     if (is_linux || is_chromeos) {
+       ldflags = [

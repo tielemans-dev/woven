@@ -110,8 +110,8 @@ engine_build() {
 }
 
 # sccache as Chromium's compiler wrapper: on when ILO_SCCACHE=1 (and sccache must exist), or when
-# ILO_SCCACHE is unset and sccache is on PATH; ILO_SCCACHE=0 turns it off. Precompiled headers are
-# off with it, as sccache can't cache their compiles.
+# ILO_SCCACHE is unset and sccache is on PATH; ILO_SCCACHE=0 turns it off. Neither precompiled
+# headers nor Clang modules are cacheable, including the Windows cross-build's module cache path.
 engine_sccache_args() {
   case ${ILO_SCCACHE:-} in
   0) return 0 ;;
@@ -123,7 +123,8 @@ engine_sccache_args() {
     ;;
   *) command -v sccache >/dev/null || return 0 ;;
   esac
-  printf '%s\n' '# sccache (engine/tree.sh)' 'cc_wrapper="sccache"' enable_precompiled_headers=false
+  printf '%s\n' '# sccache (engine/tree.sh)' 'cc_wrapper="sccache"' enable_precompiled_headers=false \
+    use_clang_modules=false
 }
 
 # Everything engine_profile_args and engine_sccache_args add; the engine's platform scripts append it
@@ -221,7 +222,7 @@ rebase_platform() {
   uc_tag=$(git config -f "$engine/pins.ini" ungoogled-chromium.tag)
   git -C "$dir/ungoogled-chromium" fetch -q --depth 1 origin "refs/tags/$uc_tag:refs/tags/$uc_tag"
   git -C "$dir/ungoogled-chromium" -c advice.detachedHead=false checkout -q "refs/tags/$uc_tag"
-  for file in $(cd "$copies" && find patches -name '*.patch' -type f | sort); do
+  for file in $([ ! -d "$copies/patches" ] || { cd "$copies" && find patches -name '*.patch' -type f | sort; }); do
     if [ ! -f "$dir/$file" ]; then
       echo "$name has no $file for ilo's rebased copy to replace" >&2
       return 1

@@ -13,15 +13,15 @@ pages do, not visible. A hook only: the core decides which pages are tiles.
 
 --- a/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
 +++ b/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
-@@ -26,6 +26,7 @@
- #include "components/input/web_input_event_builders_mac.h"
+@@ -28,6 +28,7 @@
+ #import "components/remote_cocoa/app_shim/bridged_content_view.h"
  #include "components/remote_cocoa/app_shim/immersive_mode_controller_cocoa.h"
  #include "components/remote_cocoa/app_shim/ns_view_ids.h"
 +#import "content/app_shim_remote_cocoa/web_contents_view_cocoa.h"
  #import "content/browser/cocoa/system_hotkey_helper_mac.h"
  #import "content/browser/cocoa/system_hotkey_map.h"
  #include "content/browser/renderer_host/render_widget_host_view_mac.h"
-@@ -237,6 +238,18 @@ gfx::PointF GetSanitizedFlippedPoint(NSPoint point, CGFloat height) {
+@@ -242,6 +243,18 @@
                       gfx::ClampFloatGeometry(height - point.y));
  }
  
@@ -40,7 +40,7 @@ pages do, not visible. A hook only: the core decides which pages are tiles.
  }  // namespace
  
  @implementation RenderWidgetHostViewCocoa {
-@@ -462,7 +475,7 @@ static NSWindow* __weak _deferredResignKeyWindow;
+@@ -472,7 +485,7 @@
  - (void)sendViewBoundsInWindowToHost {
    TRACE_EVENT0("browser",
                 "RenderWidgetHostViewCocoa::sendViewBoundsInWindowToHost");
@@ -49,7 +49,7 @@ pages do, not visible. A hook only: the core decides which pages are tiles.
      return;
  
    NSRect viewBoundsInView = [self bounds];
-@@ -786,7 +799,7 @@ static NSWindow* __weak _deferredResignKeyWindow;
+@@ -850,7 +863,7 @@
    TRACE_EVENT0("browser",
                 "RenderWidgetHostViewCocoa::sendWindowFrameInScreenToHost");
    NSWindow* enclosingWindow = [self window];
@@ -58,7 +58,7 @@ pages do, not visible. A hook only: the core decides which pages are tiles.
      return;
    _host->OnWindowFrameInScreenChanged(
        gfx::ScreenRectFromNSRect([enclosingWindow frame]));
-@@ -799,7 +812,7 @@ static NSWindow* __weak _deferredResignKeyWindow;
+@@ -863,7 +876,7 @@
  }
  
  - (void)resetCursorRects {
@@ -67,7 +67,7 @@ pages do, not visible. A hook only: the core decides which pages are tiles.
      [self addCursorRect:[self visibleRect] cursor:_currentCursor];
  }
  
-@@ -898,6 +911,10 @@ static NSWindow* __weak _deferredResignKeyWindow;
+@@ -962,6 +975,10 @@
    return AcceptTooltipEvents::kWhenInKeyWindow;
  }
  
@@ -78,7 +78,7 @@ pages do, not visible. A hook only: the core decides which pages are tiles.
  - (void)setCloseOnDeactivate:(BOOL)b {
    _closeOnDeactivate = b;
  }
-@@ -1018,6 +1035,9 @@ static NSWindow* __weak _deferredResignKeyWindow;
+@@ -1082,6 +1099,9 @@
  }
  
  - (BOOL)shouldIgnoreMouseEvent:(NSEvent*)theEvent {
@@ -88,7 +88,7 @@ pages do, not visible. A hook only: the core decides which pages are tiles.
    NSWindow* window = self.window;
    if (theEvent.type == NSEventTypeMouseMoved) {
      AcceptMouseEvents option = [self acceptsMouseEventsOption];
-@@ -1834,7 +1854,10 @@ static NSWindow* __weak _deferredResignKeyWindow;
+@@ -1908,7 +1928,10 @@
  - (void)scrollWheel:(NSEvent*)event {
    // Consult with the delegate to see if it wants to handle the event. If the
    // delegate has handled the event, it takes priority over the page scrolling.
@@ -100,7 +100,7 @@ pages do, not visible. A hook only: the core decides which pages are tiles.
      BOOL handled = [_responderDelegate handleEvent:event];
      if (handled)
        return;
-@@ -2046,7 +2069,7 @@ static NSWindow* __weak _deferredResignKeyWindow;
+@@ -2120,7 +2143,7 @@
  }
  
  - (BOOL)canBecomeKeyView {
@@ -109,7 +109,7 @@ pages do, not visible. A hook only: the core decides which pages are tiles.
      return NO;
    }
  
-@@ -2061,7 +2084,7 @@ static NSWindow* __weak _deferredResignKeyWindow;
+@@ -2135,7 +2158,7 @@
  }
  
  - (BOOL)acceptsFirstResponder {
@@ -118,7 +118,7 @@ pages do, not visible. A hook only: the core decides which pages are tiles.
      return NO;
  
    return _canBeKeyView;
-@@ -3059,6 +3082,9 @@ extern NSString* NSTextInputReplacementRangeAttributeName;
+@@ -3164,6 +3187,9 @@
      return;
  
    _currentCursor = cursor;
@@ -130,7 +130,7 @@ pages do, not visible. A hook only: the core decides which pages are tiles.
    // NSWindow's invalidateCursorRectsForView: resets cursor rects but does not
 --- a/content/app_shim_remote_cocoa/web_contents_view_cocoa.h
 +++ b/content/app_shim_remote_cocoa/web_contents_view_cocoa.h
-@@ -36,6 +36,14 @@ CONTENT_EXPORT
+@@ -36,6 +36,14 @@
  
  - (void)setMouseDownCanMoveWindow:(BOOL)canMove;
  
@@ -147,7 +147,7 @@ pages do, not visible. A hook only: the core decides which pages are tiles.
  - (void)enableDroppedScreenShotCopier;
 --- a/content/app_shim_remote_cocoa/web_contents_view_cocoa.mm
 +++ b/content/app_shim_remote_cocoa/web_contents_view_cocoa.mm
-@@ -204,6 +204,21 @@ gfx::PointF GetSanitizedFlippedPoint(NSPoint point, CGFloat height) {
+@@ -212,6 +212,21 @@
    return YES;
  }
  
@@ -169,7 +169,7 @@ pages do, not visible. A hook only: the core decides which pages are tiles.
  // Registers for the view for the appropriate drag types.
  - (void)registerDragTypes {
    [self registerForDraggedTypes:@[
-@@ -215,7 +230,7 @@ gfx::PointF GetSanitizedFlippedPoint(NSPoint point, CGFloat height) {
+@@ -223,7 +238,7 @@
  }
  
  - (void)mouseEvent:(NSEvent*)theEvent {
@@ -178,7 +178,7 @@ pages do, not visible. A hook only: the core decides which pages are tiles.
      return;
    _host->OnMouseEvent(ui::EventFromNative(base::apple::OwnedNSEvent(theEvent)));
  }
-@@ -496,6 +511,11 @@ gfx::PointF GetSanitizedFlippedPoint(NSPoint point, CGFloat height) {
+@@ -504,6 +519,11 @@
    if (!_host)
      return;
  
@@ -192,7 +192,7 @@ pages do, not visible. A hook only: the core decides which pages are tiles.
    // lower and the cost of prematurely switching to the occluded state is
 --- a/content/browser/web_contents/web_contents_impl.cc
 +++ b/content/browser/web_contents/web_contents_impl.cc
-@@ -11734,7 +11734,9 @@ bool WebContentsImpl::CreateRenderViewForRenderManager(
+@@ -11778,7 +11778,9 @@
    }
    // `CreateRenderView` initializes visibility from `IsHidden`, which cannot
    // represent `kHiddenButPainting`. Set the full visibility state explicitly.
@@ -226,7 +226,7 @@ pages do, not visible. A hook only: the core decides which pages are tiles.
  #include "third_party/blink/public/common/tokens/tokens.h"
  #include "ui/base/dragdrop/mojom/drag_drop_types.mojom.h"
  #include "ui/display/display_util.h"
-@@ -394,6 +397,12 @@ void WebContentsViewMac::ShowPopupMenu(
+@@ -394,6 +397,12 @@
      std::vector<blink::mojom::MenuItemPtr> menu_items,
      bool right_aligned,
      bool allow_multiple_selection) {
@@ -239,7 +239,7 @@ pages do, not visible. A hook only: the core decides which pages are tiles.
    popup_menu_helper_ = std::make_unique<PopupMenuHelper>(
        this, render_frame_host, std::move(popup_client));
    popup_menu_helper_->ShowPopupMenu(bounds, item_font_size, selected_item,
-@@ -896,4 +905,20 @@ WebContentsViewMac::ViewsHostableGetAccessibilityElement() {
+@@ -896,4 +905,20 @@
    return rwhv->GetNativeViewAccessible();
  }
  
@@ -262,7 +262,7 @@ pages do, not visible. A hook only: the core decides which pages are tiles.
  }  // namespace content
 --- a/content/public/browser/BUILD.gn
 +++ b/content/public/browser/BUILD.gn
-@@ -719,6 +719,7 @@ source_set("browser_sources") {
+@@ -716,6 +716,7 @@
        "native_event_processor_mac.h",
        "native_event_processor_observer_mac.h",
        "native_event_processor_observer_mac.mm",

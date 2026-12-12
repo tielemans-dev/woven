@@ -19,7 +19,7 @@ for it, which Chrome sets only on its default search engine's pages.
 
 --- a/content/public/browser/content_browser_client.h
 +++ b/content/public/browser/content_browser_client.h
-@@ -1140,6 +1140,13 @@
+@@ -1156,6 +1156,13 @@
        BrowserContext* browser_context,
        const GURL& url);
  
@@ -35,7 +35,7 @@ for it, which Chrome sets only on its default search engine's pages.
    virtual bool CanSendSCTAuditingReport(BrowserContext* browser_context);
 --- a/content/public/browser/content_browser_client.cc
 +++ b/content/public/browser/content_browser_client.cc
-@@ -709,6 +709,12 @@
+@@ -715,6 +715,12 @@
    return blink::mojom::ScriptInjectionPolicy::kNone;
  }
  
@@ -50,7 +50,7 @@ for it, which Chrome sets only on its default search engine's pages.
    return false;
 --- a/content/browser/renderer_host/render_frame_host_impl.cc
 +++ b/content/browser/renderer_host/render_frame_host_impl.cc
-@@ -17469,8 +17469,8 @@
+@@ -18167,8 +18167,8 @@
        IsOutermostMainFrame() ? navigation_request->GetURL()
                               : GetOutermostMainFrame()->GetLastCommittedURL();
    commit_params->script_injection_policy =
@@ -63,8 +63,8 @@ for it, which Chrome sets only on its default search engine's pages.
    {
 --- a/third_party/blink/renderer/core/ad_tracker/extension_script_tracker.h
 +++ b/third_party/blink/renderer/core/ad_tracker/extension_script_tracker.h
-@@ -39,12 +39,26 @@
-       StackType stack_type = StackType::kTopOnly,
+@@ -38,12 +38,26 @@
+   String ExtensionScriptInStack(
        MonkeyPatchableApi ignore_monkey_patch = MonkeyPatchableApi::kNone);
  
 +  // browser_core: whether the top frame of the synchronous JavaScript stack is
@@ -90,7 +90,7 @@ for it, which Chrome sets only on its default search engine's pages.
    void OnScriptRegistered(ExecutionContext& execution_context,
                            V8ScriptId script_id,
                            const String& url,
-@@ -61,6 +75,9 @@
+@@ -60,6 +74,9 @@
  
    String GetExtensionIdForScript(std::optional<V8ScriptId> script_id) const;
  
@@ -128,13 +128,13 @@ for it, which Chrome sets only on its default search engine's pages.
 +    ScriptAncestryTracker::DidRegisterDynamicScript(script_id, stack_trace);
 +    return;
 +  }
-+  RegisterScript(script_id, GetMarkedScriptInStack(
-+                                StackType::kTopOnly, stack_trace,
-+                                MonkeyPatchableApi::kNodeAppendChild));
++  RegisterScript(script_id,
++                 GetMarkedScriptInStack(stack_trace,
++                                        MonkeyPatchableApi::kNodeAppendChild));
  }
  
  ExtensionScriptTracker::~ExtensionScriptTracker() = default;
-@@ -83,6 +108,10 @@
+@@ -82,6 +107,10 @@
  }
  
  void ExtensionScriptTracker::Shutdown() {
@@ -147,7 +147,7 @@ for it, which Chrome sets only on its default search engine's pages.
    ScriptAncestryTracker::Shutdown();
 --- a/third_party/blink/renderer/core/frame/local_frame.h
 +++ b/third_party/blink/renderer/core/frame/local_frame.h
-@@ -557,6 +557,11 @@
+@@ -567,6 +567,11 @@
    // enabled.
    void UpdateExtensionScriptTracking();
  
@@ -161,7 +161,7 @@ for it, which Chrome sets only on its default search engine's pages.
        ExtensionScriptTracker* extension_script_tracker);
 --- a/third_party/blink/renderer/core/frame/local_frame.cc
 +++ b/third_party/blink/renderer/core/frame/local_frame.cc
-@@ -2525,7 +2525,14 @@
+@@ -2511,7 +2511,14 @@
        Loader().GetDocumentLoader()->GetScriptInjectionPolicy() !=
            mojom::blink::ScriptInjectionPolicy::kNone &&
        RuntimeEnabledFeatures::ExtensionScriptTaggingEnabled();
@@ -179,7 +179,7 @@ for it, which Chrome sets only on its default search engine's pages.
            this, GetOrCreateScriptInitiationMonitor());
 --- a/third_party/blink/public/web/web_local_frame.h
 +++ b/third_party/blink/public/web/web_local_frame.h
-@@ -394,6 +394,11 @@
+@@ -405,6 +405,11 @@
    // Executes script in the context of the current page.
    virtual void ExecuteScript(const WebScriptSource&) = 0;
  
@@ -203,7 +203,7 @@ for it, which Chrome sets only on its default search engine's pages.
        const WebScriptSource&,
 --- a/third_party/blink/renderer/core/frame/web_local_frame_impl.cc
 +++ b/third_party/blink/renderer/core/frame/web_local_frame_impl.cc
-@@ -1069,6 +1069,11 @@
+@@ -1075,6 +1075,11 @@
        GetFrame()->DomWindow());
  }
  

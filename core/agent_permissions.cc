@@ -103,7 +103,6 @@ Kind KindOf(ContentSettingsType type) {
     case ContentSettingsType::WAKE_LOCK_SYSTEM:
     case ContentSettingsType::PROTECTED_MEDIA_IDENTIFIER:
     case ContentSettingsType::STORAGE_ACCESS:
-    case ContentSettingsType::TOP_LEVEL_STORAGE_ACCESS:
     case ContentSettingsType::PERSISTENT_STORAGE:
     case ContentSettingsType::BACKGROUND_SYNC:
     case ContentSettingsType::PERIODIC_BACKGROUND_SYNC:

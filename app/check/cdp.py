@@ -524,7 +524,7 @@ def hides_none(rule, important=False):
 
 
 BLINKS = {"audio:not([controls])", 'input[type="hidden" i]'}
-BLINKS_READ = {156, 157, 158}
+BLINKS_READ = {156, 157, 158, 159}
 
 
 def blockers(rules):

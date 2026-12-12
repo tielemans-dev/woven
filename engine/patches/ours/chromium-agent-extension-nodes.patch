@@ -76,7 +76,7 @@ for each node.
    ALWAYS_INLINE bool GetFlag(NodeFlags mask) const {
 --- a/third_party/blink/renderer/core/dom/node.cc
 +++ b/third_party/blink/renderer/core/dom/node.cc
-@@ -149,6 +149,13 @@
+@@ -152,6 +152,13 @@
  #include "third_party/blink/renderer/platform/bindings/dom_data_store.h"
  #include "third_party/blink/renderer/platform/bindings/exception_state.h"
  #include "third_party/blink/renderer/platform/bindings/v8_dom_wrapper.h"
@@ -90,7 +90,7 @@ for each node.
  #include "third_party/blink/renderer/platform/graphics/dom_node_id.h"
  #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
  #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
-@@ -333,6 +340,36 @@
+@@ -341,6 +348,36 @@
  }
  #endif
  
@@ -127,7 +127,7 @@ for each node.
  Node::Node(TreeScope* tree_scope, ConstructionType type)
      : node_flags_(type),
        tree_scope_(tree_scope),
-@@ -346,6 +383,14 @@
+@@ -354,6 +391,14 @@
    LiveNodeSet().insert(this);
  #endif
    InstanceCounters::IncrementCounter(InstanceCounters::kNodeCounter);
@@ -140,9 +140,9 @@ for each node.
 +    SetFlag(kMadeByExtensionFlag);
 +  }
    // Document is required for probe sink.
-   if (tree_scope_)
+   if (tree_scope_) {
      probe::NodeCreated(this);
-@@ -355,6 +400,15 @@
+@@ -364,6 +409,15 @@
    InstanceCounters::DecrementCounter(InstanceCounters::kNodeCounter);
  }
  
@@ -181,7 +181,7 @@ for each node.
    if (parent) {
 --- a/third_party/blink/renderer/modules/accessibility/ax_object.cc
 +++ b/third_party/blink/renderer/modules/accessibility/ax_object.cc
-@@ -1237,6 +1237,15 @@
+@@ -1241,6 +1241,15 @@
    }
    node_data->id = AXObjectID();
  

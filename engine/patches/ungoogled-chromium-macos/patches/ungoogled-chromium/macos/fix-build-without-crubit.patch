@@ -1,4 +1,0 @@
-# ungoogled-chromium-macos's fix-build-without-crubit.patch at 84768e74ece1 (its 157.0.8103.78-1.1
-# tag) backports six Chromium changes that let Crubit build with a Rust toolchain other than
-# Chromium's. Chromium 158 has all six, so on 158 it's dropped (engine/tree.sh): a copy with no
-# hunks takes a patch out of the platform's series.
