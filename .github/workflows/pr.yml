@@ -149,6 +149,12 @@ jobs:
             tools/update-order-test.sh
             tools/linux-install.sh
             tools/linux-install-test.sh
+            .github/scripts/linux-legs.sh
+            .github/scripts/linux-legs-test.sh
+            .github/scripts/runs-linux.tsv
+            .github/workflows/nightly.yml
+            app/check.sh
+            app/check/*.sh
             app/platform/linux/flatpak/app.woven.browser.desktop
             app/platform/linux/flatpak/app.woven.browser.svg
             app/platform/windows/package/version.sh
@@ -171,6 +177,7 @@ jobs:
       - run: python3 -I tools/engine-cache-test.py
       - run: python3 engine/core_syntax_test.py
       - run: tools/update-order-test.sh
+      - run: .github/scripts/linux-legs-test.sh
       - run: tools/linux-install-test.sh
       - run: node --test .github/scripts/ci-changes.test.cjs
       - run: .github/scripts/ci-changes-test.sh

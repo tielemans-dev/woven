@@ -804,44 +804,8 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           all=$(sh app/check.sh --runs)
-          case $SESSION in
-          wayland | mutter) sessions=$SESSION ;;
-          *) sessions=$SESSION; [ -n "$RUNS" ] || sessions="$SESSION wayland mutter" ;;
-          esac
-          legs=
-          for session in $sessions; do
-            passing=$LINUX_RUNS
-            [ "$session" != wayland ] || passing=$WAYLAND_RUNS
-            [ "$session" != mutter ] || passing=relaunch
-            if [ "$EVENT" = schedule ]; then
-              [ "$session" = wayland ] || passing="$passing adblock-native"
-              [ "$session" != wayland ] || passing="$passing shots"
-            fi
-            case $RUNS in
-            '') runs=$passing ;;
-            all) runs=$all ;;
-            *) runs=$RUNS ;;
-            esac
-            todo=
-            for run in $all; do
-              case " $runs " in *" $run "*) ;; *) continue ;; esac
-              ! printf '%s\n' "$LINUX_SKIPS" | grep -q "^$run: " || continue
-              todo="$todo $run"
-            done
-            of=1
-            case $RUNS in ''|all) of=3; [ "$session" != wayland ] || of=2; [ "$session" != mutter ] || of=1 ;; esac
-            for shard in $(seq "$of"); do
-              mine= i=0
-              for run in $todo; do
-                [ $((i % of + 1)) != "$shard" ] || mine="$mine $run"
-                i=$((i + 1))
-              done
-              legs="$legs$(jq -cn --arg session "$session" --argjson shard "$shard" --argjson of "$of" \
-                --arg runs "${mine# }" '{$session, $shard, $of, $runs}'),"
-            done
-          done
-          case $RUNS in ''|all|*drops*|*ime*) legs="$legs"'{"session":"ime","shard":1,"of":1,"runs":""},' ;; esac
-          echo "legs=[${legs%,}]" | tee -a "$GITHUB_OUTPUT"
+          legs=$(ALL=$all .github/scripts/linux-legs.sh)
+          echo "legs=$legs" | tee -a "$GITHUB_OUTPUT"
           echo "all=$all" >> "$GITHUB_OUTPUT"
 
   linux-build:
