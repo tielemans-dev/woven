@@ -154,10 +154,10 @@ jobs:
       - run: tools/engine-build-test.sh
       - run: python3 engine/core_syntax_test.py
       - run: tools/update-order-test.sh
+      - run: .github/scripts/linux-legs-test.sh
       - run: tools/linux-install-test.sh
       - run: node --test .github/scripts/ci-changes.test.cjs
       - run: .github/scripts/ci-changes-test.sh
-      - run: .github/scripts/linux-legs-test.sh
 
 
   sign-off:
