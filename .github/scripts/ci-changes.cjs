@@ -58,7 +58,7 @@ const JOBS = {
 
 const RUNS_EVERYTHING = [
   /^\.github\/workflows\/pr\.yml$/,
-  /^\.github\/scripts\/tree-proven\.sh$/,
+  /^\.github\/scripts\/(tree-proven|core-reused|core-reused-test)\.sh$/,
   /^\.github\/actions\/tree-proof\//,
   /^\.github\/scripts\/ci-changes\.(cjs|sh)$/,
   /^\.github\/actions\/ci-changes\//,
