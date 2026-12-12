@@ -25,7 +25,7 @@ out=$scratch/src/out/Default
 bare=$scratch/bare/out/Default
 
 # Fake tools that record how they were called.
-for tool in siso ninja; do
+for tool in siso ninja sccache; do
   printf '#!/bin/sh\necho "%s $*" >>"%s/calls"\n' "$tool" "$scratch" >"$scratch/bin/$tool"
   chmod +x "$scratch/bin/$tool"
 done
@@ -72,6 +72,17 @@ got=$(ENGINE_COMPONENT=1 tree "engine_gn_args; echo status=\$?")
 case $got in *"needs ENGINE_PROFILE=fast"*) ;; *) fail "official + ENGINE_COMPONENT=1 isn't refused: $got" ;; esac
 case $got in *is_component_build*) fail "official + ENGINE_COMPONENT=1 got a component flag" ;; esac
 case $(ENGINE_PROFILE=fast ENGINE_COMPONENT=2 args) in *"isn't 0 or 1"*) ;; *) fail "ENGINE_COMPONENT=2 isn't refused" ;; esac
+
+# Chromium's default module flags make both clang and clang-cl calls uncacheable.
+for profile in official fast; do
+  got=$(ENGINE_PROFILE=$profile ILO_SCCACHE=1 args)
+  for flag in 'cc_wrapper="sccache"' enable_precompiled_headers=false use_clang_modules=false; do
+    grep -qxF "$flag" <<<"$got" || fail "$profile with sccache lacks $flag"
+  done
+  case $(ENGINE_PROFILE=$profile ILO_SCCACHE=0 args) in
+    *cc_wrapper*|*use_clang_modules*|*enable_precompiled_headers*) fail "$profile changed cache flags with sccache off" ;;
+  esac
+done
 
 # The package scripts refuse a component tree before they look at anything else.
 for pkg in engine/linux/package.sh engine/windows/cross/package.sh; do

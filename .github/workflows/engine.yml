@@ -42,6 +42,10 @@ on:
         type: choice
         options: [auto, official, fast]
         default: auto
+      resume:
+        description: Internal cache progress for a hosted retry. Leave empty for a new build.
+        default: ''
+        type: string
       yielded:
         description: Set by tools/engine-yield.sh on a lane's retry after it gave the runner to a release.
         type: boolean
@@ -175,7 +179,13 @@ jobs:
         with:
           fetch-depth: 0
       - id: decide
+        env:
+          RESUME: ${{ inputs.resume }}
         run: |
+          if [ -n "$RESUME" ] && [[ ! $RESUME =~ ^$GITHUB_SHA:[12]:[0-9]+$ ]]; then
+            echo "::error::The continuation no longer matches this commit."
+            exit 1
+          fi
           status=0
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             tools/engine-changed.sh linux > "$RUNNER_TEMP/changed" || status=$?
@@ -219,6 +229,10 @@ jobs:
       - name: Prepare
         run: engine/linux/prepare.sh "$ILO_ENGINE_ROOT/linux"
       - name: Build
+        id: compile
+        env:
+          ENGINE_CACHE_PROBE: ${{ inputs.runner == 'depot' && '0' || '1' }}
+          RESUME: ${{ inputs.resume }}
         run: |
           peak=$RUNNER_TEMP/link-peak
           echo 0 >"$peak"
@@ -234,6 +248,20 @@ jobs:
             "$ILO_ENGINE_ROOT/linux/src/out/Default/.ninja_log")
           gb=$(awk '{ printf "%.1f", $1 / 1048576 }' "$peak")
           echo "chrome's last link: $link s, at most $gb GB" | tee -a "$GITHUB_STEP_SUMMARY"
+      - &continue-build
+        name: Continue a timed-out hosted build
+        if: >-
+          failure() && !cancelled() && steps.compile.outcome == 'failure' && steps.compile.outputs.resume != ''
+          && github.event_name == 'workflow_dispatch' && inputs.runner == 'github' && github.ref_type == 'branch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB: ${{ inputs.job }}
+          NEXT: ${{ steps.compile.outputs.resume }}
+        run: |
+          head=$(git ls-remote origin "$GITHUB_REF" | cut -f1)
+          [ "$head" = "$GITHUB_SHA" ] || { echo "Branch changed. Skipping continuation."; exit 0; }
+          gh workflow run engine.yml --ref "$GITHUB_REF_NAME" -f job="$JOB" -f runner=github \
+            -f profile="$ENGINE_PROFILE" -f resume="$NEXT" | tee -a "$GITHUB_STEP_SUMMARY"
       - if: always()
         name: sccache stats
         run: . engine/tree.sh && sccache_summary "$ILO_ENGINE_ROOT/linux/src/out/Default/args.gn"
@@ -309,8 +337,13 @@ jobs:
           fetch-depth: 0
       - id: decide
         env:
+          RESUME: ${{ inputs.resume }}
           BEFORE: ${{ github.event.before }}
         run: |
+          if [ -n "$RESUME" ] && [[ ! $RESUME =~ ^$GITHUB_SHA:[12]:[0-9]+$ ]]; then
+            echo "::error::The continuation no longer matches this commit."
+            exit 1
+          fi
           status=0
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             tools/engine-changed.sh windows > "$RUNNER_TEMP/changed" || status=$?
@@ -375,6 +408,10 @@ jobs:
       - name: Prepare
         run: engine/windows/cross/prepare.sh "$ILO_ENGINE_ROOT/windows"
       - name: Build
+        id: compile
+        env:
+          ENGINE_CACHE_PROBE: ${{ inputs.runner == 'depot' && '0' || '1' }}
+          RESUME: ${{ inputs.resume }}
         run: |
           peak=$RUNNER_TEMP/link-peak
           echo 0 >"$peak"
@@ -390,6 +427,7 @@ jobs:
             "$ILO_ENGINE_ROOT/windows/src/out/Default/.ninja_log")
           gb=$(awk '{ printf "%.1f", $1 / 1048576 }' "$peak")
           echo "chrome.dll's last link: $link s, at most $gb GB" | tee -a "$GITHUB_STEP_SUMMARY"
+      - *continue-build
       - if: always()
         name: sccache stats
         run: . engine/tree.sh && sccache_summary "$ILO_ENGINE_ROOT/windows/src/out/Default/args.gn"

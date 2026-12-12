@@ -12,8 +12,15 @@ if [ -z "$filter" ]; then
   echo "engine-push-paths-test: engine.yml's windows-cross-changes path filter is gone."
   exit 1
 fi
-if ! grep -q 'tools/engine-changed.sh windows' .github/workflows/engine.yml ||
-  ! awk '/id: decide/,/windows-cross:/' .github/workflows/engine.yml | grep -q 'elif .*push'; then
+# Inspect the Windows push arm itself. Piping the full job to grep -q can
+# terminate awk with SIGPIPE under pipefail once the workflow grows.
+if ! awk '
+  /^  windows-cross-changes:/ { job = 1 }
+  /^  windows-cross:/ { job = 0 }
+  job && /elif .*push/ { push = 1 }
+  job && push && /tools\/engine-changed.sh windows/ { found = 1 }
+  END { exit !found }
+' .github/workflows/engine.yml; then
   echo "engine-push-paths-test: the push branch no longer reads engine-changed.sh."
   failed=1
 fi

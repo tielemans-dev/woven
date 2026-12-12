@@ -120,6 +120,8 @@ jobs:
             tools/engine-push-paths-test.sh
             tools/engine-mac-tree.sh
             tools/engine-mac-tree-test.sh
+            tools/engine-cache.py
+            tools/engine-cache-test.py
             tools/engine-siso.sh
             tools/engine-build-test.sh
             engine/tree.sh
@@ -149,6 +151,7 @@ jobs:
       - run: tools/engine-push-paths-test.sh
       - run: tools/engine-mac-tree-test.sh
       - run: tools/engine-build-test.sh
+      - run: python3 -I tools/engine-cache-test.py
       - run: python3 engine/core_syntax_test.py
       - run: tools/update-order-test.sh
       - run: tools/linux-install-test.sh
