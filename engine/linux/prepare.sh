@@ -51,7 +51,7 @@ if [ "$(cat "$src/.portablelinux-tag" 2>/dev/null)" != "$stamp" ]; then
   apply_patches
   apply_domsub
   write_gn_args
-  engine_gn_args >>"$_out_dir/args.gn"
+  engine_gn_args linux >>"$_out_dir/args.gn"
   fix_tool_downloading
   unlink_esbuild "$_src_dir"
   setup_toolchain
@@ -86,7 +86,7 @@ if [ -n "$kept" ]; then
   cmp -s "$args/args.gn" "$args/tree.gn" ||
     not_kept "the GN args differ from the tree's: $(diff "$args/tree.gn" "$args/args.gn" | grep '^[<>]' | tr '\n' ' ')"
 else
-  engine_gn_args >>"$args/args.gn"
+  engine_gn_args linux >>"$args/args.gn"
   cmp -s "$args/args.gn" "$src/out/Default/args.gn" || cp "$args/args.gn" "$src/out/Default/args.gn"
 fi
 
