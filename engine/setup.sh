@@ -107,7 +107,9 @@ export SDKROOT=$sdk
 
 mkdir -p "$out" "$(dirname "$gn")"
 cd "$src"
-[ -x "$gn" ] || ./tools/gn/bootstrap/bootstrap.py -o "$gn" --skip-generate-buildfiles
+# GN in Chromium 159 downloads its own compiler through cipd unless CXX is set.
+# Use the selected Xcode for this host tool only.
+[ -x "$gn" ] || CXX=${CXX:-clang++} ./tools/gn/bootstrap/bootstrap.py -o "$gn" --skip-generate-buildfiles
 crubit=third_party/rust-toolchain/crubit/bin/cc_bindings_from_rs
 if [ -n "$update" ] && [ -x "$live/third_party/rust-toolchain/bin/bindgen" ] &&
   [ -e "$live/third_party/rust-toolchain/lib/libclang.dylib" ] &&
