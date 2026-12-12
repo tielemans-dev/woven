@@ -427,7 +427,7 @@ jobs:
       ${{ needs.changes.outputs.core_linux == 'true' }}
     needs: changes
     name: Core's Mac syntax
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.draft) && 'macos-26' || 'depot-macos-26' }}
+    runs-on: macos-26
     timeout-minutes: 20
     permissions:
       contents: read
@@ -1214,7 +1214,7 @@ jobs:
     name: UI on Windows
     permissions:
       contents: read
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.draft) && 'windows-2022' || 'depot-windows-2022-8' }}
+    runs-on: windows-2022
     timeout-minutes: 90
     env:
       SCCACHE_BUCKET: ${{ secrets.SCCACHE_BUCKET }}
