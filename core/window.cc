@@ -3055,7 +3055,7 @@ void Window::ReportSidePanel() {
     told = ToldSidePanel{.extension = side_panel->extension_id(),
                          .title = base::UTF16ToUTF8(page->GetTitle()),
                          .icon = std::move(icon),
-                         .width = side_panel->SavedWidth()};
+                         .width = side_panel->ContentsWidth()};
   }
   if (told == side_panel_told_) {
     return;
