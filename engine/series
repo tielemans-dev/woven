@@ -15,6 +15,7 @@ ours/chromium-core-navigate.patch
 ours/chromium-core-devtools-dock.patch
 ours/chromium-core-page-menu.patch
 ours/chromium-core-page-menu-app.patch
+ours/chromium-core-page-menu-shown.patch
 ours/chromium-core-split-link.patch
 ours/chromium-core-permission-prompt.patch
 ours/chromium-core-extension-install.patch
