@@ -58,11 +58,21 @@ def probe(out, platform):
     subprocess.run(["sccache", "--zero-stats"], check=True, stdout=subprocess.DEVNULL)
 
 
-def check_shard(report):
+def check_shard(report, status):
+    s = report["stats"]
     hits, writes, errors = counters(report)
     print(f"Shard cache: {hits} hits, {writes} writes, {errors} errors.")
-    if hits + writes == 0 or errors or not report["cache_location"].lower().startswith("s3,"):
+    if status not in (0, 124) or s["compile_fails"]:
+        sys.exit("::error::Object compilation failed.")
+    if hits + writes == 0 or not report["cache_location"].lower().startswith("s3,"):
         sys.exit("::error::No reliable shared cache progress on this worker.")
+    if errors:
+        # A completed shard compiled through any read misses. The final build will
+        # recreate missing objects. Keep timeouts and incomplete shards strict.
+        if status != 0 or s["cache_timeouts"] or errors * 1000 > writes:
+            sys.exit("::error::Unreliable shared cache on this worker.")
+        print(f"::warning::Completed shard had {s['cache_read_errors']} cache read errors and "
+              f"{s['cache_write_errors']} write errors. The final build recompiles missing objects.")
 
 
 def continuation(report, sha, previous):
@@ -83,7 +93,7 @@ if __name__ == "__main__":
     if sys.argv[1] == "probe":
         probe(*sys.argv[2:])
     elif sys.argv[1] == "shard":
-        check_shard(stats())
+        check_shard(stats(), int(sys.argv[2]))
     elif sys.argv[1] == "progress":
         resume = continuation(stats(), os.environ["GITHUB_SHA"], os.getenv("RESUME"))
         if resume:

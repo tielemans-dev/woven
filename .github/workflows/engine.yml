@@ -905,7 +905,7 @@ jobs:
             124) echo "::warning::Worker budget reached. The full build compiles the remaining objects." ;;
             *) exit "$status" ;;
           esac
-          python3 -I tools/engine-cache.py shard | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -I tools/engine-cache.py shard "$status" | tee -a "$GITHUB_STEP_SUMMARY"
       - if: always()
         name: sccache stats
         run: |

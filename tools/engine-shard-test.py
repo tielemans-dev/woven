@@ -23,6 +23,15 @@ class Objects(unittest.TestCase):
                 self.assertTrue(shard)
                 self.assertEqual(shard, partition(reversed(inputs), i, count))
 
+    def test_code_cache_maps_wait_for_final_build(self):
+        maps = ["obj/ui/webui/resources/code_cache_resources/webui_code_cache_resources_map.o",
+                "obj/chrome/browser/resources/webui_toolbar/code_cache_resources/webui_toolbar_code_cache_resources_map.obj"]
+        compile_now = ["obj/tools/code_cache_generator/code_cache_generator/code_cache_generator.o",
+                       "obj/ui/webui/resources/resources/webui_resources_map.o"]
+        for count in (8, 10):
+            for i in range(count):
+                self.assertEqual(partition(compile_now + maps, i, count), partition(compile_now, i, count))
+
     def test_bad_shard(self):
         for index, count in ((-1, 2), (1, 1), (0, 0), (0, 17)):
             with self.assertRaises(ValueError):
@@ -42,6 +51,7 @@ class Objects(unittest.TestCase):
                             check=True, stdout=subprocess.DEVNULL)
         sources = [f"f{i}" for i in range(8)]
         targets = [f"obj/{name}.o" for name in sources]
+        targets[-1] = "obj/code_cache_resources/f7.o"
         template = root / "template"
         template.mkdir()
         for name in sources:
@@ -52,7 +62,7 @@ class Objects(unittest.TestCase):
         graph = ["rule cc", "  command = " + ("sccache " if cache else "") + "c++ -c $in -o $out",
                  "rule link", "  command = c++ $in -o $out",
                  "build obj/main.o: cc main.cc", "build unrelated: cc missing.cc"]
-        graph += [f"build obj/{name}.o: cc {name}.cc" for name in sources]
+        graph += [f"build {target}: cc {name}.cc" for name, target in zip(sources, targets)]
         graph += ["build chrome: link obj/main.o " + " ".join(targets)]
         (template / "build.ninja").write_text("\n".join(graph) + "\n")
         cmd = ["bash", "-ec", '. "$1"; engine_build "$2" 2 chrome', "_", TOOLS.parent / "engine/tree.sh"]
@@ -60,18 +70,21 @@ class Objects(unittest.TestCase):
             out = shutil.copytree(template, root / str(i))
             subprocess.run([*cmd, out], env=dict(env, ENGINE_SHARD=f"{i}/2"), check=True)
             self.assertFalse((out / "chrome").exists())
-            self.assertCountEqual([str(p.relative_to(out)) for p in out.glob("obj/*.o")],
+            self.assertFalse((out / targets[-1]).exists())
+            self.assertCountEqual([str(p.relative_to(out)) for p in out.glob("obj/**/*.o")],
                                   partition(targets + ["obj/main.o"], i, 2))
         final = shutil.copytree(template, root / "final")
         (final / "f0.cc").write_text("int f0() { return 2; }\n")
         if cache:
             subprocess.run(["sccache", "--zero-stats"], env=env, check=True, stdout=subprocess.DEVNULL)
         subprocess.run([*cmd, final], env=env, check=True)
+        self.assertTrue((final / targets[-1]).exists())
         subprocess.run([final / "chrome"], check=True)
         if cache:
             report = json.loads(subprocess.check_output(
                 ["sccache", "--show-stats", "--stats-format=json"], env=env))
-            self.assertEqual(sum(report["stats"]["cache_hits"]["counts"].values()), 8)
+            # The changed source and deferred map both need a real compile.
+            self.assertEqual(sum(report["stats"]["cache_hits"]["counts"].values()), 7)
 
 
 if __name__ == "__main__":
