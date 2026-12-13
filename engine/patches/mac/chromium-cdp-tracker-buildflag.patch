@@ -1,0 +1,26 @@
+Chromium 159 enables the CDP tracker on Mac, but the reporting target only
+builds its implementation when its reporting sources are present. Match
+chrome/browser/enterprise/connectors/reporting/BUILD.gn so DevTools does
+not link against missing symbols in ungoogled-chromium's configuration.
+
+--- a/components/enterprise/buildflags/BUILD.gn
++++ b/components/enterprise/buildflags/BUILD.gn
+@@ -5,5 +5,10 @@
+ import("//build/buildflag_header.gni")
+ import("//components/enterprise/buildflags/buildflags.gni")
+-
++import("//components/safe_browsing/buildflags.gni")
++
++_has_cdp_tracker =
++    enterprise_cdp_attribution &&
++    (enterprise_cloud_content_analysis || is_android || safe_browsing_mode == 1)
++
+ buildflag_header("buildflags") {
+   header = "buildflags.h"
+@@ -18,5 +23,5 @@
+     "ENTERPRISE_CACHE_ENCRYPTION=$enterprise_cache_encryption",
+     "ENTERPRISE_PROXY=$enterprise_proxy",
+-    "ENTERPRISE_CDP_ATTRIBUTION=$enterprise_cdp_attribution",
++    "ENTERPRISE_CDP_ATTRIBUTION=$_has_cdp_tracker",
+   ]
+ }

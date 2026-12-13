@@ -114,3 +114,4 @@ mac/chromium-core-page-tile.patch
 mac/chromium-core-page-screen.patch
 mac/chromium-core-page-own-display.patch
 mac/chromium-core-missed-frame-now.patch
+mac/chromium-cdp-tracker-buildflag.patch >=159
