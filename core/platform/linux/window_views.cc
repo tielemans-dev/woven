@@ -63,7 +63,6 @@
 #include "ui/gfx/geometry/rounded_corners_f.h"
 #include "ui/gfx/geometry/size_conversions.h"
 #include "ui/gfx/geometry/transform.h"
-#include "ui/gfx/x/atom_cache.h"
 #include "ui/gfx/x/connection.h"
 #include "ui/gfx/x/event.h"
 #include "ui/gfx/x/event_observer.h"
@@ -1058,10 +1057,11 @@ class WindowViews : public views::WidgetObserver,
   }
 
   void WindowManagerStateChanged() {
+    x11::Connection* connection = x11::Connection::Get();
     std::vector<x11::Atom> states;
-    x11::Connection::Get()->GetArrayProperty(window(), x11::GetAtom("_NET_WM_STATE"), &states);
+    connection->GetArrayProperty(window(), connection->GetAtom("_NET_WM_STATE"), &states);
     const bool full_screen =
-        std::ranges::contains(states, x11::GetAtom("_NET_WM_STATE_FULLSCREEN"));
+        std::ranges::contains(states, connection->GetAtom("_NET_WM_STATE_FULLSCREEN"));
     const bool ended = window_manager_full_screen_ && !full_screen;
     window_manager_full_screen_ = full_screen;
     if (!ended || !widget_->IsFullscreen()) {
@@ -1077,7 +1077,8 @@ class WindowViews : public views::WidgetObserver,
 
   void OnEvent(const x11::Event& event) override {
     if (auto* property = event.As<x11::PropertyNotifyEvent>()) {
-      if (property->window == window() && property->atom == x11::GetAtom("_NET_WM_STATE")) {
+      if (property->window == window() &&
+          property->atom == x11::Connection::Get()->GetAtom("_NET_WM_STATE")) {
         WindowManagerStateChanged();
       }
       return;
