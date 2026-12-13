@@ -75,7 +75,10 @@ gfx::Image SidePanel::icon() const {
   return icon_ ? icon_->image() : gfx::Image();
 }
 
-int SidePanel::SavedWidth() const {
+int SidePanel::ContentsWidth() const {
+  if (width_override_) {
+    return *width_override_;
+  }
   return browser()
       ->GetProfile()
       ->GetPrefs()
@@ -89,6 +92,26 @@ void SidePanel::SaveWidth(int width) {
   update.Get().Set(SidePanelEntryIdToString(SidePanelEntryId::kExtension), base::Value(width));
 }
 
+void SidePanel::OverrideContentsWidth(int width) {
+  SetWidthOverride(width);
+}
+
+void SidePanel::ResetContentsWidthOverride() {
+  SetWidthOverride(std::nullopt);
+}
+
+void SidePanel::SetWidthOverride(std::optional<int> width) {
+  if (!IsSidePanelShowing() || width_override_ == width) {
+    return;
+  }
+  width_override_ = width;
+  // Only a user resize writes the preference. A temporary resize must not
+  // move focus back to the page as a change of panel would.
+  if (Window* window = Window::ForBrowser(browser())) {
+    window->ReportSidePanelSoon();
+  }
+}
+
 void SidePanel::Close(SidePanelEntryHideReason reason, bool suppress_animations) {
   if (!IsSidePanelShowing()) {
     return;
@@ -98,6 +121,7 @@ void SidePanel::Close(SidePanelEntryHideReason reason, bool suppress_animations)
     entry->OnEntryWillHide(reason);
   }
   SetCurrentKey(std::nullopt);
+  width_override_.reset();
   Observe(nullptr);
   if (entry) {
     entry->OnEntryHidden();
@@ -173,6 +197,7 @@ void SidePanel::PopulateSidePanel(bool suppress_animations,
                                           : SidePanelEntryHideReason::kReplaced);
     previous->CacheView(std::move(view_));
   }
+  width_override_.reset();
   view_ = std::move(view);
   view_->SetProperty(views::kDetachedViewFocusManagerKey, window->widget()->GetFocusManager());
   if (GetActiveContextualRegistry()) {

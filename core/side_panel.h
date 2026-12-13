@@ -36,8 +36,11 @@ class SidePanel : public SidePanelUIBase,
   std::string extension_id() const;
   gfx::Image icon() const;
 
-  int SavedWidth() const;
+  int ContentsWidth() const;
   void SaveWidth(int width);
+
+  void OverrideContentsWidth(int width) override;
+  void ResetContentsWidthOverride() override;
 
   using SidePanelUI::Close;
   void Close(SidePanelEntryHideReason reason, bool suppress_animations) override;
@@ -64,12 +67,14 @@ class SidePanel : public SidePanelUIBase,
 
   void OnExtensionIconImageChanged(extensions::IconImage* image) override;
 
+  void SetWidthOverride(std::optional<int> width);
   void Changed();
 
   std::unique_ptr<extensions::ExtensionSidePanelManager> extensions_;
   std::unique_ptr<views::View> view_;
   std::unique_ptr<extensions::IconImage> icon_;
   std::string icon_extension_;
+  std::optional<int> width_override_;
 };
 
 }
