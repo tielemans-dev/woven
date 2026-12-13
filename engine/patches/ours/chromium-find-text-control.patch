@@ -1,0 +1,32 @@
+Keep the current input or textarea while Find owns the keyboard. An
+intermediate hit would otherwise clear the focused element and discard
+the return path when the full query has no matches. On a miss use the
+same cached selection as WebViewImpl::SetPageFocus, even when the page
+stayed key. A final hit still gets Blink's normal end-of-Find selection.
+
+--- a/third_party/blink/renderer/core/editing/finder/text_finder.cc
++++ b/third_party/blink/renderer/core/editing/finder/text_finder.cc
+@@ -326,4 +326,9 @@
+
+-  // Make sure no node is focused. See http://crbug.com/38700.
+-  OwnerFrame().GetFrame()->GetDocument()->ClearFocusedElement();
++  // A match while typing in Find may disappear on the next keystroke.
++  // Leave the text control in place until the final match takes focus.
++  Element* focused = GetFrame()->GetDocument()->FocusedElement();
++  if (!focused || !focused->IsTextControl() ||
++      GetFrame()->Selection().FrameIsFocusedAndActive()) {
++    OwnerFrame().GetFrame()->GetDocument()->ClearFocusedElement();
++  }
+
+@@ -464,2 +469,11 @@
+ void TextFinder::StopFindingAndClearSelection() {
++  // A miss cleared the caret too. Only restore the still-focused control
++  // if the user hasn't made another selection while Find was open.
++  if (!ActiveMatch() && GetFrame() && OwnerFrame().IsFocused() &&
++      GetFrame()->Selection().GetSelectionInDomTree().IsNone()) {
++    Element* focused = GetFrame()->GetDocument()->FocusedElement();
++    if (focused && focused->IsTextControl()) {
++      focused->UpdateSelectionOnFocus(SelectionBehaviorOnFocus::kRestore);
++    }
++  }
+   CancelPendingScopingEffort();
