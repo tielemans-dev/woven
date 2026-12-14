@@ -2,3 +2,13 @@ switch-frames #2248 2026-11-25 the page area showed no page through a switch
 media #3354 2026-11-19 the pointer on the Mini Player didn't bring its scrim
 arrange-order #3993 2026-11-23 turning on a file for 300 things made a task of
 arrange-order #3993 2026-11-23 a width change with a file for 300 things made a task of
+arrange-card #4956 2026-12-09 the Boost's card wasn't drawn
+arrange #4956 2026-12-09 the Boost's card wasn't drawn
+boosts #4956 2026-12-09 the Boost's card wasn't drawn
+calls #4956 2026-12-09 the call's question wasn't drawn
+media #4956 2026-12-09 the call's question wasn't drawn
+devices #4956 2026-12-09 the HID chooser's card wasn't drawn
+mcp #4956 2026-12-09 the client's card wasn't drawn
+pair #4956 2026-12-09 the PIN prompt's card wasn't drawn
+rules #4956 2026-12-09 the card of the task that holds the held tab wasn't drawn
+safe-start #4956 2026-12-09 the safe-start card's Turn Back On wasn't drawn
