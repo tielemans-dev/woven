@@ -90,6 +90,8 @@ env:
   SCCACHE_REGION: auto
   # The benchmark starts cold, including when a regular build just populated the bucket.
   SCCACHE_S3_KEY_PREFIX: ${{ inputs.parallel == 'benchmark' && format('benchmark/{0}/', github.run_id) || '' }}
+  # A final link can outlast sccache's 10-minute idle timer and reset the stats.
+  SCCACHE_IDLE_TIMEOUT: ${{ inputs.parallel == 'benchmark' && '21600' || '' }}
 
 concurrency:
   group: >-

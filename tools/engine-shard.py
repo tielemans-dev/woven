@@ -12,11 +12,13 @@ def partition(inputs, index, count):
         raise ValueError("invalid engine shard")
     # Only GN object outputs. Inputs also include sources, SDK files, generators,
     # archives and host binaries. Let the builder follow all prerequisites itself.
-    # WebUI code-cache maps pull in the code cache generator and most of Blink.
-    # Leave these few generated objects to the final build, which needs both anyway.
+    # WebUI code-cache maps and their desktop consumer both pull in the code
+    # cache generator and most of Blink. Leave them to the final build. Windows
+    # cross-builds (.obj) don't generate a WebUI cache for the desktop consumer.
     # Hash paths independently so a graph difference can't shift other assignments.
     objects = {p for p in inputs if re.fullmatch(r"obj/[\w./+-]+\.(?:o|obj)", p)
-               and ".." not in p.split("/") and "/code_cache_resources/" not in p}
+               and ".." not in p.split("/") and "/code_cache_resources/" not in p
+               and p != "obj/chrome/browser/ui/webui/util/impl/webui_util_desktop.o"}
     return sorted(p for p in objects if int(hashlib.sha256(p.encode()).hexdigest(), 16) % count == index)
 
 

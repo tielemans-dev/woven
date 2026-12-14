@@ -25,7 +25,7 @@ For a new major, dispatch **Engine** on the same commit once each for `engine-li
 - `parallel=build` uses the ordinary cache, Mac tree and publication rules. The two Linux-hosted targets can still continue after a timeout. Those retries go straight to the full build.
 - `parallel=serial` is the default. Schedules, pushes and incremental builds need no extra runners.
 
-Linux and Windows each use eight Ubuntu workers. Mac uses ten shards with at most five running at once. Each worker prepares the pinned source, checks remote sccache with the generated compiler flags, then builds a stable share of the requested binaries' object files. Prerequisites can overlap. Workers leave WebUI code-cache maps to the final runner so they avoid repeatedly linking the generator and building most of Blink.
+Linux and Windows each use eight Ubuntu workers. Mac uses ten shards with at most five running at once. Each worker prepares the pinned source, checks remote sccache with the generated compiler flags, then builds a stable share of the requested binaries' object files. Prerequisites can overlap. Workers leave WebUI code-cache maps and the desktop utility that consumes them to the final runner so they avoid repeatedly linking the generator and building most of Blink.
 
 A worker that reaches its time budget must show remote cache progress with zero errors. A completed worker can warn on up to one cache read or write error per 1,000 successful writes. Cache timeouts and compiler failures still fail the worker. Only the final runner requests the full binaries. It rebuilds missing objects, links, tests where applicable and packages as usual.
 
