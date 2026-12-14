@@ -236,12 +236,12 @@ TEST(SecureConnectionsRuleTest, AnEntryBuiltWithoutASiteNamesNone) {
 }
 
 TEST(SecureConnectionsRuleTest, AProfileThatNeverChoseWarnsByTheEnginesDefaults) {
-  EXPECT_EQ(features::kHttpsUpgrades.default_state, base::FEATURE_ENABLED_BY_DEFAULT);
-  EXPECT_EQ(features::kHttpsFirstBalancedMode.default_state, base::FEATURE_ENABLED_BY_DEFAULT);
-  EXPECT_EQ(features::kHttpsFirstBalancedModeAutoEnable.default_state,
+  EXPECT_EQ(features::kHttpsUpgrades.GetDefaultState(), base::FEATURE_ENABLED_BY_DEFAULT);
+  EXPECT_EQ(features::kHttpsFirstBalancedMode.GetDefaultState(), base::FEATURE_ENABLED_BY_DEFAULT);
+  EXPECT_EQ(features::kHttpsFirstBalancedModeAutoEnable.GetDefaultState(),
             base::FEATURE_ENABLED_BY_DEFAULT);
-  EXPECT_EQ(features::kHttpsFirstModeIncognito.default_state, base::FEATURE_ENABLED_BY_DEFAULT);
-  EXPECT_EQ(security_interstitials::features::kHttpsFirstDialogUi.default_state,
+  EXPECT_EQ(features::kHttpsFirstModeIncognito.GetDefaultState(), base::FEATURE_ENABLED_BY_DEFAULT);
+  EXPECT_EQ(security_interstitials::features::kHttpsFirstDialogUi.GetDefaultState(),
             base::FEATURE_ENABLED_BY_DEFAULT);
 }
 
