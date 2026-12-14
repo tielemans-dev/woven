@@ -277,7 +277,17 @@ jobs:
             -f profile="$ENGINE_PROFILE" -f resume="$NEXT" | tee -a "$GITHUB_STEP_SUMMARY"
       - if: always()
         name: sccache stats
-        run: . engine/tree.sh && sccache_summary "$ILO_ENGINE_ROOT/linux/src/out/Default/args.gn"
+        shell: bash
+        run: |
+          . engine/tree.sh
+          sccache_summary "$ILO_ENGINE_ROOT/linux/src/out/Default/args.gn"
+          # The test build resets the counters before the post-job report.
+          if [ -n "$SCCACHE_S3_KEY_PREFIX" ]; then
+            sccache --show-stats --stats-format=json |
+              jq -ce '.stats | {compile_requests, cache_hits, cache_writes, cache_read_errors,
+                cache_write_errors, cache_timeouts, compile_fails}' ||
+              echo "::warning::Could not log the Linux engine cache counters."
+          fi
       - name: Test the core
         run: tools/engine-budget.sh engine/linux/test.sh "$ILO_ENGINE_ROOT/linux"
       - id: core
