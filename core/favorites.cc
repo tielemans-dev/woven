@@ -187,6 +187,9 @@ void Regroup(State& state) {
       made.stacked = from->stacked;
       made.name = from->name;
       made.icon = from->icon;
+      if (from->tabs.size() == tabs.size()) {
+        made.layout = from->layout;
+      }
       if (from->shares.size() == tabs.size()) {
         made.shares = from->shares;
       }
@@ -719,14 +722,7 @@ void Favorites::Remove(bc_id tab) {
   }
   std::erase(state.tabs, tab);
   if (SplitView* split = SplitHolding(state.splits, tab)) {
-    std::erase(split->tabs, tab);
-    split->shares.clear();
-    if (split->expanded == tab) {
-      split->expanded = 0;
-    }
-    if (split->focused == tab) {
-      split->focused = 0;
-    }
+    split->Remove(tab);
     if (split->tabs.size() < 2) {
       for (bc_id left : split->tabs) {
         state.favs.at(left).group = 0;
@@ -907,12 +903,7 @@ void Favorites::Separate(bc_id tab) {
     if (!split) {
       continue;
     }
-    std::erase(split->tabs, each);
-    split->shares.clear();
-    split->expanded = 0;
-    if (split->focused == each) {
-      split->focused = 0;
-    }
+    split->Remove(each);
     const bc_id last = split->tabs.back();
     state.favs.at(each).group = 0;
     if (split->tabs.size() < 2) {
@@ -952,7 +943,16 @@ bool Favorites::SetStacked(bc_id tab, bool stacked) {
   if (!split) {
     return false;
   }
-  split->stacked = stacked;
+  split->RotateTo(stacked);
+  ReportChanged();
+  return true;
+}
+
+bool Favorites::SetSplitLayout(bc_id tab, std::string layout) {
+  SplitView* split = SplitHolding(Get().splits, tab);
+  if (!split || !split->SetLayout(std::move(layout))) {
+    return false;
+  }
   ReportChanged();
   return true;
 }
@@ -975,7 +975,9 @@ bool Favorites::SetExpanded(bc_id tab, bool expanded) {
   if (!split) {
     return false;
   }
-  split->shares.clear();
+  if (split->layout.empty()) {
+    split->shares.clear();
+  }
   split->expanded = expanded ? tab : 0;
   ReportChanged();
   return true;
@@ -1066,8 +1068,10 @@ void Favorites::RestoreSplit(SplitView split) {
   if (!std::ranges::contains(split.tabs, split.expanded)) {
     split.expanded = 0;
   }
-  if (!ScaledShares(split.shares, split.tabs.size())) {
-    split.shares.clear();
+  split.shares =
+      ScaledShares(std::move(split.shares), split.tabs.size()).value_or(std::vector<double>());
+  if (!split.SetLayout(split.layout)) {
+    split.layout.clear();
   }
   state.splits.push_back(std::move(split));
   ReportChanged();

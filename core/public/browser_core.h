@@ -938,6 +938,13 @@ typedef struct bc_host {
                             const char* password);
   // |blocked| is how many pop-ups the page's blocker holds; 0 once they're opened or gone.
   void (*tab_popups_blocked)(void* context, bc_id tab, size_t blocked);
+  // Called on the main thread only for tabs due to expire. Never calls back into the core.
+  bool (*tab_has_draft)(void* context, bc_id tab);
+  // The profile that owned each entry at close time, even if its Space has since moved.
+  void (*archive_with_profiles)(void* context,
+                                const bc_archived_tab* tabs,
+                                const bc_id* profiles,
+                                size_t count);
 } bc_host;
 
 // Call it once, on the main thread; it runs the main run loop.
@@ -997,6 +1004,11 @@ typedef struct bc_api {
   // Off by default; set_restore_pinned_urls changes it for the next launch.
   bool (*restore_pinned_urls)(void);
   void (*set_restore_pinned_urls)(bool restore);
+  // An empty string for a straight row or column. Mixed splits in prefix order use H for
+  // left/right, V for top/bottom and a dot per pane. The weights are fractions of total area.
+  size_t (*tab_split_layout)(bc_id tab, char* out, size_t capacity);
+  bool (*tab_set_split_layout)(bc_id tab, const char* layout);
+  bool (*tab_split_beside)(bc_id tab, bc_id with, bool before, bool stacked);
 } bc_api;
 
 BC_EXPORT const bc_api* bc_get_api(uint32_t* size);

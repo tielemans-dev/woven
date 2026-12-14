@@ -40,6 +40,9 @@ const bc_api* bc_get_api(uint32_t* size) {
       .agent_use_page_tool = &browser_core::api::AgentUsePageTool,
       .restore_pinned_urls = &browser_core::api::RestorePinnedUrls,
       .set_restore_pinned_urls = &browser_core::api::SetRestorePinnedUrls,
+      .tab_split_layout = &browser_core::api::TabSplitLayout,
+      .tab_set_split_layout = &browser_core::api::TabSetSplitLayout,
+      .tab_split_beside = &browser_core::api::TabSplitBeside,
   };
   if (size) {
     *size = sizeof(kApi);

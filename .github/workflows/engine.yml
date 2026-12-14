@@ -1,5 +1,5 @@
 name: Engine
-run-name: Verify Find caret on Chromium 158
+run-name: Verify Woven Desktop on Chromium 158
 on:
   workflow_dispatch:
     inputs:
@@ -19,30 +19,27 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: verify-find-caret-7d8b10af
+  group: verify-woven-desktop-158-7d8b10af
   cancel-in-progress: false
 env:
   ENGINE_PROFILE: official
   ILO_SCCACHE: '0'
 
 jobs:
-  mac-build-1:
-    if: github.event_name == 'workflow_dispatch' && inputs.job == 'engine-mac' && inputs.runner == 'github' && inputs.profile == 'official'
+  verify-desktop:
+    if: github.ref == 'refs/heads/ci/verify-woven-desktop-158-7d8b10af' && github.event_name == 'workflow_dispatch' && inputs.job == 'engine-mac' && inputs.runner == 'github' && inputs.profile == 'official'
     runs-on: macos-26
     timeout-minutes: 358
     permissions:
       contents: read
       actions: read
     env:
-      STAGE: 1
       FROM_RUN: '48440902445'
       FROM_NAME: engine-mac-tree-158.0.8127.107
-    outputs: &mac_outputs
-      finished: ${{ steps.stage.outputs.finished }}
-    defaults: &mac_defaults
+    defaults:
       run:
         shell: bash
-    steps: &mac_steps
+    steps:
       - run: echo "start=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
@@ -68,41 +65,33 @@ jobs:
           brew install -q ninja go esbuild typescript coreutils uv node >/dev/null
           xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
 
-      - id: tree
-        name: Find the tree
+      - name: Require Chromium 158 and the verified source changes
         run: |
-          version=$(git config -f engine/pins.ini chromium.version)
-          echo "name=find-caret-checkpoint-$version" >> "$GITHUB_OUTPUT"
-          if [ "$STAGE" != 1 ]; then
-            printf 'run=%s\nfrom=%s\n' "$GITHUB_RUN_ID" "find-caret-checkpoint-$version" | tee -a "$GITHUB_OUTPUT"
-          else
-            printf 'run=%s\nfrom=%s\n' "$FROM_RUN" "$FROM_NAME" | tee -a "$GITHUB_OUTPUT"
-          fi
-      - if: ${{ steps.tree.outputs.run != '' }}
+          test "$(git config -f engine/pins.ini chromium.version)" = 158.0.8127.107
+          grep -q 'HadUserEdits()' core/auto_archive.cc
+          grep -q 'tab_has_draft' core/auto_archive.cc
+          grep -q 'tab_split_beside' core/api_table.cc
+      - name: Restore the cached Chromium 158 tree
         uses: actions/download-artifact@v4
         with:
-          name: ${{ steps.tree.outputs.from }}
+          name: ${{ env.FROM_NAME }}
           path: ${{ runner.temp }}/tree
-          run-id: ${{ steps.tree.outputs.run }}
+          run-id: ${{ env.FROM_RUN }}
           github-token: ${{ github.token }}
-      - if: ${{ steps.tree.outputs.run != '' }}
+      - name: Check the cached engine
         run: |
           mkdir -p /Users/runner/work/ilo && ln -sfn "$GITHUB_WORKSPACE" /Users/runner/work/ilo/ilo
           zstd -dc "$RUNNER_TEMP/tree/tree.tar.zst" | tar -xf - -C engine
           rm -rf "$RUNNER_TEMP/tree"
           version=$(git config -f engine/pins.ini chromium.version)
           built=$(sed -n 's/^[A-Z]*=//p' engine/.deps/src/chrome/VERSION | paste -sd. -)
-          [ "${built%%.*}" = "${version%%.*}" ] ||
-            { echo "::error::The tree has Chromium $built and pins.ini names $version, of another major."; exit 1; }
-          [ "$built" = "$version" ] ||
-            echo "::notice::The tree has Chromium $built, which engine/setup.sh update brings to $version in place."
+          test "$built" = "$version"
           cat engine/.deps/tree.txt
           pgo=$(cat engine/.deps/src/chrome/build/mac-arm.pgo.txt)
           mkdir -p engine/.deps/downloads
           ln -f "engine/.deps/src/chrome/build/pgo_profiles/$pgo" "engine/.deps/downloads/$pgo"
 
-      - id: stage
-        name: Build
+      - name: Build
         env:
           NINJA_STATUS: '[%f/%t] '
           BUILD_JOBS: '4'
@@ -113,175 +102,33 @@ jobs:
           log=$RUNNER_TEMP/ninja.log
           (
             while sleep 600; do
-              echo "$(date -u +%H:%MZ) stage $STAGE: $(grep -ao '^\[[0-9]*/[0-9]*\]' "$log" | tail -1)" |
+              echo "$(date -u +%H:%MZ) build: $(grep -ao '^\[[0-9]*/[0-9]*\]' "$log" | tail -1)" |
                 tee -a "$GITHUB_STEP_SUMMARY"
             done
           ) &
           sampler=$!
           status=0
-          gtimeout -k 5m -s INT $(( start + 315 * 60 - $(date +%s) )) engine/build.sh >"$log" 2>&1 || status=$?
+          gtimeout -k 5m -s INT $(( start + 333 * 60 - $(date +%s) )) engine/build.sh >"$log" 2>&1 || status=$?
           kill "$sampler" || true
           steps=$(grep -ao '^\[[0-9]*/[0-9]*\]' "$log" | tail -1 || true)
-          case $status in
-          0) finished=true ;;
-          124) finished=false ;;
-          *)
+          if [ "$status" != 0 ]; then
             grep -a -B2 -A20 -m3 '^FAILED' "$log" || tail -50 "$log"
             exit "$status"
-            ;;
-          esac
-          echo "Stage $STAGE: $steps, finished: $finished" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "finished=$finished" >> "$GITHUB_OUTPUT"
-          printf 'commit=%s\nchromium=%s\nstage=%s of run %s\nfinished=%s\n' "$GITHUB_SHA" \
-            "$(git config -f engine/pins.ini chromium.version)" "$STAGE" "$GITHUB_RUN_ID" "$finished" \
-            >engine/.deps/tree.txt
-
-      - if: steps.stage.outputs.finished == 'true'
+          fi
+          echo "Build at $GITHUB_SHA: $steps" | tee -a "$GITHUB_STEP_SUMMARY"
+          cmp core/public/browser_core.h engine/.deps/src/out/Release/browser_core.h.built
+          test -d engine/.deps/src/out/Release/Chromium.app
+      - name: Package the test engine
         run: |
           mkdir -p "$RUNNER_TEMP/engine"
           archive=$RUNNER_TEMP/engine/Chromium-mac-arm64.tar.xz
           tar -cJf "$archive" --no-mac-metadata --options xz:threads=0 -C engine/.deps/src/out/Release Chromium.app browser_core.h.built
           shasum -a 256 "$archive" | cut -d' ' -f1 >"$archive.sha256"
-      - if: steps.stage.outputs.finished == 'true'
+      - name: Save the verification artifact
         uses: actions/upload-artifact@v4
         with:
           name: engine-mac
           path: ${{ runner.temp }}/engine
+          if-no-files-found: error
           retention-days: 7
           compression-level: 0
-
-      - if: steps.stage.outputs.finished == 'false'
-        run: |
-          tar -C engine -cf - --exclude .deps/downloads .deps | zstd -3 -T0 -q -o "$RUNNER_TEMP/tree.tar.zst"
-          ls -l "$RUNNER_TEMP/tree.tar.zst"
-      - if: steps.stage.outputs.finished == 'false'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.tree.outputs.name }}
-          path: ${{ runner.temp }}/tree.tar.zst
-          retention-days: 1
-          compression-level: 0
-          overwrite: true
-
-  mac-build-2:
-    needs: mac-build-1
-    if: needs.mac-build-1.outputs.finished != 'true'
-    runs-on: macos-26
-    timeout-minutes: 358
-    permissions: { contents: read, actions: read }
-    env: { STAGE: 2 }
-    outputs: *mac_outputs
-    defaults: *mac_defaults
-    steps: *mac_steps
-
-  mac-build-3:
-    needs: mac-build-2
-    if: needs.mac-build-2.outputs.finished != 'true'
-    runs-on: macos-26
-    timeout-minutes: 358
-    permissions: { contents: read, actions: read }
-    env: { STAGE: 3 }
-    outputs: *mac_outputs
-    defaults: *mac_defaults
-    steps: *mac_steps
-
-  mac-build-4:
-    needs: mac-build-3
-    if: needs.mac-build-3.outputs.finished != 'true'
-    runs-on: macos-26
-    timeout-minutes: 358
-    permissions: { contents: read, actions: read }
-    env: { STAGE: 4 }
-    outputs: *mac_outputs
-    defaults: *mac_defaults
-    steps: *mac_steps
-
-  mac-build-5:
-    needs: mac-build-4
-    if: needs.mac-build-4.outputs.finished != 'true'
-    runs-on: macos-26
-    timeout-minutes: 358
-    permissions: { contents: read, actions: read }
-    env: { STAGE: 5 }
-    outputs: *mac_outputs
-    defaults: *mac_defaults
-    steps: *mac_steps
-
-  mac-build-6:
-    needs: mac-build-5
-    if: needs.mac-build-5.outputs.finished != 'true'
-    runs-on: macos-26
-    timeout-minutes: 358
-    permissions: { contents: read, actions: read }
-    env: { STAGE: 6 }
-    outputs: *mac_outputs
-    defaults: *mac_defaults
-    steps: *mac_steps
-
-  mac-build-7:
-    needs: mac-build-6
-    if: needs.mac-build-6.outputs.finished != 'true'
-    runs-on: macos-26
-    timeout-minutes: 358
-    permissions: { contents: read, actions: read }
-    env: { STAGE: 7 }
-    outputs: *mac_outputs
-    defaults: *mac_defaults
-    steps: *mac_steps
-
-  mac-build-8:
-    needs: mac-build-7
-    if: needs.mac-build-7.outputs.finished != 'true'
-    runs-on: macos-26
-    timeout-minutes: 358
-    permissions: { contents: read, actions: read }
-    env: { STAGE: 8 }
-    outputs: *mac_outputs
-    defaults: *mac_defaults
-    steps: *mac_steps
-
-
-  verify-caret:
-    needs: [mac-build-1, mac-build-2, mac-build-3, mac-build-4, mac-build-5, mac-build-6, mac-build-7, mac-build-8]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && needs.mac-build-1.result == 'success' }}
-    runs-on: macos-26
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: engine-mac
-          path: ${{ runner.temp }}/engine
-      - name: Verify the Mac engine and its header
-        run: |
-          archive="$RUNNER_TEMP/engine/Chromium-mac-arm64.tar.xz"
-          test "$(shasum -a 256 "$archive" | cut -d' ' -f1)" = "$(cat "$archive.sha256")"
-          out=engine/.deps/src/out/Release
-          mkdir -p "$out"
-          tar -xf "$archive" -C "$out"
-          cmp "$out/browser_core.h.built" core/public/browser_core.h
-      - run: rustup update stable --no-self-update
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            app/target
-          key: check-mac-${{ hashFiles('app/Cargo.lock', 'app/setup.sh', 'app/patches/**') }}
-          restore-keys: check-mac-
-      - name: Build Woven against the patched engine
-        working-directory: app
-        run: |
-          ./setup.sh
-          test .deps/Chromium.app -ef ../engine/.deps/src/out/Release/Chromium.app
-          ./build.sh
-      - name: Verify typing at the original caret
-        working-directory: app
-        shell: bash
-        run: |
-          ./check.sh find-caret | tee "$RUNNER_TEMP/caret.log"
-          grep -F 'ok: typing resumes at the same caret' "$RUNNER_TEMP/caret.log"
-      - if: failure()
-        run: tail -120 app/build/check/find-caret.log || true

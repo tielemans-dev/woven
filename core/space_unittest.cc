@@ -213,6 +213,29 @@ TEST_F(SpaceTest, AFolderMovesWholeAndInOrderToTheBottomOfThePinnedTabs) {
   EXPECT_TRUE(home_->NodeOf(7)->position.LessThan(home_->NodeOf(docs_)->position));
 }
 
+TEST_F(SpaceTest, AnExistingSplitCanTakeASecondAxisWithoutLosingItsTabs) {
+  FillToday();
+  ASSERT_TRUE(work_->Split(12, 11, GURL()));
+  ASSERT_TRUE(work_->SetShares(11, {3, 2}));
+  ASSERT_TRUE(work_->Split(13, 12, GURL(), false, true));
+  EXPECT_EQ(work_->SplitLayout(11), "H.V..");
+  EXPECT_EQ(work_->Shares(12), (std::vector<double>{0.6, 0.2, 0.2}));
+  ASSERT_TRUE(work_->Split(14, 11, GURL(), false, true));
+  EXPECT_EQ(work_->Panes(11), (Rows{11, 14, 12, 13}));
+  EXPECT_EQ(work_->today(), (Rows{11, 14, 12, 13, 15}));
+  EXPECT_FALSE(work_->Split(15, 11, GURL()));
+  EXPECT_FALSE(work_->SetSplitLayout(11, "H.V.."));
+  EXPECT_EQ(work_->SplitLayout(13), "HV..V..");
+  work_->Separate(12);
+  EXPECT_EQ(work_->today(), (Rows{11, 14, 13, 12, 15}));
+  EXPECT_EQ(work_->SplitLayout(11), "HV...");
+  EXPECT_EQ(work_->Shares(11), (std::vector<double>{0.3, 0.3, 0.4}));
+  work_->Remove(11);
+  EXPECT_EQ(work_->Panes(13), (Rows{14, 13}));
+  EXPECT_EQ(work_->Shares(13), (std::vector<double>{0.6, 0.4}));
+  EXPECT_TRUE(work_->SplitLayout(13).empty());
+}
+
 TEST_F(SpaceTest, ASplitsNameAndIconAreItsOwnAndGoWithIt) {
   Fill();
   EXPECT_TRUE(work_->SetSplitName(4, "Reading"));

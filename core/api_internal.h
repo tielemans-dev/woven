@@ -46,6 +46,9 @@ bool AgentUsePageTool(const char* agent,
                       void* context);
 bool RestorePinnedUrls();
 void SetRestorePinnedUrls(bool restore);
+size_t TabSplitLayout(bc_id tab, char* out, size_t capacity);
+bool TabSetSplitLayout(bc_id tab, const char* layout);
+bool TabSplitBeside(bc_id tab, bc_id with, bool before, bool stacked);
 
 void ClosePictureInPicture(content::WebContents* contents);
 gfx::Rect ToRect(bc_rect rect);

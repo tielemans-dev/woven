@@ -15,10 +15,12 @@
 #include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
 #include "base/timer/wall_clock_timer.h"
+#include "browser_core/agent_session.h"
 #include "browser_core/archive_rule.h"
 #include "browser_core/downloads.h"
-#include "browser_core/profiles.h"
+#include "browser_core/handed.h"
 #include "browser_core/host.h"
+#include "browser_core/profiles.h"
 #include "browser_core/session.h"
 #include "browser_core/space.h"
 #include "browser_core/sync_spaces.h"
@@ -30,6 +32,8 @@
 #include "chrome/browser/profiles/profile_keyed_service_factory.h"
 #include "chrome/browser/profiles/profile_manager.h"
 #include "components/keyed_service/core/keyed_service.h"
+#include "components/performance_manager/public/graph/page_node.h"
+#include "components/performance_manager/public/performance_manager.h"
 #include "components/pref_registry/pref_registry_syncable.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/web_contents.h"
@@ -128,7 +132,7 @@ void ForEachUnseen(base::FunctionRef<void(bc_id, Tab*, base::Time)> each) {
         archive_rule::InSpace(space->agent().has_value(), ArchiveAfter(*space));
     for (bc_id id : std::vector<bc_id>(space->today())) {
       Tab* tab = Tab::Get(id);
-      if (!tab || Window::Showing(id)) {
+      if (!tab || Window::Showing(id) || Window::Picturing(id)) {
         continue;
       }
       auto shown = elsewhere.find(id);
@@ -152,6 +156,31 @@ void NoteChanged() {
   }
 }
 
+bool CanArchive(const Tab& tab) {
+  const bool held = IsHeld(tab.id()) || handed::Of(tab.id()) ||
+                    (Host().tab_has_draft && Host().tab_has_draft(Host().context, tab.id()));
+  content::WebContents* contents = tab.web_contents();
+  if (!contents) {
+    return !tab.waiting_for_profile() && archive_rule::CanArchive({.held = held});
+  }
+  auto page = performance_manager::PerformanceManager::GetPrimaryPageNodeForWebContents(contents);
+  if (!page) {
+    return false;
+  }
+  const Tab::Captures capture = tab.captures();
+  return archive_rule::CanArchive({
+      .edited = page->HadUserEdits(),
+      .asks_before_leaving = tab.AsksBeforeLeaving(),
+      .in_call = page->UsesWebRTC(),
+      .recording =
+          capture.camera || capture.microphone || capture.screen || contents->IsBeingCaptured(),
+      .audible = contents->IsCurrentlyAudible(),
+      .picture_in_picture =
+          contents->HasPictureInPictureVideo() || contents->HasPictureInPictureDocument(),
+      .held = held,
+  });
+}
+
 void ArchiveDue() {
   if (browser_shutdown::IsTryingToQuit()) {
     return;
@@ -163,7 +192,7 @@ void ArchiveDue() {
       return;
     }
     tab->set_last_seen(now);
-    if (!tab->web_contents() || !tab->web_contents()->IsCurrentlyAudible()) {
+    if (CanArchive(*tab)) {
       due.push_back(id);
     }
   });
@@ -175,8 +204,11 @@ void ArchiveDue() {
     if (at > now) {
       return;
     }
-    content::WebContents* page = Tab::FromId(window->selected());
-    if (page && page->IsCurrentlyAudible()) {
+    const Space* space = Space::FromId(window->space());
+    if (space && std::ranges::any_of(space->today(), [](bc_id id) {
+          const Tab* tab = Tab::Get(id);
+          return tab && !CanArchive(*tab);
+        })) {
       window->set_inactive_since(now);
     } else {
       little.push_back(window->id());
