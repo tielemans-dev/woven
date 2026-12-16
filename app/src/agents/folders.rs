@@ -350,7 +350,7 @@ mod tests {
         let (root, before) = folder("replaced");
         let mut folders = Folders::default();
         folders.add(Row::Change, before.clone());
-        std::fs::remove_dir(&root).unwrap();
+        std::fs::rename(&root, root.with_file_name("replaced-original")).unwrap();
         std::fs::create_dir(&root).unwrap();
         let after = Granted::at_for_test(root.clone());
         assert_ne!(before, after, "a new folder at the same path");
