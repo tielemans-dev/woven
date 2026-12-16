@@ -90,7 +90,6 @@ pub struct Launch {
     pub instructions: String,
     pub tools: Vec<String>,
     pub wall: Option<Arc<Wall>>,
-    pub reads: Vec<PathBuf>,
     pub pictures: Vec<super::picture::Picture>,
 }
 
@@ -105,6 +104,7 @@ pub enum Out {
     Walled(Result<(), WallRefused>),
     Refused(String),
     Kept(Vec<super::model::Item>),
+    UsageChanged,
     Swept(Result<leftovers::Swept, leftovers::SweepFailed>),
 }
 
@@ -139,14 +139,14 @@ impl Running {
     pub fn say_with(&mut self, text: &str, pictures: &[Picture]) -> std::io::Result<()> {
         match self {
             Running::Program(process) => process.say_with(text, pictures),
-            Running::Loop(looped) => looped.say(text),
+            Running::Loop(looped) => looped.say_with(text,pictures),
         }
     }
 
     pub fn steer(&mut self, text: &str, pictures: &[Picture]) -> std::io::Result<bool> {
         match self {
             Running::Program(process) => process.steer(text, pictures),
-            Running::Loop(looped) => looped.steer(text),
+            Running::Loop(looped) => looped.steer(text,pictures),
         }
     }
 

@@ -22,8 +22,8 @@ impl Bar {
         }
     }
 
-    pub(crate) fn navigate(&self, tab: u64, url: &str, typed: &str) {
-        _ = bc_safe::tab_navigate_typed(tab, url, typed);
+    pub(crate) fn navigate(&self, tab: u64, url: &str, typed: &str) -> bool {
+        bc_safe::tab_navigate_typed(tab, url, typed).is_some()
     }
 
     pub(crate) fn run_task_at_rest(
@@ -81,6 +81,7 @@ fn start_thread(
             tier,
             model: model.clone(),
             effort: effort.map(String::from),
+            speed: None,
             pages: files.pages.clone(),
             files: browser::agents::files::Picked {
                 pages: Vec::new(),

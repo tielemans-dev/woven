@@ -3,7 +3,7 @@ use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::extensions::Extension;
-use super::found::{Address, Found, FromProfile, Node, Page, Space, SpaceFrom, Tab};
+use super::found::{Address, Failed, Found, FromProfile, Node, Page, Space, SpaceFrom, Tab};
 use super::sources::{Family, Profile, Source};
 use super::{chromium, firefox, safari};
 
@@ -127,12 +127,22 @@ pub fn read(source: &Source, picked: &[Kind], now: SystemTime) -> Result<Found, 
     let mut found = Found::default();
     let wants = |kind| picked.contains(&kind);
     let sidebar = super::sidebar::has(source);
-    if sidebar
-        && [Kind::Spaces, Kind::OpenTabs, Kind::Favorites]
-            .iter()
-            .any(|kind| wants(*kind))
-        && let Some(mut sidebar) = super::sidebar::read(source)?
-    {
+    let from_sidebar: Vec<Kind> = [Kind::Spaces, Kind::OpenTabs, Kind::Favorites]
+        .into_iter()
+        .filter(|kind| wants(*kind))
+        .collect();
+    let read_sidebar = match sidebar && !from_sidebar.is_empty() {
+        false => None,
+        true => match super::sidebar::read(source) {
+            Ok(read) => read,
+            Err(ReadError::NoAccess) => return Err(ReadError::NoAccess),
+            Err(ReadError::Failed(error)) => {
+                fail(&mut found, None, &from_sidebar, &error);
+                None
+            }
+        },
+    };
+    if let Some(mut sidebar) = read_sidebar {
         keep_spaces(&mut sidebar, picked);
         found.spaces = sidebar.spaces;
         found.link_rules = sidebar.link_rules;
@@ -152,11 +162,24 @@ pub fn read(source: &Source, picked: &[Kind], now: SystemTime) -> Result<Found, 
     let picked: Vec<Kind> = (picked.iter().copied())
         .filter(|kind| !sidebar || *kind != Kind::OpenTabs)
         .collect();
+    let family = source.browser.family;
     for profile in &source.profiles {
-        let read = match source.browser.family {
-            Family::Chromium => chromium::read(&profile.path, &picked, since)?,
-            Family::Firefox => firefox::read(&profile.path, &picked, since)?,
-            Family::Safari => safari::read(&profile.path, &picked, since)?,
+        let read = match read_profile(family, &profile.path, &picked, since) {
+            Ok(read) => read,
+            Err(ReadError::NoAccess) => return Err(ReadError::NoAccess),
+            Err(ReadError::Failed(_)) => {
+                let mut read = Read::default();
+                for kinds in apart(&picked) {
+                    match read_profile(family, &profile.path, &kinds, since) {
+                        Ok(more) => read.add(more),
+                        Err(ReadError::NoAccess) => return Err(ReadError::NoAccess),
+                        Err(ReadError::Failed(error)) => {
+                            fail(&mut found, Some(&profile.name), &kinds, &error)
+                        }
+                    }
+                }
+                read
+            }
         };
         let from = from(profile);
         if !read.pinned.is_empty() || !read.today.is_empty() {
@@ -194,6 +217,44 @@ pub fn read(source: &Source, picked: &[Kind], now: SystemTime) -> Result<Found, 
     Ok(found)
 }
 
+fn read_profile(
+    family: Family,
+    path: &Path,
+    picked: &[Kind],
+    since: SystemTime,
+) -> Result<Read, ReadError> {
+    match family {
+        Family::Chromium => chromium::read(path, picked, since),
+        Family::Firefox => firefox::read(path, picked, since),
+        Family::Safari => safari::read(path, picked, since),
+    }
+}
+
+fn apart(picked: &[Kind]) -> Vec<Vec<Kind>> {
+    let together = [Kind::Bookmarks, Kind::ReadingList];
+    let mut kinds: Vec<Vec<Kind>> = (picked.iter())
+        .filter(|kind| !together.contains(kind))
+        .map(|kind| vec![*kind])
+        .collect();
+    let shared: Vec<Kind> = (together.into_iter())
+        .filter(|kind| picked.contains(kind))
+        .collect();
+    if !shared.is_empty() {
+        kinds.insert(0, shared);
+    }
+    kinds
+}
+
+fn fail(found: &mut Found, profile: Option<&str>, kinds: &[Kind], error: &str) {
+    for &kind in kinds {
+        found.failed.push(Failed {
+            profile: profile.map(str::to_string),
+            kind,
+            error: error.into(),
+        });
+    }
+}
+
 pub fn keep(found: &Found, source: &Source, picked: &[Kind]) -> Option<Found> {
     let wants = |kind| picked.contains(&kind);
     if source.browser.family == Family::Safari && wants(Kind::Bookmarks) != wants(Kind::ReadingList)
@@ -214,6 +275,7 @@ pub fn keep(found: &Found, source: &Source, picked: &[Kind]) -> Option<Found> {
     if !wants(Kind::Extensions) {
         found.extensions.clear();
     }
+    found.failed.retain(|failed| wants(failed.kind));
     Some(found)
 }
 
@@ -262,19 +324,20 @@ pub struct Tally {
     pub extensions: usize,
 }
 
-pub fn tally(found: &Found, source: &Source) -> Tally {
-    fn count(nodes: &[Node], tally: &mut (usize, usize)) {
-        for node in nodes {
-            match node {
-                Node::Tab(_) => tally.0 += 1,
-                Node::Split(split) => tally.0 += split.tabs.len(),
-                Node::Folder { children, .. } => {
-                    tally.1 += 1;
-                    count(children, tally);
-                }
+fn count(nodes: &[Node], tally: &mut (usize, usize)) {
+    for node in nodes {
+        match node {
+            Node::Tab(_) => tally.0 += 1,
+            Node::Split(split) => tally.0 += split.tabs.len(),
+            Node::Folder { children, .. } => {
+                tally.1 += 1;
+                count(children, tally);
             }
         }
     }
+}
+
+pub fn tally(found: &Found, source: &Source) -> Tally {
     let mut tally = Tally {
         link_rules: found.link_rules.len() + usize::from(found.link_otherwise.is_some()),
         favorites: found.favorites.iter().map(|(_, tabs)| tabs.len()).sum(),
@@ -323,35 +386,106 @@ pub fn bar_name(family: Family) -> &'static str {
     }
 }
 
-pub fn folders(source: &Source, now: SystemTime) -> Result<Vec<String>, ReadError> {
-    let found = read(source, &[Kind::Bookmarks], now)?;
-    let bar = bar_name(source.browser.family);
-    let mut names: Vec<String> = Vec::new();
-    for node in found.spaces.iter().flat_map(|space| &space.pinned) {
-        let name = match node {
-            Node::Tab(_) | Node::Split(_) => bar,
-            Node::Folder { name, .. } => name,
-        };
-        if !names.iter().any(|each| each == name) {
-            names.push(name.into());
-        }
-    }
-    Ok(names)
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct Folder {
+    profile: FromProfile,
+    name: Option<String>,
+    occurrence: usize,
 }
 
-pub fn leave_out(found: &mut Found, left_out: &[String], family: Family) {
+#[derive(Clone, Debug, PartialEq)]
+pub struct Choice {
+    pub folder: Folder,
+    pub label: String,
+    pub counts: (usize, usize),
+}
+
+fn identify(
+    profile: &FromProfile,
+    node: &Node,
+    seen: &mut std::collections::HashMap<String, usize>,
+) -> Folder {
+    let (name, occurrence) = match node {
+        Node::Folder { name, .. } => {
+            let at = seen.entry(name.clone()).or_default();
+            *at += 1;
+            (Some(name.clone()), *at)
+        }
+        Node::Tab(_) | Node::Split(_) => (None, 0),
+    };
+    Folder {
+        profile: profile.clone(),
+        name,
+        occurrence,
+    }
+}
+
+pub fn folders(found: &Found, source: &Source) -> Vec<Choice> {
+    let mut choices: Vec<Choice> = Vec::new();
+    let bar = bar_name(source.browser.family);
+    for space in &found.spaces {
+        if space.from != SpaceFrom::Bookmarks {
+            continue;
+        }
+        let mut seen = std::collections::HashMap::new();
+        let mut bar_index: Option<usize> = None;
+        let has_bar = space
+            .pinned
+            .iter()
+            .any(|n| !matches!(n, Node::Folder { .. }));
+        let mut nodes = &space.pinned[..];
+        if source.browser.family == Family::Safari
+            && matches!(nodes.last(),Some(Node::Folder{name,..}) if name=="Reading List")
+        {
+            nodes = &nodes[..nodes.len() - 1];
+        }
+        for node in nodes {
+            let folder = identify(&space.profile, node, &mut seen);
+            if folder.name.is_none() {
+                if let Some(index) = bar_index {
+                    count(std::slice::from_ref(node), &mut choices[index].counts);
+                    continue;
+                }
+                bar_index = Some(choices.len());
+            }
+            let mut label = folder.name.as_deref().unwrap_or(bar).to_owned();
+            if folder.name.as_deref() == Some(bar) && has_bar {
+                label.push_str(" (folder)");
+            }
+            if folder.occurrence > 1 {
+                label.push_str(&format!(" ({})", folder.occurrence));
+            }
+            if source.profiles.len() > 1 {
+                label = format!("{} · {label}", space.name);
+            }
+            let mut counts = (0, 0);
+            count(std::slice::from_ref(node), &mut counts);
+            choices.push(Choice {
+                folder,
+                label,
+                counts,
+            });
+        }
+    }
+    choices
+}
+
+pub fn leave_out(found: &mut Found, left_out: &std::collections::HashSet<Folder>) {
     if left_out.is_empty() {
         return;
     }
-    let out = |name: &str| left_out.iter().any(|each| each == name);
-    let bar = out(bar_name(family));
     for space in &mut found.spaces {
-        space.pinned.retain(|node| match node {
-            Node::Tab(_) | Node::Split(_) => !bar,
-            Node::Folder { name, .. } => !out(name),
-        });
+        if space.from != SpaceFrom::Bookmarks {
+            continue;
+        }
+        let mut seen = std::collections::HashMap::new();
+        space
+            .pinned
+            .retain(|node| !left_out.contains(&identify(&space.profile, node, &mut seen)));
     }
-    found.spaces.retain(|space| !space.pinned.is_empty());
+    found.spaces.retain(|space| {
+        space.from == SpaceFrom::Sidebar || !space.pinned.is_empty() || !space.today.is_empty()
+    });
 }
 
 #[derive(Default)]
@@ -361,6 +495,16 @@ pub struct Read {
     pub pages: Vec<Page>,
     pub addresses: Vec<Address>,
     pub extensions: Vec<Extension>,
+}
+
+impl Read {
+    fn add(&mut self, more: Read) {
+        self.pinned.extend(more.pinned);
+        self.today.extend(more.today);
+        self.pages.extend(more.pages);
+        self.addresses.extend(more.addresses);
+        self.extensions.extend(more.extensions);
+    }
 }
 
 pub(super) fn from(profile: &Profile) -> FromProfile {

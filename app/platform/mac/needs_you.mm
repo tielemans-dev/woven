@@ -40,7 +40,12 @@ NSString* const kNeed = @"need";
 - (void)userNotificationCenter:(UNUserNotificationCenter*)center
        willPresentNotification:(UNNotification*)notification
          withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler {
-  completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList);
+  UNNotificationPresentationOptions options =
+      UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList;
+  if (notification.request.content.sound) {
+    options |= UNNotificationPresentationOptionSound;
+  }
+  completionHandler(options);
 }
 
 @end
@@ -58,12 +63,17 @@ UNUserNotificationCenter* Center() {
   return center;
 }
 
-void Post(UNUserNotificationCenter* center, uint64_t id, NSString* title, NSString* body) {
+void Post(UNUserNotificationCenter* center, uint64_t id, NSString* title, NSString* body,
+          NSString* tone) {
   UNMutableNotificationContent* content = [[UNMutableNotificationContent alloc] init];
   content.title = title;
   content.body = body;
   content.userInfo = @{kNeed : @(id)};
-  content.sound = nil;
+  if ([tone isEqualToString:@"default"]) {
+    content.sound = UNNotificationSound.defaultSound;
+  } else if (tone.length) {
+    content.sound = [UNNotificationSound soundNamed:tone];
+  }
   NSString* name = [NSString stringWithFormat:@"needs-you-%llu", id];
   UNNotificationRequest* request = [UNNotificationRequest requestWithIdentifier:name
                                                                         content:content
@@ -94,12 +104,43 @@ void host_watch_needs_you(void (*clicked)(uint64_t id)) {
   g_clicked = clicked;
 }
 
-void host_needs_you_notify(uint64_t id, const char* title, const char* body) {
+bool host_preview_task_sound(const char* tone) {
+  NSString* name = @(tone);
+  if ([name isEqualToString:@"default"]) {
+    if (!HostStaged()) {
+      NSBeep();
+    }
+    return true;
+  }
+  NSSound* sound = nil;
+  if ([name hasSuffix:@".wav"]) {
+    NSString* home = NSProcessInfo.processInfo.environment[@"HOME"];
+    if (!home.length || ![name.lastPathComponent isEqualToString:name]) {
+      return false;
+    }
+    NSString* path = [[home stringByAppendingPathComponent:@"Library/Sounds"]
+        stringByAppendingPathComponent:name];
+    sound = [[NSSound alloc] initWithContentsOfFile:path byReference:NO];
+  } else {
+    sound = [NSSound soundNamed:name];
+  }
+  if (HostStaged()) {
+    fprintf(stderr, "browser: staged task tone %s, silent\n", sound ? "decoded" : "unavailable");
+    return sound != nil;
+  }
+  static NSSound* preview;
+  [preview stop];
+  preview = sound;
+  return [preview play];
+}
+
+void host_needs_you_notify(uint64_t id, const char* title, const char* body, const char* sound) {
   if (HostStaged()) {
     return;
   }
   UNUserNotificationCenter* center = Center();
   NSString* heading = @(title);
+  NSString* tone = @(sound);
   NSString* words = @(body);
   [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings* settings) {
     switch (settings.authorizationStatus) {
@@ -108,12 +149,12 @@ void host_needs_you_notify(uint64_t id, const char* title, const char* body) {
           return;
         }
         g_asked = true;
-        [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert
+        [center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
                               completionHandler:^(BOOL granted, NSError*) {
                                 fprintf(stderr, "browser: needs you asked: %s\n",
                                         granted ? "allowed" : "refused");
                                 if (granted) {
-                                  Post(center, id, heading, words);
+                                  Post(center, id, heading, words, tone);
                                 }
                               }];
         return;
@@ -122,7 +163,7 @@ void host_needs_you_notify(uint64_t id, const char* title, const char* body) {
         fprintf(stderr, "browser: needs you not allowed\n");
         return;
       default:
-        Post(center, id, heading, words);
+        Post(center, id, heading, words, tone);
     }
   }];
 }

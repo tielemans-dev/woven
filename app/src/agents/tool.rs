@@ -54,7 +54,7 @@ pub(super) fn named(tool: &str, task: bool) -> Option<Runs> {
         "upload" => Agents::run_tool::<Upload>,
         tools::SIGN_IN => Agents::run_tool::<sign_in::SignIn>,
         #[cfg(unix)]
-        "read_file" => Agents::run_tool::<ReadFile>,
+        "read_file" | "edit_file" => Agents::run_tool::<ReadFile>,
         "hand_off" => Agents::run_tool::<HandOff>,
         "sort_tabs_by_site" if !task => Agents::run_tool::<SortTabsBySite>,
         "done" if !task => Agents::run_tool::<Done>,
@@ -77,12 +77,24 @@ pub(super) fn named(tool: &str, task: bool) -> Option<Runs> {
 
 impl Agents {
     pub(super) fn dispatch(&mut self, call: Call, cx: &mut Context<Self>) {
+        self.guard_tool(call,super::tool_policy::Resume::Dispatch,cx)
+    }
+    pub(super) fn dispatch_checked(&mut self, call: Call, cx: &mut Context<Self>) {
         if call.tool == tools::SEARCHED {
             return self.search(call, cx);
         }
         if call.tool == tools::STRAND {
             return self.strand(call, cx);
         }
+        let Some(called) = self.ready_call(call, cx) else { return };
+        let Some(runs) = named(&called.tool, is_task(&called.agent)) else {
+            _ = called.reply.send(ToolResult::error(format!("There's no tool {}.", called.tool)));
+            return;
+        };
+        runs(self, called, cx);
+    }
+
+    fn ready_call(&mut self, call: Call, cx: &mut Context<Self>) -> Option<Called> {
         let Call {
             id,
             agent,
@@ -95,16 +107,12 @@ impl Agents {
         } = call;
         if self.names_returned(&agent, &arguments) {
             _ = reply.send(Refused::new(task::handed::RETURNED).into());
-            return;
+            return None;
         }
         if self.in_use_call((&agent, connection, id), &tool, &arguments, &reply, cx) {
-            return;
+            return None;
         }
-        let Some(runs) = named(&tool, is_task(&agent)) else {
-            _ = reply.send(ToolResult::error(format!("There's no tool {tool}.")));
-            return;
-        };
-        let called = Called {
+        Some(Called {
             id,
             agent,
             connection,
@@ -112,8 +120,7 @@ impl Agents {
             arguments,
             reply,
             at,
-        };
-        runs(self, called, cx);
+        })
     }
 
     pub(super) fn run_tool<T: AgentTool>(&mut self, called: Called, cx: &mut Context<Self>) {

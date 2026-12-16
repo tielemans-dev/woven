@@ -38,6 +38,12 @@ impl Agents {
     }
 
     pub fn sign_in(&mut self, cli: Cli, cx: &mut Context<Self>) {
+        if !self.command_allowed(cli) {
+            self.revoke_runner(cli, cx);
+            self.tasks.sign_ins.rows.insert(cli, Row::Failed(Some(self.runner_access(cli).detail().into())));
+            cx.notify();
+            return;
+        }
         let sign_ins = &self.tasks.sign_ins;
         if sign_ins.running.contains_key(&cli)
             || sign_ins.installing.contains_key(&cli)
@@ -177,20 +183,45 @@ impl Agents {
         }
     }
 
+    pub(super) fn drop_command_sign_in(&mut self, cli: Cli) {
+        self.cancel_sign_in(cli);
+        self.tasks.sign_ins.running.remove(&cli);
+        self.tasks.sign_ins.rows.remove(&cli);
+        self.tasks.sign_ins.looking_after_install.remove(&cli);
+        self.tasks.sign_ins.in_a_tab.remove(&cli);
+    }
+
     pub fn sign_out(&mut self, cli: Cli, cx: &mut Context<Self>) {
+        if !self.command_allowed(cli) {
+            self.revoke_runner(cli, cx);
+            return;
+        }
         if self.sign_in_row(cli) == Row::SigningOut
             || self.tasks.sign_ins.running.contains_key(&cli)
         {
             return;
         }
         let found = self.tasks.found.get(&cli).cloned().unwrap_or_default();
+        self.disconnect_program(cli, cx);
+        if let Some(current) = self.tasks.found.get_mut(&cli) {
+            current.ready = super::ready::Ready::SignedOut;
+            current.models = None;
+        }
         let clients = self.clients.clone();
-        let out = cx.background_spawn(async move { clients.sign_out(cli, &found) });
+        let trust = self.tasks.trust.get(&cli).cloned();
+        let check = trust.clone();
+        let out = cx.background_spawn(async move {
+            if let Some(check) = check && !found.program.as_deref().is_some_and(|path| check.allows(cli, path)) {
+                return Err(None);
+            }
+            clients.sign_out(cli, &found)
+        });
         self.tasks.sign_ins.rows.insert(cli, Row::SigningOut);
         cx.notify();
         cx.spawn(async move |agents, cx| {
             let out = out.await;
             _ = agents.update(cx, |agents, cx| {
+                if trust.is_some_and(|trust| !trust.active()) { return; }
                 let row = match out {
                     Ok(()) => Row::Idle,
                     Err(said) => Row::Failed(said),

@@ -132,6 +132,10 @@ pub trait OverlaySurface: 'static {
         None
     }
 
+    fn handles_window_blur(&self) -> bool {
+        false
+    }
+
     fn offset(&self) -> Point<Pixels> {
         Point::default()
     }

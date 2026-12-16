@@ -60,7 +60,7 @@ impl Tier {
         match self {
             Tier::Look => "Reads pages.",
             Tier::Work => "Also clicks, types and submits forms.",
-            Tier::Full => "Also pays, orders, sends messages and uses sensitive sites.",
+            Tier::Full => "Also uses sensitive sites and proposes changes for your review.",
         }
     }
 
@@ -86,8 +86,7 @@ impl Tier {
                 " stops at paying, ordering, sending messages as you and sensitive sites."
             ),
             Tier::Full => {
-                "Everything you can do on a page, including paying, ordering, messages and \
-                 sensitive sites."
+                "Includes sensitive sites. Review direct changes first. You finish recognized purchases, messages, deletions and permission changes yourself."
             }
         }
     }
@@ -97,6 +96,7 @@ impl Tier {
 pub enum Why {
     Act,
     Message,
+    Permission,
     Order,
     Sensitive,
     Download,
@@ -110,13 +110,19 @@ pub enum Why {
     Folder,
 }
 
+impl Why {
+    pub fn allows_site_grant(self) -> bool {
+        matches!(self, Self::Act | Self::Download)
+    }
+}
+
 struct Row {
     why: Why,
     allowed: [bool; 3],
     refused: &'static str,
 }
 
-const ROWS: [Row; 13] = [
+const ROWS: [Row; 14] = [
     Row {
         why: Why::Act,
         allowed: [false, true, true],
@@ -126,6 +132,11 @@ const ROWS: [Row; 13] = [
         why: Why::Message,
         allowed: [false, false, true],
         refused: "Sending a message as you isn't part of {level}.",
+    },
+    Row {
+        why: Why::Permission,
+        allowed: [false, false, true],
+        refused: "Changing roles or permissions isn't part of {level}.",
     },
     Row {
         why: Why::Order,
@@ -424,6 +435,7 @@ mod tests {
         let at = |why| Tier::ALL.map(|tier| tier.allows(why));
         assert_eq!(at(Act), [false, true, true]);
         assert_eq!(at(Message), [false, false, true]);
+        assert_eq!(at(Permission), [false, false, true]);
         assert_eq!(at(Order), [false, false, true]);
         assert_eq!(at(Sensitive), [false, false, true]);
         assert_eq!(at(Download), [false, true, true]);

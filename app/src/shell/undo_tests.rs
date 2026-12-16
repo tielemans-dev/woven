@@ -492,6 +492,28 @@ fn leaving_a_split_is_undone_by_joining_the_tab_beside_it(cx: &mut TestAppContex
     assert_eq!(host.take_edits(), ["split 10 11 true"]);
 }
 
+#[gpui::test]
+fn undoing_detach_puts_the_middle_pane_back_with_its_original_dividers(cx:&mut TestAppContext){
+    let split=Split{tabs:vec![10,11,12,13],layout:"HV..V..".into(),shares:vec![0.3,0.3,0.25,0.15],..Default::default()};
+    let (shell,host)=window(cx,Vec::new(),vec![10,11,12,13],Folders::default(),vec![split.clone()]);
+    host.mixed_splits.set(true);
+    shell.update(cx,|shell,cx|shell.separate_tab(12,cx));
+    assert_eq!(host.take_edits(),["separate 12"]);
+    shell.update(cx,|me,cx|me.set_tabs(1,Vec::new(),vec![10,11,13,12],vec![Split{
+        tabs:vec![10,11,13],layout:"HV...".into(),shares:vec![0.3,0.3,0.4],..Default::default()
+    }],Folders::default(),cx));
+    host.take();
+    assert!(undo(&shell,cx));
+    assert_eq!(host.take_edits(),["split 12 11 false"]);
+    let got=host.take();
+    for expected in ["split move 12 2","split layout 11 HV..V..","split shares 11 0.3 0.3 0.25 0.15"] {
+        assert!(got.iter().any(|e|e==expected),"{got:?}");
+    }
+    shell.update(cx,|me,cx|me.set_tabs(1,Vec::new(),vec![10,11,12,13],vec![split],Folders::default(),cx));
+    assert!(redo(&shell,cx));
+    assert!(host.take_edits().iter().any(|e|e=="separate 12"));
+}
+
 fn report_split(
     shell: &Entity<Shell>,
     cx: &mut TestAppContext,
@@ -541,6 +563,65 @@ fn a_change_of_orientation_is_its_own_step(cx: &mut TestAppContext) {
     report_split(&shell, cx, vec![10, 11], vec![10, 11], true);
     assert!(undo(&shell, cx));
     assert!(host.take().contains(&"split stacked 10 false".to_string()));
+}
+
+#[gpui::test]
+fn a_pin_or_favorite_can_save_an_address_without_changing_the_active_tab(cx: &mut TestAppContext) {
+    use woven_ui::view::TabOperation;
+
+    let (shell, host) = window(cx, vec![10], vec![11], Folders::default(), Vec::new());
+    shell.update(cx, |shell, cx| {
+        shell.set_favorites(vec![(40, 1)], cx);
+        shell.set_selected(11, cx);
+    });
+    for tab in [10, 40] {
+        let original = "https://example.test/first";
+        let changed = "https://example.test/second?query=1#where";
+        host.pinned_urls.borrow_mut().insert(tab, original.into());
+        shell.update(cx, |shell, cx| {
+            shell.set_page(tab, Page {
+                url: changed.into(),
+                away_from_pinned_url: true,
+                ..Page::default()
+            }, cx);
+            shell.tab_operation(tab, TabOperation::SaveAddress, cx);
+            assert_eq!(shell.selected(), 11);
+        });
+        assert_eq!(host.pinned_urls.borrow()[&tab], changed);
+        assert!(undo(&shell, cx));
+        assert_eq!(host.pinned_urls.borrow()[&tab], original);
+        assert!(redo(&shell, cx));
+        assert_eq!(host.pinned_urls.borrow()[&tab], changed);
+        shell.update(cx, |shell, cx| {
+            for url in ["file:///tmp/test", "https://name:private@example.test/"] {
+                shell.set_page(tab, Page {
+                    url: url.into(),
+                    away_from_pinned_url: true,
+                    ..Page::default()
+                }, cx);
+                shell.tab_operation(tab, TabOperation::SaveAddress, cx);
+                assert_eq!(host.pinned_urls.borrow()[&tab], changed);
+            }
+        });
+    }
+}
+
+#[gpui::test]
+fn the_gap_between_favorite_and_tab_notifications_keeps_the_tab_until_it_closes(cx: &mut TestAppContext) {
+    let (shell, host) = plain(cx, vec![11]);
+    host.moving_tabs.borrow_mut().insert(10);
+    shell.update(cx, |shell, cx| {
+        shell.set_favorites(vec![(10, 1)], cx);
+        shell.set_title(10, "Reading".into(), cx);
+        shell.set_favorites(Vec::new(), cx);
+        assert_eq!(shell.title(10), "Reading");
+        shell.set_tabs(1, vec![], vec![11, 10], vec![], Folders::default(), cx);
+        assert_eq!(shell.title(10), "Reading");
+        shell.set_tabs(1, vec![], vec![11], vec![], Folders::default(), cx);
+        host.moving_tabs.borrow_mut().remove(&10);
+        shell.forget_closed_tab(10);
+        assert!(!shell.tabs.contains_key(&10));
+    });
 }
 
 #[gpui::test]

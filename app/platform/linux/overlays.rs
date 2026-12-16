@@ -29,6 +29,7 @@ struct Overlay {
     motion: Growth,
     shrinking: Option<Instant>,
     shown: Option<Shown>,
+    after_hide: Option<Box<dyn FnOnce(&mut App)>>,
 }
 
 #[derive(Clone, Copy)]
@@ -114,6 +115,23 @@ fn with_overlay<R>(overlay: c_int, f: impl FnOnce(&mut Overlay) -> R) -> Option<
     OVERLAYS.with_borrow_mut(|overlays| overlays.get_mut(overlay as usize)?.as_mut().map(f))
 }
 
+/// A hidden keyboard overlay still has to hand focus back to its parent on
+/// GPUI's display loop. Opening a new window before that can strand its keys
+/// on the page behind it. Wait only for that outstanding handoff.
+pub(crate) fn after_command_bar(action: impl FnOnce(&mut App) + 'static, cx: &mut App) {
+    let mut now = Some(action);
+    with_overlay(crate::COMMAND_BAR, |o| {
+        if o.shown.is_none()
+            && LENT.with_borrow(|held| held.iter().any(|&(_, view)| view == o.view as usize))
+        {
+            o.after_hide = now.take().map(|action| Box::new(action) as _);
+        }
+    });
+    if let Some(action) = now {
+        action(cx);
+    }
+}
+
 pub(crate) fn show_over(
     view: *mut c_void,
     ui_view: *mut c_void,
@@ -147,6 +165,7 @@ pub extern "C" fn host_add_overlay(
                 motion: POPOVER,
                 shrinking: None,
                 shown: None,
+                after_hide: None,
             });
         }
     });
@@ -366,6 +385,14 @@ pub extern "C" fn host_dismiss_overlay(overlay: c_int) {
     }
 }
 
+// Wayland keeps the GPUI surfaces alive while they are hidden. Their old
+// controls must not be presented as targets by the in-app test driver.
+pub(crate) fn hidden_overlay(view: *mut c_void) -> bool {
+    OVERLAYS.with_borrow(|overlays| {
+        overlays.iter().flatten().any(|o| o.view == view && o.shown.is_none())
+    })
+}
+
 pub(crate) fn shown() -> Vec<*mut c_void> {
     let mut views: Vec<_> = OVERLAYS.with_borrow(|overlays| {
         (overlays.iter().flatten())
@@ -398,7 +425,9 @@ pub(crate) fn placed(view: *mut c_void) -> Option<(*mut c_void, Bounds<Pixels>)>
     if let Some((ui_view, insets)) = dialog {
         return dialog_bounds(ui_view, insets).map(|(bounds, _)| (ui_view, bounds));
     }
-    crate::panels::placed(view).or_else(|| crate::popovers::placed(view))
+    crate::panels::placed(view)
+        .or_else(|| crate::popovers::placed(view))
+        .or_else(|| crate::reveal_window::placed(view))
 }
 
 pub(crate) fn shown_at(overlay: c_int) -> Option<(*mut c_void, Bounds<Pixels>)> {
@@ -441,7 +470,12 @@ fn hide_shrinking(overlay: c_int, may_shrink: bool) -> bool {
     };
     browser::log!("browser: {} hidden", NAMES[overlay as usize]);
     let Some((origin, started)) = shrinks else {
-        gpui_linux::hide_overlay(view, move || lend_keyboard(window, view, false));
+        gpui_linux::hide_overlay(view, move || {
+            lend_keyboard(window, view, false);
+            if let Some(Some(open)) = with_overlay(overlay, |o| o.after_hide.take()) {
+                crate::update_app_later(open);
+            }
+        });
         shadows::hide(overlay);
         return true;
     };

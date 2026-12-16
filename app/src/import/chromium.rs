@@ -128,7 +128,9 @@ fn nodes(folder: &Value) -> Vec<Node> {
             "folder" => {
                 let children = nodes(node);
                 let name = text(node, "name");
-                (!children.is_empty()).then(|| Node::Folder {
+                let made_empty = (node.get("children").and_then(Value::as_array))
+                    .is_none_or(|children| children.is_empty());
+                (!children.is_empty() || made_empty).then(|| Node::Folder {
                     name: folder_name(&name),
                     children,
                 })

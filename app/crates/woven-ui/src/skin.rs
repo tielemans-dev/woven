@@ -314,7 +314,7 @@ pub fn select(
         .style_part(SelectPart::Content, move |el, _, _, _| {
             el.flex()
                 .flex_col()
-                .min_w(px(128.))
+                .min_w(px(193.))
                 .p(px(4.))
                 .rounded(px(12.))
                 .bg(rgba(t.glass_solid))
@@ -347,6 +347,9 @@ pub fn select(
         .render_item(move |item, snap, _, _| {
             let shown = item.kind == ItemKind::Item;
             div()
+                .children(crate::probe::track_with(||(item.key.clone(),item.text.clone())))
+                .whitespace_nowrap()
+                .text_ellipsis()
                 .flex_1()
                 .min_w_0()
                 .overflow_hidden()

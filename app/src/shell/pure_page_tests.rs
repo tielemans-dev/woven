@@ -279,7 +279,7 @@ fn a_press_in_the_edge_strip_leaves_the_page_the_keyboard(cx: &mut TestAppContex
 fn a_woven_rail_puts_the_page_flush_beside_it_and_owns_the_window_buttons(cx: &mut TestAppContext) {
     let shell = shell(cx);
     for width in [48., 260., 312.] {
-        shell.update(cx, |shell, cx| shell.set_rail_width(width, cx));
+        shell.update(cx, |shell, cx| shell.set_rail_width(width, false, cx));
         shell.read_with(cx, |shell, _| {
             assert_eq!(shell.card_left(), width);
             assert_eq!(shell.card_rim(), 0., "no gutter around the page");

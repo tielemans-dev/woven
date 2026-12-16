@@ -106,7 +106,13 @@ pub fn not_offered(name: &str) -> String {
 }
 
 pub fn why(host: &str, tool: &Offered, sensitive: bool) -> &'static str {
-    let name = tool.name.replace(['_', '-', '.'], " ");
+    let mut name = String::new();
+    let mut lower = false;
+    for c in tool.name.chars() {
+        if lower && c.is_uppercase() { name.push(' '); }
+        name.push(if matches!(c,'_'|'-'|'.') {' '} else {c});
+        lower = c.is_lowercase();
+    }
     let words = format!("{name} {} {}", tool.title, tool.description);
     page::risk(host, &words, false, sensitive).unwrap_or(RUNS_PAGE_CODE)
 }
@@ -197,6 +203,10 @@ mod tests {
             RUNS_PAGE_CODE
         );
         assert_eq!(at(&tool("checkout", "", "")), page::ORDER);
+        for name in ["grantAccess", "grant_access", "change-role", "make.admin", "changePermissions"] {
+            assert_eq!(at(&tool(name, "", "")), page::PERMISSION);
+        }
+        assert_eq!(at(&tool("sendInvitations", "", "")), page::SENDS);
         assert_eq!(at(&tool("finish", "Place order", "")), page::ORDER);
         assert_eq!(
             at(&tool("go", "", "Buy the items in the cart")),

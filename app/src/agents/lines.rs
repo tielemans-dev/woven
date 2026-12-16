@@ -183,7 +183,7 @@ impl Agents {
     pub(super) fn held_lines(&mut self, tab: u64, event: held::Event, life: held::Life) {
         use held::{Event as E, Life as L};
         let made = match (event, life) {
-            (E::HandOff, L::HandedOff) | (E::Passkey, L::Held) => Happened::Yours { tab },
+            (E::HandOff, L::HandedOff) | (E::Passkey | E::Take, L::Held) => Happened::Yours { tab },
             (E::Ask { holder: true }, L::Asked) => Happened::TabBack { tab },
             (_, L::Free)
             | (E::Keep | E::Timer | E::NotNow | E::Stop { .. } | E::Gone { .. }, L::Held) => {

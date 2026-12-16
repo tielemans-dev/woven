@@ -7,7 +7,6 @@ use gpui::{
 
 use super::{
     Shell, TITLE, Trouble, fade_at,
-    panes::pane_frames,
     permission::{BUTTONS_TOP, card_button, card_listener},
 };
 
@@ -87,9 +86,8 @@ impl Shell {
             return Vec::new();
         }
         let panes = self.panes(shown);
-        let (stacked, shares) = (self.stacked(shown), self.shares(shown));
         let now = Instant::now();
-        pane_frames(frame, panes.len(), stacked, &shares)
+        self.current_frames(frame)
             .into_iter()
             .zip(panes)
             .filter_map(|(bounds, tab)| {

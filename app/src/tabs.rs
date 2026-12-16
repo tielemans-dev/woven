@@ -155,6 +155,8 @@ pub(crate) extern "C" fn dragged(
 }
 
 pub(crate) unsafe extern "C" fn window_selected(_: *mut c_void, window: bc::bc_id, tab: bc::bc_id) {
+    #[cfg(target_os = "linux")]
+    crate::temporary::idle::input(window);
     log!("browser: window {window} shows {tab}");
     browser::log_handover(
         "window shows the tab",
@@ -183,7 +185,12 @@ pub(crate) unsafe extern "C" fn window_page_elsewhere(
     };
     browser::log_handover(stage, &detail);
     update_window(window, |shell, cx| shell.page_elsewhere(tab, cx));
-    update_app(|cx| offer::page_elsewhere(window, tab != 0, cx));
+    update_app(|cx| {
+        if tab != 0 {
+            capture::stale(tab, cx);
+        }
+        offer::page_elsewhere(window, tab != 0, cx);
+    });
 }
 
 pub(crate) unsafe extern "C" fn tab_loaded(_: *mut c_void, tab: bc::bc_id, url: *const c_char) {
@@ -193,6 +200,10 @@ pub(crate) unsafe extern "C" fn tab_loaded(_: *mut c_void, tab: bc::bc_id, url: 
             log!("browser: loaded {tab} (a sign-in's page)");
             browser::drive_events::page_loaded(tab, None);
             bc_safe::tab_forget_page(tab);
+        }
+        false if browser::title_log::protected(tab) => {
+            log!("browser: loaded {tab} (private step)");
+            browser::drive_events::page_loaded(tab,None);
         }
         false => {
             log!("browser: loaded {tab} {url}");
@@ -337,12 +348,12 @@ pub(crate) unsafe extern "C" fn tab_state_changed(
         media_video: state.media_video,
         developer_mode: state.developer_mode,
     };
-    browser::title_log::page(tab, &page.url);
     update_app(|cx| {
         browser::agents::tab_at(tab, &page.url, cx);
         let fine = matches!(page.trouble, Trouble::Fine);
         browser::agents::tab_state(tab, &page.url, page.loading, fine, cx);
     });
+    browser::title_log::page(tab, &page.url);
     if bc_safe::tab_window(tab) == 0 {
         update_app(|cx| link_preview::set_url(tab, page.url.clone(), cx));
     }
@@ -462,8 +473,21 @@ pub(crate) unsafe extern "C" fn tab_opened(
     };
     log!("browser: tab {tab} opened by {opener} in the {side}");
     if opener != 0 {
-        agents_core::update(move |agents, cx| agents.tab_opened(tab, opener, cx));
+        let owner=agents_core::hold_child(tab,opener);
+        if let Some(agent)=owner.as_deref() {
+            _ = try_update_app(|cx| {
+                if let Some(a) = browser::agents::global(cx) {
+                    a.update(cx, |a,cx| a.hold_popup(tab, opener, Some(agent), cx));
+                }
+                true
+            });
+        }
+        agents_core::update(move |agents, cx| {
+            if let Some(agent)=owner.as_deref(){agents.hold_popup(tab,opener,Some(agent),cx);}
+            agents.tab_opened(tab, opener, cx);
+        });
     }
+    browser::title_log::opened(tab);
     let little = WINDOWS.with_borrow(|windows| {
         windows
             .iter()
@@ -498,6 +522,7 @@ pub(crate) unsafe extern "C" fn tab_closed(_: *mut c_void, tab: bc::bc_id) {
                 popup_closed(tab);
                 crate::sign_in_close::tab_closed(tab);
                 cx.update(|cx| {
+                    update_shells_in(cx, |shell, _| shell.forget_closed_tab(tab));
                     site_controls::tab_closed(tab, cx);
                     capture::tab_closed(tab, cx);
                     link_preview::tab_closed(tab, cx);

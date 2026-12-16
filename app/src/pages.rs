@@ -152,7 +152,12 @@ pub(crate) unsafe extern "C" fn tab_site_controls(
             });
         let agents = browser::agents::global(cx).filter(|_| !private);
         let sensitive = agents.and_then(|agents| agents.read(cx).tab_sensitive(tab, cx));
-        crate::woven2::site_read(tab, &site.permissions, cx);
+        let floating = match controls.picture_in_picture as u32 {
+            bc::BC_PICTURE_IN_PICTURE_ENTER => Some(false),
+            bc::BC_PICTURE_IN_PICTURE_EXIT => Some(true),
+            _ => None,
+        };
+        crate::woven2::site_read(tab, &site, floating, cx);
         let site = site_controls::Site {
             boostable,
             boost,
@@ -270,6 +275,7 @@ pub(crate) unsafe extern "C" fn tab_dialog(
         filled: None,
     });
     match &dialog {
+        Some(_) if browser::title_log::protected(tab) => log!("browser: page {tab} dialog (private step)"),
         Some(dialog) => log!(
             "browser: page {tab} dialog {:?} {}",
             dialog.kind,

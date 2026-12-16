@@ -55,6 +55,10 @@ impl capture::Host for CaptureHost {
     }
 
     fn save(&self, png: &[u8]) {
+        #[cfg(not(feature = "prod"))]
+        if capture::test_save(png) {
+            return;
+        }
         #[cfg(target_os = "linux")]
         system::save_png(png);
         #[cfg(not(target_os = "linux"))]
@@ -325,6 +329,8 @@ pub(crate) unsafe extern "C" fn tab_press_before_page(
     x: f64,
     y: f64,
 ) -> bool {
+    #[cfg(target_os = "linux")]
+    crate::temporary::idle::page_input(tab);
     let command = match shell::OFF_THE_MAC {
         true => bc::BC_MODIFIER_CONTROL,
         false => bc::BC_MODIFIER_META,
@@ -355,7 +361,7 @@ pub(crate) unsafe extern "C" fn tab_press_moved(_: *mut c_void, tab: bc::bc_id, 
             ..press
         }));
         let from = Some(press.at);
-        update_tab_window(tab, |shell, cx| shell.capture_pane(tab, false, from, cx));
+        update_tab_window(tab, |shell, cx| shell.capture_pane(tab, None, from, cx));
     }
     update_app(|cx| capture::page_dragged(tab, at, cx));
 }

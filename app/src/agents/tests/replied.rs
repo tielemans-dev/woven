@@ -101,7 +101,6 @@ fn claude_launch() -> Launch {
         pictures: Vec::new(),
         tools: vec!["list_tabs".into(), "finish".into()],
         wall: None,
-        reads: Vec::new(),
     }
 }
 

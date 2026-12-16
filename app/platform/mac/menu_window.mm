@@ -120,6 +120,11 @@ NSEvent* Track(NSEvent* event) {
         return nil;
       }
       Dismiss(true);
+      // Start closing the popup before dispatching the shortcut.
+      // An unmatched key must never be typed into the underlying page.
+      dispatch_async(dispatch_get_main_queue(), ^{
+        [NSApp.mainMenu performKeyEquivalent:event];
+      });
       return nil;
     }
     return event;
@@ -259,9 +264,9 @@ void host_show_menu_window(void* ui_view,
   if (!g_shown) {
     NSWindow* key = NSApp.keyWindow;
     g_had_keyboard = key == g_window ? nil : key;
+    g_give_back = true;
   }
   g_shown = true;
-  g_give_back = true;
   g_parent = in.window;
   g_browser_window = ((__bridge NSView*)ui_view).window;
   const NSPoint origin = ToScreen(in, left, top);
@@ -276,14 +281,19 @@ void host_show_menu_window(void* ui_view,
     [g_window setFrame:frame display:NO];
     [g_view.layer setNeedsDisplay];
     [g_view.layer displayIfNeeded];
-    if (g_window.parentWindow != g_parent) {
+    const bool attaching = g_window.parentWindow != g_parent;
+    if (attaching) {
       [g_window.parentWindow removeChildWindow:g_window];
       HostAddOver(g_parent, g_window);
       if (g_window.level < g_parent.level) {
         g_window.level = g_parent.level;
       }
     }
-    [g_window makeKeyAndOrderFront:nil];
+    // The last layout of a closing picker can arrive after a shortcut has
+    // opened One Field. Repositioning must not take its keyboard back.
+    if (attaching || !g_window.visible) {
+      [g_window makeKeyAndOrderFront:nil];
+    }
     fprintf(stderr, "browser: menu window at %.0f,%.0f %.0fx%.0f\n", left, top, width, height);
     if (press) {
       const double ms = (NSProcessInfo.processInfo.systemUptime - press.timestamp) * 1000;

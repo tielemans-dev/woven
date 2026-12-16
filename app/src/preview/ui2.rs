@@ -21,7 +21,6 @@ use woven_ui::peek::{Peek, PeekAction, PeekHost, PeekKind, PeekView};
 use woven_ui::settings::{
     AboutInfo, Change, Profile, Request, SettingsHost, SettingsState, SettingsView,
 };
-use woven_ui::stage::{Command as StageCommand, Stage as Overview, StageHost, StageView};
 use woven_ui::thread::{Message, Speaker, Thread, ThreadAction, ThreadHost, ThreadWorkspace, Tile};
 use woven_ui::{
     ActivityEntry as LogLine, AgentState, AgentSummary as Agent, Answer, Handover, Move, PageState,
@@ -40,12 +39,11 @@ pub(crate) enum Scene {
     TileFocus,
     Settings,
     Onboarding,
-    Stage,
 }
 
 impl Scene {
     #[cfg(test)]
-    pub(crate) const ALL: [Scene; 11] = [
+    pub(crate) const ALL: [Scene; 10] = [
         Scene::Shell,
         Scene::Sheet,
         Scene::Handoff,
@@ -56,7 +54,6 @@ impl Scene {
         Scene::TileFocus,
         Scene::Settings,
         Scene::Onboarding,
-        Scene::Stage,
     ];
 
     pub(crate) fn named(name: &str) -> Option<Scene> {
@@ -71,7 +68,6 @@ impl Scene {
             "tile-focus" => Scene::TileFocus,
             "settings" => Scene::Settings,
             "onboarding" => Scene::Onboarding,
-            "stage" => Scene::Stage,
             _ => return None,
         })
     }
@@ -117,7 +113,7 @@ impl Scene {
             Scene::Shell | Scene::Pill | Scene::Field | Scene::Peek | Scene::Onboarding => {
                 Vec::new()
             }
-            Scene::Sheet | Scene::Settings | Scene::Stage => vec![
+            Scene::Sheet | Scene::Settings => vec![
                 working,
                 Agent {
                     doing: "Waiting for a reply".into(),
@@ -295,18 +291,7 @@ pub(crate) fn spaces(tabs: &Tabs) -> Vec<SpaceSummary> {
             id: space.id,
             name: space.name.as_str().into(),
             profile: "Personal".into(),
-            tabs: (space.tabs.iter())
-                .map(|tab| TabInfo {
-                    id: tab.id,
-                    title: tab.title.as_str().into(),
-                    url: tab.url.as_str().into(),
-                    pinned: tab.pinned,
-                })
-                .collect(),
-            selected: match space.id == tabs.space {
-                true => tabs.selected,
-                false => space.tabs.first().map_or(0, |tab| tab.id),
-            },
+            tab_count: space.tabs.len(),
         })
         .collect()
 }
@@ -367,11 +352,14 @@ impl Showroom {
                     ..Default::default()
                 },
             ],
-            media: Some(Media {
+            media: vec![Media {
                 tab: 12,
                 title: "Morning news".into(),
                 playing: true,
-            }),
+                controllable: true,
+                volume: Some(100),
+                ..Default::default()
+            }],
             archive: (1..=3)
                 .map(|at| Archived {
                     tab: 100 + at,
@@ -464,8 +452,8 @@ impl woven_ui::Host for Showroom {
         self.refresh(cx);
     }
 
-    fn place(&self, panel_width: f32, _: &mut App) {
-        log!("preview: ui2 panel {panel_width}");
+    fn place(&self, frame: woven_ui::RailFrame, _: &mut App) {
+        log!("preview: ui2 panel {}", frame.width);
     }
 
     fn focus_agent(&self, agent: &str, _: Option<u64>, _: &mut App) {
@@ -525,12 +513,6 @@ impl ThreadHost for Said {
     }
 }
 
-impl StageHost for Said {
-    fn stage(&self, command: StageCommand, _: &mut App) {
-        log!("preview: ui2 stage {command:?}");
-    }
-}
-
 impl SettingsHost for Said {
     fn changed(&self, change: &Change, _: &SettingsState, _: &mut App) {
         log!("preview: ui2 settings {change:?}");
@@ -576,6 +558,7 @@ impl Render for Showcase {
 
 fn composer() -> ComposerState {
     let model = |provider: &str, id: &str, label: &str| ModelChoice {
+        efforts: woven_ui::field::Effort::supported(["low", "medium", "high"]),
         provider: provider.into(),
         id: id.into(),
         label: label.into(),
@@ -672,14 +655,6 @@ pub(crate) fn showcase(scene: Scene, window: &mut Window, cx: &mut App) -> Showc
                 None,
             )
         }
-        Scene::Stage => {
-            let stage = Overview::new(
-                snapshot.spaces.clone(),
-                snapshot.space_id,
-                snapshot.agents.clone(),
-            );
-            (cx.new(|cx| StageView::new(said, stage, cx)).into(), None)
-        }
     };
     Showcase { surface, frame }
 }
@@ -765,15 +740,18 @@ mod tests {
     fn the_preview_opens_the_shell_unless_a_scene_is_asked_for() {
         let args = |args: &[&str]| args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
         assert_eq!(Scene::chosen(args(&[]), None), Scene::Shell);
-        assert_eq!(Scene::chosen(args(&["--ui2"]), Some("stage")), Scene::Shell);
+        assert_eq!(
+            Scene::chosen(args(&["--ui2"]), Some("settings")),
+            Scene::Shell
+        );
         assert_eq!(Scene::chosen(args(&["--ui2=peek"]), None), Scene::Peek);
         assert_eq!(
             Scene::chosen(args(&["--scene=tile-focus"]), None),
             Scene::TileFocus
         );
         assert_eq!(
-            Scene::chosen(args(&["--other"]), Some("stage")),
-            Scene::Stage
+            Scene::chosen(args(&["--other"]), Some("settings")),
+            Scene::Settings
         );
         assert_eq!(
             Scene::chosen(args(&["--scene=nope"]), Some("nope")),

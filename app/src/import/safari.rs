@@ -70,14 +70,15 @@ pub fn bookmarks(file: &[u8], bookmarks: bool, reading_list: bool) -> Result<Vec
                 list = Some(("Reading List".to_string(), nodes(child, 0)))
             }
             (BAR | MENU | READING_LIST, _) => {}
-            (_, Some(List)) if bookmarks => folders.push((folder_name(&title), nodes(child, 0))),
+            (_, Some(List)) if bookmarks => folders.extend(kept_folder(child, 0)),
             (_, Some(Leaf)) if bookmarks => loose.extend(tab(child).map(Node::Tab)),
             _ => {}
         }
     }
-    folders.insert(0, ("Bookmarks Menu".to_string(), loose));
-    folders.extend(list);
-    Ok(pinned(bar, folders))
+    let mut kept = pinned(bar, vec![("Bookmarks Menu".to_string(), loose)]);
+    kept.extend(folders);
+    kept.extend(pinned(None, list.into_iter().collect()));
+    Ok(kept)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -117,15 +118,18 @@ fn nodes(folder: &Dictionary, depth: usize) -> Vec<Node> {
     children(folder)
         .filter_map(|child| match kind(child)? {
             Leaf => tab(child).map(Node::Tab),
-            List => {
-                let children = nodes(child, depth + 1);
-                (!children.is_empty()).then(|| Node::Folder {
-                    name: folder_name(&text(child, "Title")),
-                    children,
-                })
-            }
+            List => kept_folder(child, depth),
         })
         .collect()
+}
+
+fn kept_folder(list: &Dictionary, depth: usize) -> Option<Node> {
+    let made_empty = (list.get("Children").and_then(Value::as_array)).is_none_or(Vec::is_empty);
+    let children = nodes(list, depth + 1);
+    (!children.is_empty() || made_empty).then(|| Node::Folder {
+        name: folder_name(&text(list, "Title")),
+        children,
+    })
 }
 
 fn tab(leaf: &Dictionary) -> Option<Tab> {

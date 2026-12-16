@@ -1,6 +1,6 @@
 use gpui::{Context, Pixels, Point, SharedString};
 
-use super::{MenuEntry, Shell};
+use super::{Command, MenuEntry, Shell};
 use crate::bc::BC_PAGE_MENU_PREVIEW_LINK;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -112,21 +112,97 @@ fn link_first(items: Vec<PageMenuItem>) -> Vec<PageMenuItem> {
         .collect()
 }
 
-fn without(items: Vec<PageMenuItem>, command: i32) -> Vec<PageMenuItem> {
-    let gone: Vec<usize> = (items.iter().enumerate())
-        .filter(|(_, item)| item.command == command)
-        .map(|(at, _)| at)
-        .collect();
-    (items.into_iter().enumerate())
-        .filter(|(at, _)| !gone.contains(at))
-        .map(|(_, item)| {
-            let before = |parent: usize| gone.iter().filter(|&&at| at < parent).count();
-            PageMenuItem {
-                parent: item.parent.map(|parent| parent - before(parent)),
-                ..item
+fn filtered(items: Vec<PageMenuItem>, hide: impl Fn(i32) -> bool) -> Vec<PageMenuItem> {
+    let mut placed = vec![None; items.len()];
+    let mut groups = vec![(false, None); items.len() + 1];
+    let mut rows = Vec::with_capacity(items.len());
+    for (at, mut item) in items.into_iter().enumerate() {
+        if hide(item.command) {
+            continue;
+        }
+        let group = if let Some(parent) = item.parent {
+            let Some(&Some(index)) = placed.get(parent) else {
+                continue;
+            };
+            item.parent = Some(index);
+            parent + 1
+        } else {
+            0
+        };
+        let (started, line) = &mut groups[group];
+        if item.title.is_empty() {
+            if *started {
+                *line = Some(item);
             }
-        })
-        .collect()
+            continue;
+        }
+        if let Some(line) = line.take() {
+            rows.push(line);
+        }
+        *started = true;
+        placed[at] = Some(rows.len());
+        rows.push(item);
+    }
+    rows
+}
+
+fn without(items: Vec<PageMenuItem>, command: i32) -> Vec<PageMenuItem> {
+    filtered(items, |each| each == command)
+}
+
+fn uses_selection(command: i32) -> bool {
+    matches!(command, 100..=102 | 49000..=50099 | 50158..=50159 | 50165 | 50179 | 50190..=50192)
+}
+
+fn action(command: i32, title: &'static str) -> PageMenuItem {
+    PageMenuItem {
+        command,
+        title: title.into(),
+        parent: None,
+        checked: false,
+        enabled: true,
+    }
+}
+
+fn reading_actions(
+    mut items: Vec<PageMenuItem>,
+    capture: bool,
+    vault: bool,
+    target: Option<&str>,
+) -> Vec<PageMenuItem> {
+    let at = items
+        .iter()
+        .rposition(|i| i.parent.is_none() && matches!(i.command, PRINT | CAST))
+        .map_or_else(
+            || {
+                items
+                    .iter()
+                    .position(|i| i.command == INSPECT)
+                    .unwrap_or(items.len())
+            },
+            |i| i + 1,
+        );
+    let mut actions = vec![action(READER, "Open in Reading Mode")];
+    if capture {
+        actions.push(action(CAPTURE, "Capture…"));
+    }
+    if let Some(target) = target {
+        actions.push(PageMenuItem {
+            title: format!("Translate Selection to {target}").into(),
+            ..action(TRANSLATE_SELECTION, "")
+        });
+        actions.push(action(TRANSLATE, "Translate This Page"));
+    }
+    if vault {
+        actions.push(action(VAULT, "Open Vault…"));
+    }
+    for item in &mut items[at..] {
+        if let Some(index) = item.parent.as_mut().filter(|index| **index >= at) {
+            *index += actions.len();
+        }
+    }
+    items.splice(at..at, actions);
+    items
 }
 
 pub fn made_up(kind: &str, mac: bool) -> Vec<PageMenuItem> {
@@ -236,6 +312,10 @@ pub fn made_up(kind: &str, mac: bool) -> Vec<PageMenuItem> {
 }
 
 impl Shell {
+    fn menu_capture(&self) -> bool {
+        !self.desktop.hide_capture_menu && self.offers(Command::CapturePortion)
+    }
+
     pub fn show_page_menu(
         &mut self,
         tab: u64,
@@ -246,6 +326,23 @@ impl Shell {
         let items = match self.peeks_links_of(tab) {
             true => items,
             false => without(items, BC_PAGE_MENU_PREVIEW_LINK),
+        };
+        let field = items
+            .iter()
+            .any(|i| matches!(i.command, 50151 | 50152 | 50157));
+        let page = (!field && tab == self.selected)
+            .then(|| self.selection_page(cx))
+            .flatten();
+        let can_select = page.is_some() && items.iter().any(|i| i.command == 50150 && i.enabled);
+        let text = can_select.then(|| self.browser.menu_selection(tab)).flatten();
+        let share = !can_select
+            || text
+                .as_deref()
+                .map_or(super::keys::OFF_THE_MAC, super::quick::can_share);
+        let items = if page.is_some() && share {
+            items
+        } else {
+            filtered(items, uses_selection)
         };
         let items = link_first(items);
         if items.is_empty() {
@@ -260,16 +357,132 @@ impl Shell {
             Some(_) => with_block_element(items, !super::keys::OFF_THE_MAC),
             None => items,
         };
+        let manual = super::keys::OFF_THE_MAC && text.is_none();
+        let message = can_select
+            .then(|| self.message_capture(text.as_deref(), cx));
+        let text = text.filter(|_| share);
+        let selection = page
+            .zip(text.as_deref())
+            .and_then(|(page, text)| self.selected_text_actions(page, text, cx));
+        let translation = text.and_then(|text| {
+            let (from, to) = self.selection_languages(tab)?;
+            let language = self.browser.language_name(&to);
+            Some(super::quick::SelectedTranslation {
+                from,
+                to,
+                language,
+                text,
+            })
+        });
+        let document = items
+            .iter()
+            .any(|i| i.command == VIEW_SOURCE && i.parent.is_none());
+        let mut items = if page.is_some() && self.browser.woven_active() && (document || can_select)
+        {
+            reading_actions(
+                items,
+                self.menu_capture(),
+                can_select,
+                translation.as_ref().map(|t| t.language.as_ref()),
+            )
+        } else {
+            items
+        };
+        if message.is_some() {
+            items.push(action(MESSAGE, if manual {
+                "Ask about a copied message…"
+            } else {
+                "Ask about message…"
+            }));
+        }
+        if let Some(text) = &selection {
+            for (i, shortcut) in text.choices.shortcuts.iter().enumerate() {
+                items.push(PageMenuItem {
+                    title: shortcut.name.clone().into(),
+                    ..action(SHORTCUT + i as i32, "")
+                });
+            }
+        }
+        let mut menu = entries(&items);
+        if let Some(index) = items.iter().position(|item| item.command == CAPTURE) {
+            menu[index].shortcut = super::keys::user_keys(cx)
+                .keys(Command::CapturePortion)
+                .first()
+                .map(|s| s.to_string());
+        }
         let commands: Vec<i32> = items.iter().map(|item| item.command).collect();
         self.context_menu_in(
-            entries(&items),
+            menu,
             at,
             false,
             Box::new(move |chosen, shell, cx| {
                 let command = chosen.and_then(|at| commands.get(at).copied());
+                if let Some(choice @ (READER | CAPTURE | VAULT | TRANSLATE_SELECTION)) = command {
+                    shell.browser.close_page_menu(tab, None, cx);
+                    let Some(page) = page else {
+                        return;
+                    };
+                    let owner = cx.weak_entity();
+                    cx.defer(move |cx| {
+                        _ = owner.update(cx, |shell, cx| {
+                            if shell.selection_page(cx) != Some(page) {
+                                return;
+                            }
+                            match choice {
+                                READER => shell.browser.open_reader(page, None, cx),
+                                TRANSLATE_SELECTION => {
+                                    if let Some(translation) = translation {
+                                        shell.browser.open_reader(page, Some(translation), cx);
+                                    }
+                                }
+                                CAPTURE if shell.menu_capture() => {
+                                    shell.run(Command::CapturePortion, "page menu", cx)
+                                }
+                                VAULT => shell.browser.vault_settings(cx),
+                                _ => {}
+                            }
+                        })
+                    });
+                    return;
+                }
+                if command.is_some_and(uses_selection)
+                    && (page.is_none() || page != shell.selection_page(cx))
+                {
+                    shell.browser.close_page_menu(tab, None, cx);
+                    return;
+                }
+                if command == Some(MESSAGE)
+                    && let Some(capture) = message
+                {
+                    shell.browser.close_page_menu(tab, None, cx);
+                    let owner = cx.weak_entity();
+                    cx.defer(move |cx| {
+                        _ = owner.update(cx, |shell, cx| {
+                            if let Err(why) = capture.and_then(|m| shell.ask_about_message(m, cx)) {
+                                super::quick::report(why, cx);
+                            }
+                        })
+                    });
+                    return;
+                }
+                if let Some(id) = command
+                    .filter(|id| (SHORTCUT..SHORTCUT + super::quick::MAX as i32).contains(id))
+                    && let Some(text) = selection
+                {
+                    shell.browser.close_page_menu(tab, None, cx);
+                    let owner = cx.weak_entity();
+                    cx.defer(move |cx| {
+                        _ = owner.update(cx, |shell, cx| {
+                            text.run((id - SHORTCUT) as usize, shell, cx)
+                        })
+                    });
+                    return;
+                }
                 if command == Some(TRANSLATE) {
                     shell.browser.close_page_menu(tab, None, cx);
-                    shell.run_translate_row(tab, cx);
+                    if !can_select || (page.is_some() && page == shell.selection_page(cx)) {
+                        shell.run_translate_row(tab, cx);
+                    }
                     return;
                 }
                 if command == Some(BLOCK_ELEMENT) {
@@ -286,6 +499,12 @@ impl Shell {
 
 const TRANSLATE: i32 = i32::MIN;
 const BLOCK_ELEMENT: i32 = i32::MIN + 1;
+const SHORTCUT: i32 = i32::MIN + 2;
+const MESSAGE: i32 = SHORTCUT + super::quick::MAX as i32;
+const READER: i32 = MESSAGE + 1;
+const CAPTURE: i32 = MESSAGE + 2;
+const VAULT: i32 = MESSAGE + 3;
+const TRANSLATE_SELECTION: i32 = MESSAGE + 4;
 
 fn with_block_element(mut items: Vec<PageMenuItem>, mac: bool) -> Vec<PageMenuItem> {
     let row = PageMenuItem {
@@ -699,6 +918,74 @@ mod tests {
         });
         assert!(host.menus.borrow().is_empty());
         assert_eq!(host.take(), ["page menu 10 closes"]);
+    }
+
+    #[test]
+    fn private_and_field_menus_remove_selection_services_and_their_children() {
+        let under = |parent, command, title| PageMenuItem {
+            parent: Some(parent),
+            ..row(command, title)
+        };
+        let items = vec![
+            row(50165, "Look Up private text"),
+            line(),
+            row(50150, "Copy"),
+            line(),
+            row(50191, "Search for private text"),
+            row(49000, "Extension"),
+            under(5, 49001, "Extension action"),
+            line(),
+            row(100, "Speech"),
+            under(8, 101, "Start Speaking"),
+            under(8, 102, "Stop Speaking"),
+            line(),
+            row(103, "Writing Direction"),
+            under(12, 104, "Default"),
+            under(12, 106, "Right to Left"),
+            line(),
+            row(50190, "Go to private address"),
+        ];
+        let visible = filtered(items, uses_selection);
+        assert_eq!(
+            titles(&visible),
+            ["Copy", "", "Writing Direction", "Default", "Right to Left"]
+        );
+        assert_eq!(visible[3].parent, Some(2));
+        assert_eq!(visible[4].parent, Some(2));
+        assert!(uses_selection(50158) && uses_selection(50179) && uses_selection(50192));
+        assert!(!uses_selection(50152));
+    }
+
+    #[test]
+    fn reading_and_capture_keep_the_extension_and_speech_menus_in_place() {
+        let selection = vec![
+            row(50150, "Copy"),
+            row(PRINT, "Print…"),
+            row(49000, "Mark fixture"),
+            row(100, "Speech"),
+            PageMenuItem {
+                parent: Some(3),
+                ..row(101, "Start Speaking")
+            },
+        ];
+        let visible = reading_actions(selection, true, true, None);
+        assert_eq!(
+            titles(&visible),
+            [
+                "Copy",
+                "Print…",
+                "Open in Reading Mode",
+                "Capture…",
+                "Open Vault…",
+                "Mark fixture",
+                "Speech",
+                "Start Speaking"
+            ]
+        );
+        assert_eq!(visible[7].parent, Some(6));
+        let hidden = reading_actions(page_menu(), false, false, None);
+        assert_eq!(titles(&hidden)[6..9], ["Cast…", "Open in Reading Mode", ""]);
+        assert!(!hidden.iter().any(|i| matches!(i.command, CAPTURE | VAULT)));
     }
 
     fn page_menu() -> Vec<PageMenuItem> {

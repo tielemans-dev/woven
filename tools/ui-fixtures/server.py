@@ -78,6 +78,8 @@ PAGES = {
     "/occupied": page("Occupied Fixture", "/favicon-color.png", "#FFFFFF", "#15171A",
                       "<header>Sticky header, 52 px, top centre</header>"
                       + prose("A page whose top is taken")),
+    "/saved": page("Saved Fixture", "/favicon-color.png", "#FFFFFF", "#15171A",
+                   "<a style='display:block;min-height:100vh' href='/dark'>Next page</a>"),
     "/": page("Fixtures", "/favicon-color.png", "#FFFFFF", "#15171A",
               "<main><a href='/light'>light</a> <a href='/dark'>dark</a> "
               "<a href='/occupied'>occupied</a> <a href='/download'>download</a></main>"),

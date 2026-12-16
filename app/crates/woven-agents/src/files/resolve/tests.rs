@@ -370,3 +370,34 @@ fn the_macs_short_system_names_resolve_into_private_and_are_never_reached() {
         assert_eq!(at, At::Never, "{path}");
     }
 }
+
+#[test]
+fn opening_package_members_stays_in_the_selected_directory_and_refuses_aliases() {
+    let tree = Tree::new("package");
+    tree.file("pack/docs/notes.md", "reviewed");
+    let other = tree.file("other/notes.md", "unselected");
+    let pack = read(&tree.at("pack")).unwrap().target.unwrap();
+    std::fs::rename(tree.at("pack"), tree.at("moved")).unwrap();
+    tree.link("pack", tree.at("other"));
+    tree.link("moved/link", tree.at("other"));
+    tree.link("moved/alias.md", &other);
+    std::fs::hard_link(&other, tree.at("moved/hard.md")).unwrap();
+    let mut notes = pack.open_relative_file(Path::new("docs/notes.md")).unwrap();
+    let mut text = String::new();
+    io::Read::read_to_string(&mut notes, &mut text).unwrap();
+    assert_eq!(text, "reviewed");
+    for name in [
+        "",
+        "docs",
+        ".",
+        "docs/../docs/notes.md",
+        "../other/notes.md",
+        "link/notes.md",
+        "alias.md",
+        "hard.md",
+        "notes.md",
+    ] {
+        assert!(pack.open_relative_file(Path::new(name)).is_err(), "{name}");
+    }
+    assert!(pack.open_relative_file(&other).is_err());
+}

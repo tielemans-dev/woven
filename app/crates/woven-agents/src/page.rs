@@ -4,6 +4,9 @@ use serde_json::Value;
 
 use crate::bc;
 
+mod submission;
+pub use submission::UNVERIFIED_FORM;
+
 const INTERACTIVE: &[&str] = &[
     "button",
     "link",
@@ -316,8 +319,9 @@ fn response(nodes: &[Value]) -> Option<String> {
         .collect::<String>();
     Some(raw.split_whitespace().collect::<Vec<_>>().join(" "))
 }
-const PASSWORD: &str = "This page has a password field, which is off limits to you: signing in is \
-                        the user's to do. Hand them the tab with hand_off.";
+const PASSWORD: &str = "This page has a protected password field. If sign-in is needed, \
+                        request sign_in once when available. Otherwise, \
+                        or if it fails, give the tab to the user with hand_off.";
 
 #[derive(Clone, Debug, Default)]
 pub struct Outline {
@@ -376,6 +380,13 @@ impl Line {
 }
 
 impl Outline {
+    pub fn needs_named_target(&self, host: &str) -> bool {
+        !self.messages.is_empty() || !self.money.is_empty()
+            || MESSAGING.iter().any(|site| on(host, site))
+            || self.elements.iter().any(|e| e.password || e.card == Some(true) || e.form.is_some()
+                || (ENTER_CLICKS.contains(&e.role.as_str()) && risk(host,&e.name,false,false).is_some()))
+    }
+
     pub fn sends_message(&self, form: Option<i64>) -> bool {
         (self.messages.iter()).any(|each| form.is_none() || each.is_none() || *each == form)
     }
@@ -894,7 +905,7 @@ impl<'a> Walk<'a> {
         if let (false, true, Some(backend)) = (ignored, rich, node.get("backendDOMNodeId")) {
             self.editors.extend(backend.as_i64());
         }
-        if !ignored && (rich || (role == "textbox" && state(node, "multiline"))) && holds(node) {
+        if !ignored && (rich || (role == "textbox" && (state(node, "multiline") || message_field(&name)))) {
             self.messages.push(self.form);
         }
         if state(node, "focused") {
@@ -992,11 +1003,12 @@ fn editable(node: &Value) -> Option<&str> {
     property.pointer("/value/value").and_then(Value::as_str)
 }
 
-fn holds(node: &Value) -> bool {
-    let shown = node.get("holds").and_then(Value::as_str);
-    let contents = node.get("contents").and_then(Value::as_str);
-    shown.is_some_and(|holds| !holds.trim().is_empty())
-        || matches!(contents, Some("filled" | "changed"))
+fn message_field(name: &str) -> bool {
+    let name = name.to_lowercase();
+    !["search", "find", "filter", "søg", "suche"].iter().any(|w| has_words(&name,w))
+        && ["message","reply","comment","chat","post","tweet","besked","kommentar",
+            "nachricht","antwort","mensaje","réponse","bericht","svar"]
+            .iter().any(|w|has_words(&name,w))
 }
 
 struct Part {
@@ -1162,6 +1174,22 @@ const PAYMENT: &[&str] = &[
     "beställ",
     "skänk",
 ];
+const DESTRUCTIVE:&[&str]=&["delete","remove permanently","erase","empty trash","discard changes","cancel subscription","slet","annuller abonnement","löschen","supprimer","eliminar","verwijderen","radera"];
+const PUBLISH:&[&str]=&["publish","send message","send now","send email","send invite","send invitation","post reply","post comment","post now","submit application","accept terms","sign document","offentliggør","udgiv","send besked","veröffentlichen","publier","publicar","publiceren"];
+const PERMISSIONS: &[&str] = &[
+    "grant access", "grant permission", "grant permissions", "allow access",
+    "approve access", "authorize", "authorise", "revoke access", "remove access",
+    "edit permissions", "change permissions", "update permissions", "manage permissions",
+    "change role", "set role", "assign role", "make admin", "make administrator",
+    "promote to admin", "add administrator", "transfer ownership", "make owner",
+    "create api key", "generate api key", "create access token", "revoke token",
+    "make public", "anyone with the link", "add collaborator", "invite member",
+    "invite people", "invite user", "share access", "reset password", "change password",
+    "disable two factor", "disable 2fa", "disable mfa", "grant admin",
+    "giv adgang", "tillad adgang", "skift rolle", "gør til administrator", "gør offentlig",
+    "zugriff erlauben", "zugriff gewähren", "autoriser", "accorder l accès", "dar acceso",
+];
+
 const SEND: &[&str] = &[
     "send",
     "submit",
@@ -1268,12 +1296,22 @@ pub fn risk(host: &str, label: &str, message: bool, sensitive: bool) -> Option<&
     if PAYMENT.iter().any(|words| has_words(&label, words)) {
         return Some(ORDER);
     }
+    let words = label.split(|c: char| !c.is_alphanumeric()).filter(|s|!s.is_empty()).collect::<Vec<_>>().join(" ");
+    if matches!(words.as_str(), "allow" | "approve" | "give access" | "grant" | "admin" | "administrator" | "owner")
+        || PERMISSIONS.iter().any(|phrase| has_words(&words, phrase)) {
+        return Some(PERMISSION);
+    }
     let sends = SEND.iter().any(|words| has_words(&label, words));
     let moves = || MOVES.iter().any(|words| has_words(&label, words));
     if (sends || moves()) && sensitive {
         return Some(ORDER);
     }
-    if sends && (message || MESSAGING.iter().any(|site| on(host, site))) {
+    if DESTRUCTIVE.iter().any(|words| has_words(&label,words)){
+        return Some(DELETES);
+    }
+    if matches!(words.split_whitespace().next(), Some("send" | "invite" | "publish" | "envoyer" | "enviar" | "senden"))
+        || matches!(words.as_str(), "post" | "share" | "reply all" | "schedule send" | "save and send")
+        || PUBLISH.iter().any(|words|has_words(&label,words)) || (sends && (message || MESSAGING.iter().any(|site| on(host, site)))) {
         return Some(SENDS);
     }
     None
@@ -1328,6 +1366,7 @@ pub fn pressing_risk(
         (None, Some(outline)) => outline.focus.clone(),
         (None, None) => Focus::Unknown,
     };
+    let mut composer = None;
     let (form, submits) = match &focus {
         Focus::Page => return None,
         Focus::On(control) => {
@@ -1347,7 +1386,14 @@ pub fn pressing_risk(
                         surely: false,
                     });
                 }
-                (false, _) => (control.form, true),
+                (false, _) => {
+                    if control.role != "searchbox" && (message_field(&control.name)
+                        || outline.is_some_and(|o| o.is_editor(control.node) || o.sends_message(control.form) && control.role == "textbox"))
+                    {
+                        composer = Some(control);
+                    }
+                    (control.form, true)
+                }
             }
         }
         Focus::Unknown => (None, false),
@@ -1360,10 +1406,13 @@ pub fn pressing_risk(
     (elements.unwrap_or_default().iter())
         .filter(counts)
         .find_map(asks(false))
+        .or_else(|| composer.map(|field| Pressing { why: SENDS, control: field.clone(), surely: false }))
 }
 
 pub const ORDER: &str = "It looks like a payment or an order.";
 pub const SENDS: &str = "It sends a message or a post.";
+pub const PERMISSION: &str = "It may change who can use an account or access its data.";
+pub const DELETES: &str="It may permanently delete content.";
 
 pub const SENSITIVE: &str = "It's a sensitive site.";
 
@@ -1765,8 +1814,9 @@ mod tests {
              - textbox \"Coupon\" [e2]\n\
              - textbox \"Password\" [e3] (password: off limits)\n\
              - checkbox \"Gift\" [e4] (checked)\n\n\
-             This page has a password field, which is off limits to you: signing in is the \
-             user's to do. Hand them the tab with hand_off."
+             This page has a protected password field. If sign-in is needed, \
+             request sign_in once when available. Otherwise, \
+             or if it fails, give the tab to the user with hand_off."
         );
         assert_eq!(refs.get("e2").map(|element| element.node), Some(60));
         assert!(refs.get("e3").unwrap().password);
@@ -2412,12 +2462,32 @@ mod tests {
             risk("butik.example", "Betalingsmetoder", false, false),
             None
         );
-        assert_eq!(risk("shop.example", "Send", false, false), None);
+        assert_eq!(risk("shop.example", "Send", false, false), Some(SENDS));
+        assert_eq!(risk("shop.example", "Submit", false, false), None);
+        assert_eq!(risk("studio.example","Publish changes",false,false),Some(SENDS));
+        assert_eq!(risk("studio.example","Slet udkast",false,false),Some(DELETES));
+        assert_eq!(risk("studio.example","Delete account",false,false),Some(DELETES));
+        assert_eq!(risk("studio.example","Recover deleted files",false,false),None);
         assert!(risk("shop.example", "Send", true, false).is_some());
         assert!(risk("mail.google.com", "Send", false, false).is_some());
         assert!(risk("old.reddit.com", "send", false, false).is_some());
-        assert_eq!(risk("notreddit.com", "send", false, false), None);
+        assert_eq!(risk("notreddit.com", "submit", false, false), None);
         assert_eq!(risk("mail.google.com", "Sender", false, false), None);
+    }
+
+    #[test]
+    fn protected_controls_cover_access_and_publication_on_unfamiliar_sites() {
+        for label in ["Grant access", "Make admin", "Change role", "Approve access", "Make public",
+            "Grant permissions", "Set role", "Create API key", "Revoke token", "Giv adgang", "Change-password"] {
+            assert_eq!(risk("workspace.example",label,false,false),Some(PERMISSION),"{label}");
+        }
+        for label in ["Send invitations", "Send email", "Send to 12 guests", "Publish recording",
+            "Post", "Invite team", "Reply all", "Send updates", "Share"] {
+            assert_eq!(risk("workspace.example",label,false,false),Some(SENDS),"{label}");
+        }
+        for label in ["Search", "Find posts", "Sender", "Subject", "Message list", "Help with permissions", "Published stories"] {
+            assert_eq!(risk("workspace.example",label,false,false),None,"{label}");
+        }
     }
 
     #[test]
@@ -2669,19 +2739,19 @@ mod tests {
     }
 
     #[test]
-    fn a_message_the_page_holds_makes_its_send_ask() {
+    fn a_message_field_is_protected_before_the_first_text_is_typed() {
         for (rich, label) in [(false, "Comment"), (true, "Send")] {
             let (outline, control) = composed(label, rich, Some("filled"));
             assert!(outline.sends_message(control.form), "{label}");
             assert_eq!(risk("site.example", label, true, false), Some(SENDS));
             let (empty, control) = composed(label, rich, Some("empty"));
             assert!(
-                !empty.sends_message(control.form),
+                empty.sends_message(control.form),
                 "{label} with nothing to send"
             );
             let (unknown, control) = composed(label, rich, None);
             assert!(
-                !unknown.sends_message(control.form),
+                unknown.sends_message(control.form),
                 "{label} with nothing said"
             );
         }
@@ -2741,8 +2811,8 @@ mod tests {
     fn a_host_ending_in_other_letters_is_read_whole() {
         assert!(!on("éabcd", "x.com"));
         assert!(!on("例え.テスト", "slack.com"));
-        assert_eq!(risk("éabcd", "Send", false, false), None);
-        assert_eq!(risk("a.x.com", "Send", false, false), Some(SENDS));
+        assert_eq!(risk("éabcd", "Submit", false, false), None);
+        assert_eq!(risk("a.x.com", "Submit", false, false), Some(SENDS));
     }
 
     #[test]
@@ -3055,7 +3125,7 @@ mod properties {
             sensitive in any::<bool>(),
         ) {
             let said = risk(&host, &label, message, sensitive);
-            prop_assert!(said.is_none() || said == Some(ORDER) || said == Some(SENDS));
+            prop_assert!(said.is_none() || said == Some(ORDER) || said == Some(SENDS) || said==Some(DELETES) || said==Some(PERMISSION));
         }
 
         #[test]

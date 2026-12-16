@@ -35,6 +35,19 @@ pub enum Stage {
 }
 
 impl Stage {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Stage::Idle => "idle",
+            Stage::Checking => "checking",
+            Stage::Current => "up to date",
+            Stage::Found(_) | Stage::Available(_) => "update found",
+            Stage::Downloading(_) => "downloading",
+            Stage::Ready(_) => "ready to restart",
+            Stage::Failed { found: false } => "check failed",
+            Stage::Failed { found: true } => "install failed",
+        }
+    }
+
     fn name(&self) -> String {
         let named = |word: &str, version: &Option<SharedString>| match version {
             Some(version) => format!("{word} {version}"),
@@ -88,12 +101,27 @@ struct Updates {
     followed: Option<Track>,
     restarting: bool,
     automatic: Option<bool>,
+    recent: std::collections::VecDeque<(std::time::SystemTime, &'static str)>,
 }
 
 impl Global for Updates {}
 
+pub const RECENT: usize = 8;
+
+pub fn recent(cx: &App) -> Vec<(std::time::SystemTime, &'static str)> {
+    (cx.try_global::<Updates>()).map_or_else(Vec::new, |updates| updates.recent.iter().copied().collect())
+}
+
 pub fn start(updater: Updater, host: Rc<dyn Host>, cx: &mut App) {
     let updates = cx.default_global::<Updates>();
+    if updates.host.is_none() {
+        let kind = match updater {
+            Updater::Own => "built-in updater available",
+            Updater::Store => "updates through the store",
+            Updater::None => "updates managed externally",
+        };
+        updates.recent.push_back((std::time::SystemTime::now(), kind));
+    }
     updates.updater = updater;
     updates.host = Some(host);
 }
@@ -207,6 +235,10 @@ fn set(stage: Stage, cx: &mut App) {
     crate::log!("browser: update stage {}", stage.name());
     let updates = cx.default_global::<Updates>();
     updates.restarting &= matches!(stage, Stage::Ready(_));
+    updates.recent.push_back((std::time::SystemTime::now(), stage.kind()));
+    if updates.recent.len() > RECENT {
+        updates.recent.pop_front();
+    }
     updates.stage = stage;
 }
 

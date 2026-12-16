@@ -123,13 +123,13 @@ fn a_hidden_rail_comes_back_hidden_and_an_unmoved_one_stays_unknown(cx: &mut Tes
     let host = Rc::new(Recorder::default());
     let (first, window) = open(&host, &[10], cx);
     assert_eq!(first.read_with(window, |shell, _| shell.kept_rail()), None);
-    first.update(window, |shell, _| shell.rail_changed(false));
+    first.update(window, |shell, cx| shell.rail_changed(false, cx));
     let (second, window) = open(&host, &[10], cx);
     assert_eq!(
         second.read_with(window, |shell, _| shell.kept_rail()),
         Some(false)
     );
-    second.update(window, |shell, _| shell.rail_changed(true));
+    second.update(window, |shell, cx| shell.rail_changed(true, cx));
     let (third, window) = open(&host, &[10], cx);
     assert_eq!(
         third.read_with(window, |shell, _| shell.kept_rail()),
@@ -144,7 +144,7 @@ fn the_rail_stay_on_top_and_order_are_kept_together(cx: &mut TestAppContext) {
     first.update(window, |shell, cx| {
         shell.set_selected(11, cx);
         shell.toggle_on_top(cx);
-        shell.rail_changed(false);
+        shell.rail_changed(false, cx);
     });
     let (second, window) = open(&host, &[10, 11], cx);
     second.read_with(window, |shell, _| {

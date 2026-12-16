@@ -14,10 +14,17 @@ index 658b9f24ac..7bd5c521e1 100644
          self.signal.take()
      }
 diff --git a/crates/gpui_macos/src/events.rs b/crates/gpui_macos/src/events.rs
-index 6ca05849a9..ea015214b2 100644
+index 6ca05849a9..ed3045c23b 100644
 --- a/crates/gpui_macos/src/events.rs
 +++ b/crates/gpui_macos/src/events.rs
-@@ -430,30 +430,6 @@ fn parse_keystroke(native_event: &NSEvent) -> Keystroke {
+@@ -263,5 +263,6 @@ pub(crate) unsafe fn platform_input_from_native(
+                 let phase = match native_event.phase() {
+                     NSEventPhase::MayBegin | NSEventPhase::Began => TouchPhase::Started,
+                     NSEventPhase::Ended => TouchPhase::Ended,
++                    NSEventPhase::Cancelled => TouchPhase::Cancelled,
+                     _ => TouchPhase::Moved,
+                 };
+@@ -430,30 +431,6 @@ fn parse_keystroke(native_event: &NSEvent) -> Keystroke {
              // * Russian          7 | 7    | cmd-7 | cmd-&        (shift-7 is . but when cmd is down, should use cmd layout)
              // * German QWERTZ    ; | ö    | cmd-ö | cmd-Ö        (Zed's shift special case only applies to a-z)
              //
@@ -48,7 +55,7 @@ index 6ca05849a9..ea015214b2 100644
              if !control && !command && !function {
                  let mut mods = NO_MOD;
                  if shift {
-@@ -466,18 +442,25 @@ fn parse_keystroke(native_event: &NSEvent) -> Keystroke {
+@@ -466,18 +443,25 @@ fn parse_keystroke(native_event: &NSEvent) -> Keystroke {
                  key_char = Some(chars_for_modified_key(native_event.keyCode(), mods));
              }
  
@@ -86,7 +93,7 @@ index 6ca05849a9..ea015214b2 100644
          }
      };
  
-@@ -494,12 +477,281 @@ fn parse_keystroke(native_event: &NSEvent) -> Keystroke {
+@@ -494,12 +478,281 @@ fn parse_keystroke(native_event: &NSEvent) -> Keystroke {
      }
  }
  
@@ -370,7 +377,7 @@ index 6ca05849a9..ea015214b2 100644
  }
  
  const NO_MOD: u32 = 0;
-@@ -508,6 +760,14 @@ const SHIFT_MOD: u32 = 2;
+@@ -508,6 +761,14 @@ const SHIFT_MOD: u32 = 2;
  const OPTION_MOD: u32 = 8;
  
  fn chars_for_modified_key(code: CGKeyCode, modifiers: u32) -> String {
@@ -385,7 +392,7 @@ index 6ca05849a9..ea015214b2 100644
      // Values from: https://github.com/phracker/MacOSX-SDKs/blob/master/MacOSX10.6.sdk/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/Headers/Events.h#L126
      // shifted >> 8 for UCKeyTranslate
      const CG_SPACE_KEY: u16 = 49;
-@@ -519,13 +779,10 @@ fn chars_for_modified_key(code: CGKeyCode, modifiers: u32) -> String {
+@@ -519,13 +780,10 @@ fn chars_for_modified_key(code: CGKeyCode, modifiers: u32) -> String {
  
      let keyboard_type = unsafe { LMGetKbdType() as u32 };
      const BUFFER_SIZE: usize = 4;
@@ -400,7 +407,7 @@ index 6ca05849a9..ea015214b2 100644
      }
      let layout_data = unsafe {
          TISGetInputSourceProperty(keyboard, kTISPropertyUnicodeKeyLayoutData as *const c_void)
-@@ -535,38 +792,49 @@ fn chars_for_modified_key(code: CGKeyCode, modifiers: u32) -> String {
+@@ -535,38 +793,49 @@ fn chars_for_modified_key(code: CGKeyCode, modifiers: u32) -> String {
          unsafe {
              let _: () = msg_send![keyboard, release];
          }

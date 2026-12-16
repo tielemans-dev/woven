@@ -66,12 +66,17 @@ impl Desktop {
     }
 
     pub async fn notify(&self, id: u64, title: &str, body: &str) -> zbus::Result<()> {
+        self.alert(id,title,body,false).await
+    }
+
+    pub async fn alert(&self,id:u64,title:&str,body:&str,sound:bool)->zbus::Result<()>{
         if self.portal {
-            let notification: HashMap<&str, Value> = HashMap::from([
+            let mut notification: HashMap<&str, Value> = HashMap::from([
                 ("title", Value::from(title)),
                 ("body", Value::from(body)),
                 ("default-action", Value::from(OPEN)),
             ]);
+            if !sound {notification.insert("sound",Value::from("silent"));}
             let name = format!("needs-you-{id}");
             self.connection
                 .call_method(
@@ -86,7 +91,7 @@ impl Desktop {
         }
         let hints: HashMap<&str, Value> = HashMap::from([
             ("desktop-entry", Value::from(APP_ID)),
-            ("suppress-sound", Value::from(true)),
+            ("suppress-sound", Value::from(!sound)),
             ("urgency", Value::from(1u8)),
         ]);
         let actions = vec!["default", "Open"];

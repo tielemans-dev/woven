@@ -74,10 +74,12 @@ pub struct Archived {
     pub archived: f64,
     pub little: bool,
     pub space: u64,
+    pub profile: u64,
 }
 
 mod board_list;
 mod history_list;
+pub mod journal;
 pub(super) mod keys;
 use history_list::History;
 pub use history_list::Visited;
@@ -941,12 +943,18 @@ impl Shell {
         &self.archive
     }
 
+    pub fn profile_archive(&self) -> impl Iterator<Item=&Archived> {
+        let profile=self.personal_profile();
+        self.archive.iter().filter(move|entry|
+            !entry.little && entry.profile != 0 && profile == Some(entry.profile))
+    }
+
     pub fn archived_at(&self, url: &str) -> Option<(u64, f64)> {
         self.archive_by_url.get(url).copied()
     }
 
     pub fn reopen_archived(&mut self, id: u64, cx: &mut Context<Self>) -> bool {
-        let kept = self.archive.iter().any(|tab| tab.id == id);
+        let kept = self.profile_archive().any(|tab|tab.id==id);
         if kept {
             self.restore_archived(id, cx);
         }
@@ -1508,6 +1516,7 @@ mod tests {
                     archived: 1234.0,
                     little: false,
                     space: 1,
+                    profile: 1,
                 }],
                 cx,
             );

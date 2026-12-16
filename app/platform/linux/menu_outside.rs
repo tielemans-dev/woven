@@ -15,6 +15,7 @@ use x11rb::{
     connection::Connection as _,
     protocol::{
         Event,
+        shape::{self, ConnectionExt as _},
         xproto::{
             self, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, EventMask, KeyButMask,
             MapState, StackMode, WindowClass,
@@ -362,6 +363,48 @@ fn catch_on_x11(ui_view: *mut c_void) {
         pump();
     }
     overlays::later(pump_queued);
+}
+
+pub(crate) fn exclude_panels(panels: &[Bounds<Pixels>]) {
+    let (Some((x, _)), Some(shown)) = (X.with_borrow(Clone::clone), SHOWN.get()) else {
+        return;
+    };
+    let scale = unsafe { bc::bc_display_scale() } as f32;
+    let physical = |value: Pixels| (f32::from(value) * scale).round();
+    let areas: Vec<_> = panels
+        .iter()
+        .map(|panel| xproto::Rectangle {
+            x: physical(shown.origin.x + panel.origin.x) as i16,
+            y: physical(shown.origin.y + panel.origin.y) as i16,
+            width: physical(panel.size.width) as u16,
+            height: physical(panel.size.height) as u16,
+        })
+        .collect();
+    let view = shown.ui_view as usize as xproto::Window;
+    X_CATCHERS.with_borrow(|catchers| {
+        for &catcher in catchers {
+            x.shape_mask(shape::SO::SET, shape::SK::INPUT, catcher, 0, 0, x11rb::NONE)
+                .ok();
+            if !areas.is_empty()
+                && let Some(at) = x
+                    .translate_coordinates(view, catcher, 0, 0)
+                    .ok()
+                    .and_then(|c| c.reply().ok())
+            {
+                x.shape_rectangles(
+                    shape::SO::SUBTRACT,
+                    shape::SK::INPUT,
+                    xproto::ClipOrdering::UNSORTED,
+                    catcher,
+                    at.dst_x,
+                    at.dst_y,
+                    &areas,
+                )
+                .ok();
+            }
+        }
+    });
+    x.flush().ok();
 }
 
 fn button_down_on_x11() -> bool {

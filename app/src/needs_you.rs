@@ -7,6 +7,63 @@ use crate::agents::page::clip;
 use crate::agents::task::handed::NEW_THREAD;
 use crate::agents::task::{Card, Dot, Word};
 
+#[cfg(target_os="macos")]
+#[path="../platform/mac/alert.rs"]
+pub mod alert;
+
+#[derive(Clone,Debug,PartialEq,Eq,serde::Serialize,serde::Deserialize)]
+#[serde(default)]
+pub struct Preferences {
+    pub attention:bool,
+    pub tasks:bool,
+    pub routines:bool,
+    pub titles:bool,
+    pub tone:String,
+}
+
+impl Default for Preferences{
+    fn default()->Self{
+        Self{attention:true,tasks:true,routines:true,titles:false,tone:"default".into()}
+    }
+}
+impl Preferences{
+    pub fn tone(&self)->&str{
+        #[cfg(target_os="macos")]
+        if alert::valid_name(&self.tone){return &self.tone;}
+        "default"
+    }
+}
+
+#[derive(Default)]
+pub struct Delivery{
+    pub preferences:Preferences,
+    pub sound:bool,
+    pub routines:HashSet<SharedString>,
+    pub private:HashSet<SharedString>,
+}
+
+impl Delivery{
+    fn heading(&self,card:&Card,told:Told)->Option<String>{
+        if self.private.contains(&card.agent){return None;}
+        let routine=self.routines.contains(&card.agent);
+        let enabled=match told{
+            Told::NeedsYou|Told::Ended(_)=>self.preferences.attention,
+            Told::Done if routine=>self.preferences.routines,
+            Told::Done=>self.preferences.tasks,
+        };
+        if !enabled{return None;}
+        if self.preferences.titles{return Some(posted(card,told));}
+        let kind=if routine{"Routine"}else{"Task"};
+        let label=match told{
+            Told::Done=>"finished",
+            Told::NeedsYou=>"needs you",
+            Told::Ended(Word::AtLimit)=>"reached a limit",
+            Told::Ended(_)=>"interrupted",
+        };
+        Some(format!("{kind} {label}"))
+    }
+}
+
 pub const NOTIFICATIONS: &str = "Notifications";
 pub const WHEN_TO_NOTIFY: &str = "Notify";
 const NOTIFY_AWAY: &str = concat!("When ", env!("PRODUCT_NAME"), " isn't in front");
@@ -52,6 +109,8 @@ pub trait Host {
     fn active(&self) -> bool;
     fn key_space(&self, cx: &App) -> Option<u64>;
     fn notify(&self, id: u64, title: &str, body: &str);
+    fn alert(&self,id:u64,title:&str,body:&str,_sound:Option<&str>){self.notify(id,title,body);}
+    fn preview(&self,_tone:&str)->bool{false}
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,12 +143,32 @@ pub fn open(host: Rc<dyn Host>, cx: &mut App) {
         tabs: HashSet::new(),
         last: Vec::new(),
         posted: Vec::new(),
-        next: 1,
+        next: getrandom::u64().expect("a session ID") & 0x7fff_ffff_ffff_ffff,
         came: Vec::new(),
     });
 }
 
+pub fn preview(prefs:&Preferences,cx:&App)->bool{
+    cx.try_global::<NeedsYou>().is_some_and(|s|s.host.preview(prefs.tone()))
+}
+
 pub fn follow(cards: &[Card], when: Notify, cx: &mut App) {
+    let mut delivery=Delivery::default();
+    if let Some(agents)=crate::agents::global(cx){
+        let agents=agents.read(cx);
+        delivery.preferences=agents.alerts().clone();
+        delivery.sound=agents.sound();
+        for card in cards{
+            if let Some(task)=agents.task(&card.agent){
+                if task.private(){delivery.private.insert(card.agent.clone());}
+                if task.labels.restricted{delivery.routines.insert(card.agent.clone());}
+            }
+        }
+    }
+    deliver(cards,when,&delivery,cx);
+}
+
+fn deliver(cards:&[Card],when:Notify,delivery:&Delivery,cx:&mut App){
     if !cx.has_global::<NeedsYou>() {
         return;
     }
@@ -99,7 +178,7 @@ pub fn follow(cards: &[Card], when: Notify, cx: &mut App) {
         .flatten();
     let state = cx.global_mut::<NeedsYou>();
     state.cards = (cards.iter())
-        .filter(|card| card.dot == Dot::Waiting)
+        .filter(|card| card.dot == Dot::Waiting && !delivery.private.contains(&card.agent))
         .count();
     state.show_count();
     let was = |agent: &SharedString| {
@@ -107,7 +186,7 @@ pub fn follow(cards: &[Card], when: Notify, cx: &mut App) {
             .find(|(each, _)| each == agent)
             .map(|(_, dot)| *dot)
     };
-    let came: Vec<(&Card, Told)> = (cards.iter())
+    let mut came: Vec<(&Card, Told)> = (cards.iter())
         .filter_map(|card| match (card.dot, was(&card.agent)) {
             (Dot::Waiting, last) if last != Some(Dot::Waiting) => Some((card, Told::NeedsYou)),
             (Dot::Done, Some(last)) if last != Dot::Done => Some((card, Told::Done)),
@@ -119,6 +198,15 @@ pub fn follow(cards: &[Card], when: Notify, cx: &mut App) {
             _ => None,
         })
         .collect();
+    if let Some(agents) = crate::agents::global(cx) {
+        let agents = agents.read(cx);
+        came.retain(|(card, told)| {
+            !matches!(told, Told::Ended(_))
+                || !delivery.routines.contains(&card.agent)
+                || !agents.follows_routine_failure(card.home, &card.agent)
+        });
+    }
+    let state = cx.global_mut::<NeedsYou>();
     let mut notified = Vec::new();
     for &(card, told) in &came {
         if key_space.is_some_and(|space| space == card.home || space == card.space) {
@@ -129,6 +217,7 @@ pub fn follow(cards: &[Card], when: Notify, cx: &mut App) {
             crate::log!("browser: needs you {} not notified, as chosen", card.agent);
             continue;
         }
+        let Some(heading)=delivery.heading(card,told) else{continue;};
         let id = state.next;
         state.next += 1;
         state.posted.push((id, card.agent.clone()));
@@ -136,12 +225,13 @@ pub fn follow(cards: &[Card], when: Notify, cx: &mut App) {
             state.posted.remove(0);
         }
         crate::log!("browser: needs you notified {id} {}", card.agent);
-        host.notify(id, &posted(card, told), "");
+        host.alert(id,&heading,"",delivery.sound.then(||delivery.preferences.tone()));
         notified.push(&card.agent);
     }
     state.came = (came.iter())
         .map(|(card, told)| (card.agent.clone(), *told, notified.contains(&&card.agent)))
         .collect();
+    state.posted.retain(|(_,agent)|!delivery.private.contains(agent) && cards.iter().any(|card|card.agent==*agent));
     state.last = (cards.iter())
         .map(|card| (card.agent.clone(), card.dot))
         .collect();

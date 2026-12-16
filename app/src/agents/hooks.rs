@@ -146,7 +146,7 @@ impl Agents {
             return;
         }
         let task = self.acting_task(agent, connection, call);
-        if task.is_some_and(|task| task.private) {
+        if task.is_some_and(|task| task.private || task.labels.restricted) {
             return;
         }
         let (agent, title) = match task {

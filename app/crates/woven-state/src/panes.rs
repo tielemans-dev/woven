@@ -1,4 +1,8 @@
-pub const MAX_PANES: usize = 3;
+pub const MAX_PANES: usize = 4;
+
+pub const fn capacity(mixed_splits: bool) -> usize {
+    if mixed_splits { MAX_PANES } else { 3 }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PaneList<T: Copy + Default> {
@@ -115,9 +119,9 @@ mod tests {
 
     #[test]
     fn a_pane_list_holds_at_most_a_full_split() {
-        let three = PaneList::of(&[4, 5, 6, 7]);
-        assert_eq!(*three, [4, 5, 6]);
-        assert_eq!(three.into_iter().collect::<Vec<_>>(), [4, 5, 6]);
+        let four = PaneList::of(&[4, 5, 6, 7, 8]);
+        assert_eq!(*four, [4, 5, 6, 7]);
+        assert_eq!(four.into_iter().collect::<Vec<_>>(), [4, 5, 6, 7]);
         assert_eq!(*PaneList::one(9), [9]);
         assert!(PaneList::<u64>::default().is_empty());
     }
@@ -125,7 +129,7 @@ mod tests {
     #[test]
     fn shares_from_a_dragged_gap_lay_the_pages_out_there() {
         for length in [700., 911., 1174., 1503.] {
-            for count in [2, 3] {
+            for count in [2, 3, 4] {
                 for moved in [-157., -1., 1., 16., 233.] {
                     let mut edges = pane_edges(238., length, count, &[], GAP);
                     edges[1] += moved;

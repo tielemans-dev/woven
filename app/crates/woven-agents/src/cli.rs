@@ -236,7 +236,7 @@ impl Install {
     }
 
     fn ours(&self) -> bool {
-        is_ours(&self.link())
+        std::fs::read_link(self.link()).is_ok_and(|to| to == self.program)
     }
 
     fn old_file(&self) -> PathBuf {
@@ -257,7 +257,7 @@ impl Install {
             return;
         }
         let old = self.folder.join(&self.old);
-        if self.linked && is_ours(&old) {
+        if self.linked && std::fs::read_link(&old).is_ok_and(|to| to == self.program) {
             _ = std::fs::remove_file(old);
         }
         _ = std::fs::remove_file(self.old_file());
@@ -265,68 +265,6 @@ impl Install {
 
     pub fn added(&self) -> bool {
         (!self.linked || self.ours()) && Agent::read(&self.file).is_some()
-    }
-
-    #[cfg(unix)]
-    pub fn add(&self, address: &Path, token: &str) -> Result<(), String> {
-        let failed = |error: io::Error| error.to_string();
-        if !self.linked {
-            let agent = Agent {
-                address: address.into(),
-                token: token.into(),
-                made: Vec::new(),
-                path: None,
-            };
-            self.write_agent(&agent).map_err(failed)?;
-            self.take_old();
-            return Ok(());
-        }
-        let link = self.link();
-        let made_now: Vec<PathBuf> = (self.folder.ancestors())
-            .take_while(|folder| !folder.exists())
-            .map(Path::to_path_buf)
-            .collect();
-        let mut made = self.written().map_or(Vec::new(), |agent| agent.made);
-        made.retain(|folder| !made_now.contains(folder));
-        made.splice(0..0, made_now.iter().cloned());
-        std::fs::create_dir_all(&self.folder).map_err(failed)?;
-        match std::fs::symlink_metadata(&link) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Ok(_) if self.ours() => std::fs::remove_file(&link).map_err(failed)?,
-            _ => return Err(taken(FOLDER_SHOWN)),
-        }
-        std::os::unix::fs::symlink(&self.program, &link).map_err(failed)?;
-        let agent = Agent {
-            address: address.into(),
-            token: token.into(),
-            made,
-            path: None,
-        };
-        if let Err(error) = self.write_agent(&agent) {
-            _ = std::fs::remove_file(&link);
-            for folder in &made_now {
-                _ = std::fs::remove_dir(folder);
-            }
-            return Err(failed(error));
-        }
-        self.take_old();
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    fn write_agent(&self, agent: &Agent) -> io::Result<()> {
-        use std::io::Write;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        (std::fs::OpenOptions::new())
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&self.file)
-            .and_then(|mut file| {
-                file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-                file.write_all(agent.text().as_bytes())
-            })
     }
 
     #[cfg(windows)]
@@ -400,29 +338,10 @@ impl Install {
             Err(_) => true,
         }
     }
-
-    #[cfg(not(windows))]
-    pub fn remove(&self) -> Result<(), String> {
-        let failed = |error: io::Error| error.to_string();
-        let made = Agent::read(&self.file).map_or(Vec::new(), |agent| agent.made);
-        if self.linked && self.ours() {
-            std::fs::remove_file(self.link()).map_err(failed)?;
-        }
-        match std::fs::remove_file(&self.file) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(failed(error)),
-            _ => {}
-        }
-        for folder in made {
-            _ = std::fs::remove_dir(folder);
-        }
-        Ok(())
-    }
 }
 
-fn is_ours(link: &Path) -> bool {
-    std::fs::symlink_metadata(link).is_ok_and(|meta| meta.file_type().is_symlink())
-        && std::fs::read_link(link).is_ok_and(|to| to.file_name() == Some(PROGRAM.as_ref()))
-}
+#[cfg(unix)]
+mod unix;
 
 pub fn shown(folder: &Path, local_app_data: &str) -> String {
     let folder = folder.to_string_lossy();
@@ -1009,7 +928,7 @@ mod tests {
                 address: "/profile/Agents.sock".into(),
                 token: "a-token".into(),
                 made: Vec::new(),
-                path: None,
+                path: Some(install.program.to_str().unwrap().into()),
             })
         );
         install.remove().unwrap();
@@ -1109,6 +1028,7 @@ mod tests {
             old: LINK.into(),
             ..install(&temp)
         };
+        std::fs::create_dir_all(temp.0.join("home")).unwrap();
         std::fs::create_dir_all(install.file.parent().unwrap()).unwrap();
         let before = contents(&temp.0);
         install.add(Path::new("/s"), "t").unwrap();
@@ -1128,7 +1048,7 @@ mod tests {
         let temp = Temp::new("mode");
         let install = install(&temp);
         std::fs::create_dir_all(install.file.parent().unwrap()).unwrap();
-        std::fs::write(&install.file, "old").unwrap();
+        std::fs::write(&install.file, "/s\nold\n").unwrap();
         std::fs::set_permissions(&install.file, std::fs::Permissions::from_mode(0o644)).unwrap();
         install.add(Path::new("/s"), "t").unwrap();
         let mode = std::fs::metadata(&install.file)
@@ -1174,9 +1094,90 @@ mod tests {
         std::os::unix::fs::symlink("/elsewhere/vi", &link).unwrap();
         assert!(install.add(Path::new("/s"), "t").is_err());
         std::fs::remove_file(&link).unwrap();
-        std::os::unix::fs::symlink(Path::new("/other/copy").join(PROGRAM), &link).unwrap();
-        install.add(Path::new("/s"), "t").unwrap();
-        assert_eq!(std::fs::read_link(&link).unwrap(), install.program);
+        let other = Path::new("/other/copy").join(PROGRAM);
+        std::os::unix::fs::symlink(&other, &link).unwrap();
+        assert!(install.add(Path::new("/s"), "t").is_err());
+        install.remove().unwrap();
+        assert_eq!(std::fs::read_link(&link).unwrap(), other);
+    }
+
+    #[test]
+    fn repair_follows_a_recorded_app_move_and_remove_preserves_a_replaced_link() {
+        let temp = Temp::new("repair-owner");
+        let before = install(&temp);
+        std::fs::create_dir_all(before.file.parent().unwrap()).unwrap();
+        before.add(Path::new("/s"), "first").unwrap();
+        assert!(before.check_owner(Some("first")).is_ok());
+        assert!(before.check_owner(None).is_err());
+        assert!(before.check_owner(Some("second")).is_err());
+        assert!(
+            before
+                .add_owned(Path::new("/s"), "third", Some("second"))
+                .is_err()
+        );
+        assert!(before.remove_owned(Some("second")).is_err());
+        assert!(before.command_matches(Path::new("/s"), "first"));
+        let next = Install {
+            program: temp.0.join("Reinstalled").join(PROGRAM),
+            ..before.clone()
+        };
+        assert!(!next.command_matches(Path::new("/s"), "first"));
+        next.add(Path::new("/s"), "second").unwrap();
+        assert!(next.command_matches(Path::new("/s"), "second"));
+        assert!(!next.command_matches(Path::new("/s"), "first"));
+        std::fs::remove_file(next.link()).unwrap();
+        std::os::unix::fs::symlink(&before.program, next.link()).unwrap();
+        assert!(next.add(Path::new("/s"), "third").is_err());
+        next.remove().unwrap();
+        assert_eq!(std::fs::read_link(next.link()).unwrap(), before.program);
+        assert!(!next.file.exists());
+    }
+
+    #[test]
+    fn repair_rejects_malformed_and_linked_receipts_and_never_removes_an_unrelated_folder() {
+        let temp = Temp::new("repair-safety");
+        let install = install(&temp);
+        std::fs::create_dir_all(install.file.parent().unwrap()).unwrap();
+        let other = temp.0.join("other");
+        std::fs::write(&other, "/s\nsomeone-else\n").unwrap();
+        std::os::unix::fs::symlink(&other, &install.file).unwrap();
+        assert!(install.add(Path::new("/s"), "new").is_err());
+        assert!(install.remove().is_err());
+        assert_eq!(
+            std::fs::read_to_string(&other).unwrap(),
+            "/s\nsomeone-else\n"
+        );
+        std::fs::remove_file(&install.file).unwrap();
+        std::fs::hard_link(&other, &install.file).unwrap();
+        assert!(install.add(Path::new("/s"), "new").is_err());
+        assert!(install.remove().is_err());
+        std::fs::remove_file(&install.file).unwrap();
+        std::fs::write(&install.file, "someone else's config").unwrap();
+        assert!(install.add(Path::new("/s"), "new").is_err());
+        assert!(install.remove().is_err());
+        assert_eq!(
+            std::fs::read_to_string(&install.file).unwrap(),
+            "someone else's config"
+        );
+        std::fs::remove_file(&install.file).unwrap();
+        install.add(Path::new("/s"), "new").unwrap();
+        let elsewhere = temp.0.join("Empty");
+        std::fs::create_dir(&elsewhere).unwrap();
+        let mut saved = Agent::read(&install.file).unwrap();
+        saved.made.push(elsewhere.clone());
+        std::fs::write(&install.file, saved.text()).unwrap();
+        install.remove().unwrap();
+        assert!(elsewhere.is_dir());
+    }
+
+    #[test]
+    fn failed_install_removes_only_the_files_just_created() {
+        let temp = Temp::new("unwritable-record");
+        let install = install(&temp);
+        std::fs::create_dir_all(install.folder.parent().unwrap()).unwrap();
+        let before = contents(&temp.0);
+        assert!(install.add(Path::new("/s"), "first").is_err());
+        assert_eq!(contents(&temp.0), before);
     }
 
     #[test]

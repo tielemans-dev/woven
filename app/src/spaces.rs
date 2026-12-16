@@ -31,6 +31,8 @@ pub(crate) unsafe extern "C" fn spaces_changed(_: *mut c_void) {
         .filter(|folder| !folder.is_empty())
         .collect();
     agents_core::update(move |agents, cx| agents.profiles_are(folders, cx));
+    let profile_ids = named.into_iter().map(|(id, _)|id).collect();
+    update_app_later(move |cx| browser::woven2_settings::profiles::profiles_changed(profile_ids, cx));
     update_shells(|shell, cx| {
         shell.set_profiles(profiles.clone(), cx);
         shell.set_spaces(spaces.clone(), cx);
@@ -53,7 +55,7 @@ pub(crate) fn show_archive_note(cx: &mut App) {
         name: "view archive",
         run: Rc::new(|_, cx| {
             bc_safe::dismiss_archive_note();
-            let shell = WINDOWS.with_borrow(|windows| windows.first().map(|w| w.shell.clone()));
+            let shell = WINDOWS.with_borrow(|windows| windows.iter().find(|w|w.regular()).map(|w| w.shell.clone()));
             if let Some(shell) = shell {
                 let view = |shell: &mut Shell, cx: &mut Context<Shell>| {
                     shell.run(Command::ViewArchive, "archive note", cx)
@@ -67,10 +69,7 @@ pub(crate) fn show_archive_note(cx: &mut App) {
         name: "dismiss",
         run: Rc::new(|_, _| bc_safe::dismiss_archive_note()),
     };
-    let text = format!(
-        "Tabs unseen for {} went to the archive.",
-        settings::archive_after_words()
-    );
+    let text = settings::archive_note_text();
     if toast::showing(&text, cx) {
         return;
     }
@@ -116,6 +115,7 @@ fn split_of(tab: bc::bc_id) -> Split {
     let even = shares.iter().all(|&share| share == shares[0]);
     Split {
         stacked: bc_safe::tab_split_stacked(tab),
+        layout: crate::bc_api::split_layout(tab).into(),
         shares: if even { Vec::new() } else { shares },
         expanded: bc_safe::tab_split_expanded(tab),
         name: bc_safe::tab_split_name(tab).into(),
@@ -267,9 +267,26 @@ pub(crate) unsafe extern "C" fn window_space_shown(
     update_app(|cx| broom_host::window_space_shown(window, space, cx));
 }
 
+pub(crate) extern "C" fn tab_has_draft(_: *mut c_void, tab: bc::bc_id) -> bool {
+    try_update_app(|cx| {
+        WINDOWS.with_borrow(|windows| windows.iter().any(|window|
+            window.shell.upgrade().is_some_and(|shell| shell.read(cx).tab_has_draft(tab, cx))
+        ))
+    }).unwrap_or(true)
+}
+
 pub(crate) unsafe extern "C" fn archive_changed(
+    context: *mut c_void,
+    tabs: *const bc::bc_archived_tab,
+    count: usize,
+) {
+    unsafe { archive_with_profiles(context, tabs, std::ptr::null(), count) }
+}
+
+pub(crate) unsafe extern "C" fn archive_with_profiles(
     _: *mut c_void,
     tabs: *const bc::bc_archived_tab,
+    owners: *const bc::bc_id,
     count: usize,
 ) {
     let tabs = match tabs.is_null() {
@@ -282,19 +299,26 @@ pub(crate) unsafe extern "C" fn archive_changed(
             .into_owned()
             .into()
     };
+    let owners = if owners.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(owners, count) } };
+    let single = if owners.is_empty() {
+        match bc_safe::profiles().as_slice() { [id] => *id, _ => 0 }
+    } else { 0 };
     let archive: Vec<_> = tabs
         .iter()
-        .map(|tab| Archived {
+        .enumerate()
+        .map(|(index,tab)| Archived {
             id: tab.id,
             url: text(tab.url),
             title: text(tab.title),
             archived: tab.archived,
             little: tab.little,
             space: tab.space,
+            profile: owners.get(index).copied().unwrap_or(single),
         })
         .collect();
     log!("browser: archive {count} tabs");
     update_shells(|shell, cx| shell.set_archive(archive.clone(), cx));
+    update_app_later(|cx|crate::woven2::journal_changed(None,cx));
 }
 
 pub(crate) unsafe extern "C" fn sidebar_backups_changed(

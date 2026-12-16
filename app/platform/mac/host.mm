@@ -5,6 +5,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <VideoToolbox/VideoToolbox.h>
+#import <Vision/Vision.h>
 #import <objc/runtime.h>
 
 #include <dlfcn.h>
@@ -12,6 +13,7 @@
 #include <pthread.h>
 #include <sys/sysctl.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -307,6 +309,8 @@ struct Browser {
   bool reveal_shown = false;
   uint64_t reveal_gen = 0;
   id reveal_monitor;
+  id temporary_monitor;
+  uint64_t last_input = 0;
   bool sidebar_right = false;
 
   bool little = false;
@@ -346,6 +350,23 @@ Browser* BrowserOf(NSWindow* window) {
   return nullptr;
 }
 
+// A tab switch can leave the window itself as the first responder until
+// Chromium focuses the new page. The next tab shortcut still needs a target.
+static void RestoreTabResponder(NSEvent* event) {
+  NSWindow* window = event.window;
+  const auto modifiers = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
+  if (modifiers != NSEventModifierFlagCommand || !window || window.firstResponder != window ||
+      (NSApp.keyWindow && NSApp.keyWindow != window)) {
+    return;
+  }
+  NSString* key = event.charactersIgnoringModifiers;
+  if (key.length == 1 && [@"123456789" containsString:key]) {
+    if (Browser* browser = BrowserOf(window)) {
+      host_focus_page_view((__bridge void*)browser->ui_view);
+    }
+  }
+}
+
 static bool IsTabDialogOf(NSWindow* window, Browser* browser) {
   return browser && window && window.parentWindow == browser->window &&
          [window isKindOfClass:NSClassFromString(@"NativeWidgetMacNSWindow")];
@@ -383,6 +404,10 @@ struct Overlay {
   __weak NSWindow* keyboard_from = nil;
   bool shown = false;
   void (*dismissed)(void) = nullptr;
+  // The new-tab page shares a window with transient popovers. Its owner
+  // dismisses it on navigation, not on a click in the surrounding chrome.
+  bool page = false;
+  uint64_t presentation = 0;
   double radius = 0;
   bool centered = false;
   double left = 0;
@@ -831,10 +856,13 @@ void PlaceFindBar(Browser* browser) {
   NSSize size = browser->find_bar.frame.size;
   const double left = NSMinX(content) + browser->page_left;
   const double available = NSWidth(content) - browser->page_left - browser->page_right;
-  const double x = left + (available - size.width) / 2.0;
-  [browser->find_bar
-      setFrameOrigin:NSMakePoint(x, NSMaxY(content) - browser->page_top -
-                                        browser->find_bar_top - size.height)];
+  // Site controls belong to the window toolbar, even in a split.
+  // A negative inset keeps Find centered over the focused pane.
+  const bool in_toolbar = browser->find_bar_right >= 0;
+  const double x = in_toolbar ? NSMaxX(content) - browser->find_bar_right - size.width
+                              : left + (available - size.width) / 2.0;
+  const double top = browser->find_bar_top + (in_toolbar ? 0 : browser->page_top);
+  [browser->find_bar setFrameOrigin:NSMakePoint(x, NSMaxY(content) - top - size.height)];
 }
 
 void PlaceOffer(Browser* browser) {
@@ -1588,6 +1616,8 @@ static IMP g_stage_order_front_regardless;
 static IMP g_stage_set_frame;
 static IMP g_stage_set_frame_animated;
 static IMP g_stage_set_frame_origin;
+static IMP g_stage_set_frame_top_left;
+static IMP g_stage_set_collection_behavior;
 static char kOnStage;
 
 static void ForceMainAppearance(NSWindow* window) {
@@ -1598,11 +1628,30 @@ static void ForceMainAppearance(NSWindow* window) {
   }
 }
 
+static NSWindowCollectionBehavior StageBehavior(NSWindowCollectionBehavior behavior) {
+  behavior &= ~(NSWindowCollectionBehaviorCanJoinAllSpaces |
+                NSWindowCollectionBehaviorMoveToActiveSpace |
+                NSWindowCollectionBehaviorFullScreenAuxiliary);
+  if (@available(macOS 13.0, *)) {
+    behavior &= ~NSWindowCollectionBehaviorCanJoinAllApplications;
+  }
+  return behavior;
+}
+
+static void SetCollectionBehaviorOnStage(NSWindow* self, SEL selector,
+                                         NSWindowCollectionBehavior behavior) {
+  ((void (*)(id, SEL, NSWindowCollectionBehavior))g_stage_set_collection_behavior)(
+      self, selector, StageBehavior(behavior));
+}
+
 static void OntoStage(NSWindow* window) {
   if (!objc_getAssociatedObject(window, &kOnStage)) {
     objc_setAssociatedObject(window, &kOnStage, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     window.animationBehavior = NSWindowAnimationBehaviorNone;
     ForceMainAppearance(window);
+    if (StageBehavior(window.collectionBehavior) != window.collectionBehavior) {
+      window.collectionBehavior = StageBehavior(window.collectionBehavior);
+    }
   }
   const NSRect frame = window.frame;
   const NSRect onto = OnStage(frame);
@@ -1650,6 +1699,27 @@ static void SetFrameOriginOnStage(NSWindow* self, SEL selector, NSPoint origin) 
     return;
   }
   ((void (*)(id, SEL, NSPoint))g_stage_set_frame_origin)(self, selector, onto.origin);
+}
+
+static void SetFrameTopLeftOnStage(NSWindow* self, SEL selector, NSPoint point) {
+  const NSSize size = self.frame.size;
+  const NSRect onto = OnStage({{point.x, point.y - size.height}, size});
+  if (!NSEqualSizes(onto.size, size)) {
+    [self setFrame:onto display:NO];
+    return;
+  }
+  ((void (*)(id, SEL, NSPoint))g_stage_set_frame_top_left)(
+      self, selector, NSMakePoint(NSMinX(onto), NSMaxY(onto)));
+}
+
+void HostCheckStage(NSWindow* window) {
+  if (StageDisplay() &&
+      (!NSContainsRect(HostStageScreen().frame, window.frame) ||
+       window.collectionBehavior != StageBehavior(window.collectionBehavior))) {
+    fprintf(stderr, "browser: %s left the stage, so woven quits\n", ClassName(window));
+    [window orderOut:nil];
+    _exit(1);
+  }
 }
 
 static void StayWindowed(NSWindow*, SEL, id) {}
@@ -1720,6 +1790,10 @@ __attribute__((constructor)) static void KeepOffTheUsersScreen() {
           &g_stage_set_frame_animated);
   Replace(NSWindow.class, @selector(setFrameOrigin:), (IMP)SetFrameOriginOnStage,
           &g_stage_set_frame_origin);
+  Replace(NSWindow.class, @selector(setFrameTopLeftPoint:), (IMP)SetFrameTopLeftOnStage,
+          &g_stage_set_frame_top_left);
+  Replace(NSWindow.class, @selector(setCollectionBehavior:), (IMP)SetCollectionBehaviorOnStage,
+          &g_stage_set_collection_behavior);
   static IMP fullscreen;
   Replace(NSWindow.class, @selector(toggleFullScreen:), (IMP)StayWindowed, &fullscreen);
   if (!getenv("BROWSER_DRIVE")) {
@@ -2319,6 +2393,28 @@ void host_press_page(void* ui_view, double x, double y) {
   }
 }
 
+void host_show_settings(void* ui_view) {
+  NSWindow* window = ((__bridge NSView*)ui_view).window;
+  // Finish the sidebar mouse event before ordering its separate window. On
+  // a private display AppKit never makes the app active, so ordering a normal
+  // window can silently leave it behind the parent browser after restoration.
+  if (StageDisplay()) {
+    __weak NSWindow* pending = window;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      NSWindow* shown = pending;
+      if (shown.visible) {
+        host_raise_window((__bridge void*)shown.contentView);
+        if (Checked()) {
+          fprintf(stderr, "browser: staged Settings ordered at %ld, level %ld\n",
+                  (long)shown.windowNumber, (long)shown.level);
+        }
+      }
+    });
+  } else if (NSApp.active) {
+    [window makeKeyAndOrderFront:nil];
+  }
+}
+
 void host_raise_window(void* ui_view) {
   NSWindow* window = ui_view ? ((__bridge NSView*)ui_view).window : nil;
   if (!window) {
@@ -2484,6 +2580,9 @@ static void ShowWindow(void* ui_view, NSWindow* above, bool unseen) {
     [NSEvent addLocalMonitorForEventsMatchingMask:kMouseDown | NSEventMaskKeyDown
                                           handler:^NSEvent*(NSEvent* event) {
                                             g_pressed_key = event.type == NSEventTypeKeyDown;
+                                            if (g_pressed_key) {
+                                              RestoreTabResponder(event);
+                                            }
                                             return event;
                                           }];
     [NSEvent addLocalMonitorForEventsMatchingMask:kMouseDown
@@ -2544,8 +2643,13 @@ static void ShowWindow(void* ui_view, NSWindow* above, bool unseen) {
                                             }
                                             for (int index = 0;
                                                  index < int(std::size(g_overlays)); index++) {
-                                              if (event.window != g_overlays[index].window &&
-                                                  !g_overlays[index].unseen) {
+                                              const Overlay& overlay = g_overlays[index];
+                                              if (overlay.page && overlay.over &&
+                                                  (event.window == overlay.over->reveal ||
+                                                   event.window == overlay.over->window)) {
+                                                continue;
+                                              }
+                                              if (event.window != overlay.window && !overlay.unseen) {
                                                 host_dismiss_overlay(index);
                                               }
                                             }
@@ -2981,12 +3085,72 @@ void host_watch_ui_keyboard(void (*left)(void* ui_view)) {
   g_ui_keyboard_left = left;
 }
 
+static NSEventModifierFlags g_lasso_modifier;
+static void (*g_lasso)(void*);
+static uint64_t g_selection_event;
+
+void host_selection_actions(bool enabled, uint8_t modifier, void (*selected)(void*,double,double),
+                            void (*region)(void*)) {
+  static id watcher = nil;
+  ++g_selection_event;
+  if (watcher) {
+    [NSEvent removeMonitor:watcher];
+    watcher = nil;
+  }
+  g_lasso = region;
+  switch (modifier) {
+    case 1: g_lasso_modifier = NSEventModifierFlagOption; break;
+    case 2: g_lasso_modifier = NSEventModifierFlagShift; break;
+    case 3: g_lasso_modifier = NSEventModifierFlagControl; break;
+    case 4: g_lasso_modifier = NSEventModifierFlagCommand; break;
+    default: g_lasso_modifier = 0;
+  }
+  if (!enabled) return;
+  // A local monitor only. No system input hooks and no interception of events.
+  __block NSPoint down = NSZeroPoint;
+  __block __weak NSWindow* pressed = nil;
+  watcher = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown |
+                NSEventMaskLeftMouseUp | NSEventMaskRightMouseDown | NSEventMaskKeyDown
+      handler:^NSEvent*(NSEvent* event) {
+    const auto seq = ++g_selection_event;
+    if (event.type == NSEventTypeLeftMouseDown) {
+      down = event.locationInWindow;
+      pressed = event.window;
+      return event;
+    }
+    NSWindow* start = pressed;
+    pressed = nil;
+    if (event.type != NSEventTypeLeftMouseUp || !start || start != event.window) return event;
+    NSPoint pos = event.locationInWindow;
+    if (event.clickCount < 2 && std::hypot(pos.x-down.x,pos.y-down.y) < 3) return event;
+    Browser* browser = BrowserOf(start);
+    if (!browser) return event;
+    NSView* page = [start.firstResponder isKindOfClass:NSView.class] ? (NSView*)start.firstResponder : nil;
+    if (!page || strcmp(object_getClassName(page),"RenderWidgetHostViewCocoa") != 0 ||
+        !NSPointInRect([page convertPoint:pos fromView:nil], page.bounds)) return event;
+    __weak NSWindow* window = start;
+    __weak NSView* target = page;
+    // Chromium commits the new selection after processing mouseUp.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+      if (seq != g_selection_event || !window || !target || window.firstResponder != target) return;
+      Browser* now = BrowserOf(window);
+      if (!now) return;
+      NSView* view = now->ui_view;
+      NSPoint at = [view convertPoint:pos fromView:nil];
+      selected((__bridge void*)view, at.x, (view.isFlipped ? at.y : NSHeight(view.bounds)-at.y)+6);
+    });
+    return event;
+  }];
+}
+
 void host_watch_option_taps(void (*tapped)(void* ui_view)) {
   static void (*g_tapped)(void* ui_view);
   g_tapped = tapped;
   static bool alone = false;
   static NSEventModifierFlags held = 0;
   static NSTimeInterval seen = -1;
+  static NSTimeInterval first_tap = -1, began = -1;
+  static __weak NSWindow* tapped_in = nil;
   constexpr NSEventMask kBetween = NSEventMaskKeyDown | NSEventMaskLeftMouseDown |
                                    NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown |
                                    NSEventMaskScrollWheel | NSEventMaskMagnify;
@@ -2995,6 +3159,7 @@ void host_watch_option_taps(void (*tapped)(void* ui_view)) {
                                    handler:^NSEvent*(NSEvent* event) {
                                      if (event.type != NSEventTypeFlagsChanged) {
                                        alone = false;
+                                       first_tap = -1;
                                        return event;
                                      }
                                      if (event.timestamp <= seen) {
@@ -3006,7 +3171,24 @@ void host_watch_option_taps(void (*tapped)(void* ui_view)) {
                                          NSEventModifierFlagOption | NSEventModifierFlagControl;
                                      const NSEventModifierFlags was = held;
                                      held = event.modifierFlags & kModifiers;
-                                     if (held == NSEventModifierFlagOption && was == 0) {
+                                     if (g_lasso_modifier && held == g_lasso_modifier && was == 0) {
+                                       began = seen;
+                                       alone = true;
+                                     } else if (g_lasso_modifier && was == g_lasso_modifier &&
+                                                held == 0 && alone && seen-began < 0.4) {
+                                       alone = false;
+                                       NSWindow* window = NSApp.keyWindow ?: event.window;
+                                       if (window && tapped_in == window && seen-first_tap < 0.45) {
+                                         first_tap = -1;
+                                         if (Browser* browser = BrowserOf(window)) {
+                                           g_lasso((__bridge void*)browser->ui_view);
+                                         }
+                                       } else {
+                                         first_tap = seen;
+                                         tapped_in = window;
+                                       }
+                                     } else if (held == NSEventModifierFlagOption && was == 0) {
+                                       first_tap = -1;
                                        alone = true;
                                      } else if (held == 0 && was == NSEventModifierFlagOption &&
                                                 alone) {
@@ -3015,10 +3197,179 @@ void host_watch_option_taps(void (*tapped)(void* ui_view)) {
                                          g_tapped((__bridge void*)browser->ui_view);
                                        }
                                      } else {
+                                       first_tap = -1;
                                        alone = false;
                                      }
                                      return event;
                                    }];
+}
+
+static NSResponder* PageSelectionView(NSWindow* window) {
+  NSResponder* view = window.firstResponder;
+  if (!view || strcmp(object_getClassName(view), "RenderWidgetHostViewCocoa") != 0 ||
+      ![(NSView*)view isDescendantOf:window.contentView] ||
+      [view validRequestorForSendType:NSPasteboardTypeString returnType:nil] != view ||
+      [view validRequestorForSendType:nil returnType:NSPasteboardTypeString] == view ||
+      ![view respondsToSelector:@selector(writeSelectionToPasteboard:types:)]) {
+    return nil;
+  }
+  return view;
+}
+
+static bool (*g_find_selection)(void*, bool);
+static bool (*g_edit_field)(void*, const char*, bool);
+
+@interface HostEditTarget : NSObject <NSMenuItemValidation>
+@end
+
+@implementation HostEditTarget
+- (BOOL)findSelection:(NSMenuItem*)item perform:(BOOL)perform {
+  NSWindow* window = NSApp.keyWindow;
+  NSResponder* view = window.firstResponder;
+  if (!view) {
+    return NO;
+  }
+  if (strcmp(object_getClassName(view), "RenderWidgetHostViewCocoa") == 0) {
+    Browser* browser = BrowserOf(window);
+    return browser && PageSelectionView(window) && g_find_selection &&
+           g_find_selection((__bridge void*)browser->ui_view, perform);
+  }
+  if (![view isKindOfClass:NSTextView.class] || ![(NSTextView*)view selectedRange].length ||
+      [[(NSTextView*)view delegate] isKindOfClass:NSSecureTextField.class]) {
+    return NO;
+  }
+  if (perform) {
+    [(NSTextView*)view performFindPanelAction:item];
+  }
+  return YES;
+}
+- (BOOL)route:(NSMenuItem*)item perform:(BOOL)perform {
+  SEL action = item.action;
+  if (action == @selector(useSelection:)) {
+    return [self findSelection:item perform:perform];
+  }
+  NSResponder* view = NSApp.keyWindow.firstResponder;
+  if ([view isKindOfClass:NSClassFromString(@"GPUIView")]) {
+    return g_edit_field && g_edit_field((__bridge void*)view, sel_getName(action), perform);
+  }
+  if (view && strcmp(object_getClassName(view), "RenderWidgetHostViewCocoa") == 0) {
+    BOOL selection = [view validRequestorForSendType:NSPasteboardTypeString returnType:nil] == view;
+    BOOL editable = [view validRequestorForSendType:nil returnType:NSPasteboardTypeString] == view;
+    BOOL transform = action == @selector(uppercaseWord:) || action == @selector(lowercaseWord:) ||
+                     action == @selector(capitalizeWord:);
+    if ((action == @selector(delete:) || action == @selector(cut:) || transform) && !editable) {
+      return NO;
+    }
+    if ((action == @selector(paste:) || action == @selector(pasteAndMatchStyle:)) && !editable) {
+      return NO;
+    }
+    if (action == @selector(copy:) && !editable && !selection) {
+      return NO;
+    }
+  }
+  id target = [NSApp targetForAction:action];
+  if (!target || target == self) {
+    return NO;
+  }
+  if ([target respondsToSelector:@selector(validateMenuItem:)] &&
+      ![target validateMenuItem:item]) {
+    return NO;
+  }
+  if ([target respondsToSelector:@selector(validateUserInterfaceItem:)] &&
+      ![target validateUserInterfaceItem:item]) {
+    return NO;
+  }
+  return !perform || [NSApp sendAction:action to:target from:item];
+}
+- (BOOL)validateMenuItem:(NSMenuItem*)item {
+  return [self route:item perform:NO];
+}
+- (void)useSelection:(NSMenuItem*)item { [self findSelection:item perform:YES]; }
+- (void)cut:(id)item { [self route:item perform:YES]; }
+- (void)copy:(id)item { [self route:item perform:YES]; }
+- (void)paste:(id)item { [self route:item perform:YES]; }
+- (void)pasteAndMatchStyle:(id)item { [self route:item perform:YES]; }
+- (void)delete:(id)item { [self route:item perform:YES]; }
+- (void)selectAll:(id)item { [self route:item perform:YES]; }
+- (void)undo:(id)item { [self route:item perform:YES]; }
+- (void)redo:(id)item { [self route:item perform:YES]; }
+- (void)uppercaseWord:(id)item { [self route:item perform:YES]; }
+- (void)lowercaseWord:(id)item { [self route:item perform:YES]; }
+- (void)capitalizeWord:(id)item { [self route:item perform:YES]; }
+@end
+
+static void AttachEditingMenus(NSMenu* edit) {
+  if (!edit || [edit itemWithTitle:@"Spelling and Grammar"]) {
+    return;
+  }
+  static HostEditTarget* target = [HostEditTarget new];
+  NSInteger select = [edit indexOfItemWithTitle:@"Select All"];
+  if (select >= 0) {
+    [edit insertItemWithTitle:@"Delete" action:@selector(delete:) keyEquivalent:@"" atIndex:select];
+  }
+  NSMenu* find = [edit itemWithTitle:@"Find"].submenu;
+  NSInteger jump = [find indexOfItemWithTitle:@"Jump to Selection"];
+  if (find && jump >= 0) {
+    NSMenuItem* use = [find insertItemWithTitle:@"Use Selection for Find"
+                                        action:@selector(useSelection:)
+                                 keyEquivalent:@""
+                                       atIndex:jump];
+    use.target = target;
+    use.tag = NSFindPanelActionSetFindString;
+  }
+  NSInteger at = [edit indexOfItemWithTitle:@"AutoFill"];
+  if (at < 0) {
+    at = edit.numberOfItems;
+  }
+  auto submenu = [&](NSString* title) {
+    NSMenuItem* item = [edit insertItemWithTitle:title action:nullptr keyEquivalent:@"" atIndex:at++];
+    item.submenu = [[NSMenu alloc] initWithTitle:title];
+    return item.submenu;
+  };
+  auto add = [](NSMenu* menu, NSString* name, SEL action) {
+    [menu addItemWithTitle:name action:action keyEquivalent:@""];
+  };
+  NSMenu* spelling = submenu(@"Spelling and Grammar");
+  add(spelling, @"Show Spelling and Grammar", @selector(showGuessPanel:));
+  add(spelling, @"Check Document Now", @selector(checkSpelling:));
+  [spelling addItem:NSMenuItem.separatorItem];
+  add(spelling, @"Check Spelling While Typing", @selector(toggleContinuousSpellChecking:));
+  add(spelling, @"Check Grammar With Spelling", @selector(toggleGrammarChecking:));
+  NSMenu* substitutions = submenu(@"Substitutions");
+  add(substitutions, @"Show Substitutions", @selector(orderFrontSubstitutionsPanel:));
+  [substitutions addItem:NSMenuItem.separatorItem];
+  add(substitutions, @"Smart Quotes", @selector(toggleAutomaticQuoteSubstitution:));
+  add(substitutions, @"Smart Dashes", @selector(toggleAutomaticDashSubstitution:));
+  add(substitutions, @"Text Replacement", @selector(toggleAutomaticTextReplacement:));
+  NSMenu* transform = submenu(@"Transformations");
+  add(transform, @"Make Uppercase", @selector(uppercaseWord:));
+  add(transform, @"Make Lowercase", @selector(lowercaseWord:));
+  add(transform, @"Capitalize", @selector(capitalizeWord:));
+  for (NSString* name in @[@"Undo", @"Redo", @"Cut", @"Copy", @"Paste", @"Paste and Match Style",
+                            @"Delete", @"Select All"]) {
+    [edit itemWithTitle:name].target = target;
+  }
+  for (NSMenuItem* item in transform.itemArray) {
+    item.target = target;
+  }
+  NSMenu* speech = submenu(@"Speech");
+  add(speech, @"Start Speaking", @selector(startSpeaking:));
+  add(speech, @"Stop Speaking", @selector(stopSpeaking:));
+  [edit insertItem:NSMenuItem.separatorItem atIndex:at];
+}
+
+void host_attach_system_menus(bool (*find_selection)(void*, bool),
+                              bool (*edit_field)(void*, const char*, bool)) {
+  g_find_selection = find_selection;
+  g_edit_field = edit_field;
+  AttachEditingMenus([NSApp.mainMenu itemWithTitle:@"Edit"].submenu);
+  for (NSMenuItem* menu in NSApp.mainMenu.itemArray) {
+    NSMenuItem* item = [menu.submenu itemWithTitle:@"Services"];
+    if (item && item.submenu) {
+      NSApp.servicesMenu = item.submenu;
+      return;
+    }
+  }
 }
 
 bool host_after_menus(void (*apply)(void)) {
@@ -3036,6 +3387,21 @@ void host_watch_resigning_active(void (*resigning)(void)) {
                                               usingBlock:^(NSNotification*) {
                                                 resigning();
                                               }];
+}
+
+void host_watch_session_lock(void (*locked)(void)) {
+  NSNotificationCenter* workspace = NSWorkspace.sharedWorkspace.notificationCenter;
+  for (NSString* name in @[ NSWorkspaceWillSleepNotification,
+                            NSWorkspaceSessionDidResignActiveNotification,
+                            NSWorkspaceScreensDidSleepNotification ]) {
+    [workspace addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
+                       usingBlock:^(NSNotification*) { locked(); }];
+  }
+  [NSDistributedNotificationCenter.defaultCenter
+      addObserverForName:@"com.apple.screenIsLocked"
+                  object:nil
+                   queue:NSOperationQueue.mainQueue
+              usingBlock:^(NSNotification*) { locked(); }];
 }
 
 void host_watch_active(void (*became_active)(void)) {
@@ -3141,6 +3507,39 @@ double host_since_launch(void) {
   return (now.tv_sec - start.tv_sec) * 1e3 + (now.tv_usec - start.tv_usec) / 1e3;
 }
 
+bool host_begin_temporary_session(void* ui_view) {
+  Browser* browser = BrowserWithView(ui_view);
+  if (!browser || !browser->window || browser->temporary_monitor) {
+    return false;
+  }
+  browser->last_input = clock_gettime_nsec_np(CLOCK_MONOTONIC);
+  const NSEventMask input =
+      NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown |
+      NSEventMaskKeyDown | NSEventMaskScrollWheel | NSEventMaskSwipe | NSEventMaskLeftMouseDragged;
+  __weak NSWindow* owner = browser->window;
+  browser->temporary_monitor = [NSEvent
+      addLocalMonitorForEventsMatchingMask:input
+                                   handler:^NSEvent*(NSEvent* event) {
+                                     for (NSWindow* w = event.window; w; w = w.parentWindow) {
+                                       if (w == owner) {
+                                         if (Browser* target = BrowserWithView(ui_view)) {
+                                           target->last_input = clock_gettime_nsec_np(CLOCK_MONOTONIC);
+                                         }
+                                         break;
+                                       }
+                                     }
+                                     return event;
+                                   }];
+  return browser->temporary_monitor != nil;
+}
+
+double host_temporary_idle_seconds(void* ui_view) {
+  Browser* browser = BrowserWithView(ui_view);
+  return browser && browser->temporary_monitor
+             ? (clock_gettime_nsec_np(CLOCK_MONOTONIC) - browser->last_input) / 1e9
+             : -1.;
+}
+
 void host_forget_window(void* ui_view) {
   Browser* browser = BrowserWithView(ui_view);
   if (!browser) {
@@ -3174,6 +3573,10 @@ void host_forget_window(void* ui_view) {
   }
   if (g_drop_targets_shown && g_drop_targets_over == browser) {
     host_hide_drop_targets();
+  }
+  if (browser->temporary_monitor) {
+    [NSEvent removeMonitor:browser->temporary_monitor];
+    browser->temporary_monitor = nil;
   }
   if (browser->reveal_monitor) {
     [NSEvent removeMonitor:browser->reveal_monitor];
@@ -3265,7 +3668,9 @@ void host_add_overlay(int index, void* overlay_view, double radius, void (*dismi
                       object:nil
                        queue:nil
                   usingBlock:^(NSNotification*) {
-                    host_dismiss_overlay(index);
+                    if (!each->page) {
+                      host_dismiss_overlay(index);
+                    }
                   }];
   [center addObserverForName:NSWindowDidBecomeKeyNotification
                       object:nil
@@ -3288,6 +3693,9 @@ void host_add_overlay(int index, void* overlay_view, double radius, void (*dismi
                     } else if (window == each->window) {
                       KeyboardFromHidden(*each);
                     } else if (each->shown) {
+                      if (each->page && each->over && window == each->over->reveal) {
+                        return;
+                      }
                       if (browser == each->over || IsTabDialogOf(window, each->over)) {
                         fprintf(stderr,
                                 "browser: %s takes the keyboard back from its window's %s\n",
@@ -3336,6 +3744,12 @@ void host_set_overlay_shape(int index, const double* corners, size_t count) {
   overlay->corners.assign(corners, corners + 3 * count);
   MaskOverlayBlur(*overlay);
   [overlay->shadow setFrame:NSZeroRect display:NO];
+}
+
+void host_set_overlay_page(int index, bool page) {
+  if (Overlay* overlay = OverlayAt(index)) {
+    overlay->page = page;
+  }
 }
 
 void host_set_overlay_radius(int index, double radius) {
@@ -3524,6 +3938,7 @@ void host_show_overlay(int index,
       }
     }
     host_hide_overlay(index);
+    overlay->presentation++;
     overlay->shown = true;
     overlay->over = browser;
     MatchWindowLook(*overlay, browser);
@@ -3550,7 +3965,7 @@ void host_show_overlay(int index,
                          height);
     } else {
       frame = NSMakeRect(NSMinX(content) + left, NSMaxY(content) - top - height,
-                         fmin(width, NSWidth(content) - left - 8), height);
+                         fmin(width, NSWidth(content) - left - (index == 0 ? 0 : 8)), height);
     }
     [overlay->window setFrame:frame display:NO];
     [overlay->view.layer setNeedsDisplay];
@@ -3651,8 +4066,13 @@ void host_dismiss_overlay(int index) {
   }
   host_hide_overlay(index);
   if (void (*dismissed)(void) = overlay->dismissed) {
+    // A click in the sidebar can dismiss one task and present another in the
+    // same panel before this callback runs. Never clear the new presentation.
+    const auto presentation = overlay->presentation;
     dispatch_async(dispatch_get_main_queue(), ^{
-      dismissed();
+      if (presentation == overlay->presentation) {
+        dismissed();
+      }
     });
   }
 }
@@ -3779,6 +4199,56 @@ NSView* FindPageView(NSView* root, NSView* skip) {
   return nil;
 }
 
+static size_t SelectionBytes(NSString* text,uint8_t* out,size_t len) {
+  if (!text.length || text.length > len) return 0;
+  NSData* data = [text dataUsingEncoding:NSUTF8StringEncoding];
+  if (!data.length || data.length > len) return 0;
+  memcpy(out, data.bytes, data.length);
+  return data.length;
+}
+
+size_t host_selected_text(void* ui_view,uint8_t* out,size_t len) {
+  Browser* browser = BrowserWithView(ui_view);
+  NSResponder* view = browser ? PageSelectionView(browser->window) : nil;
+  if (!view) return 0;
+  // Chromium exposes non-editable selection through the native Services API.
+  // Never read or overwrite the user's clipboard to find it.
+  NSPasteboard* p = [NSPasteboard pasteboardWithUniqueName];
+  NSString* text = nil;
+  if ([(id)view writeSelectionToPasteboard:p types:@[NSPasteboardTypeString]]) {
+    text = [p stringForType:NSPasteboardTypeString];
+  }
+  [p releaseGlobally];
+  return SelectionBytes(text,out,len);
+}
+
+size_t host_recognize_text(const uint8_t* png,size_t length,bool code,uint8_t* out,size_t len) {
+  @autoreleasepool {
+    if (!length || length > 64*1024*1024) return 0;
+    NSData* data = [NSData dataWithBytesNoCopy:const_cast<uint8_t*>(png) length:length freeWhenDone:NO];
+    VNImageRequestHandler* handler = [[VNImageRequestHandler alloc] initWithData:data options:@{}];
+    // The accurate model can spend tens of seconds warming up. Printed
+    // browser text normally needs only the fast recognizer.
+    for (auto level : {VNRequestTextRecognitionLevelFast,VNRequestTextRecognitionLevelAccurate}) {
+      VNRecognizeTextRequest* request = [VNRecognizeTextRequest new];
+      request.recognitionLevel = level;
+      request.usesLanguageCorrection = !code;
+      if (![handler performRequests:@[request] error:nil]) continue;
+      NSMutableArray<NSString*>* lines = [NSMutableArray array];
+      size_t count = 0;
+      for (VNRecognizedTextObservation* line in request.results) {
+        NSString* item = [line topCandidates:1].firstObject.string;
+        if (!item.length) continue;
+        count += item.length;
+        if (count > len) return 0;
+        [lines addObject:item];
+      }
+      if (lines.count) return SelectionBytes([lines componentsJoinedByString:@"\n"],out,len);
+    }
+    return 0;
+  }
+}
+
 void host_release_find_bar_keyboard(void* ui_view) {
   Browser* browser = BrowserWithView(ui_view);
   if (!browser || !browser->window) {
@@ -3804,6 +4274,9 @@ void host_focus_page_view(void* ui_view) {
     return;
   }
   if (NSView* page = FindPageView(window.contentView, browser->ui_view)) {
+    if (browser->reveal && NSApp.keyWindow == browser->reveal) {
+      [window makeKeyWindow];
+    }
     [window makeFirstResponder:page];
   }
 }
@@ -5835,11 +6308,17 @@ void host_set_window_on_top(void* ui_view, bool on) {
 }
 
 void host_press_window_button(void* ui_view, int button) {
-  Browser* browser = BrowserWithView(ui_view);
-  if (!browser) {
+  Browser* browser = ui_view ? BrowserWithView(ui_view) : nullptr;
+  NSWindow* window = browser ? browser->window : nil;
+  if (!ui_view && (button == 1 || button == 3)) {
+    window = NSApp.keyWindow ?: NSApp.mainWindow;
+    while (window.parentWindow && !(window.styleMask & NSWindowStyleMaskTitled)) {
+      window = window.parentWindow;
+    }
+  }
+  if (!window && button != 4) {
     return;
   }
-  NSWindow* window = browser->window;
   dispatch_async(dispatch_get_main_queue(), ^{
     switch (button) {
       case 0:
@@ -5868,6 +6347,7 @@ void host_add_reveal(void* ui_view,
     return;
   }
   browser->reveal_view = (__bridge NSView*)reveal_view;
+  browser->reveal_view.layer.contentsGravity = kCAGravityTopLeft;
   NSWindow* reveal = browser->reveal_view.window;
   browser->reveal = reveal;
   browser->reveal_pointer = pointer_moved;
@@ -5895,9 +6375,10 @@ void host_add_reveal(void* ui_view,
 }
 
 void host_show_reveal(void* ui_view, double width) {
-  Browser* browser = BrowserWithView(ui_view);
-  void (^apply)(void) = ^{
-    if (!browser || !browser->reveal || !browser->window) {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    Browser* browser = BrowserWithView(ui_view);
+    if (!browser || !browser->reveal || !browser->window ||
+        (browser->reveal_monitor && browser->reveal_width == width)) {
       return;
     }
     browser->reveal_width = width;
@@ -5933,12 +6414,7 @@ void host_show_reveal(void* ui_view, double width) {
                                        return event;
                                      }];
     fprintf(stderr, "browser: reveal window shown\n");
-  };
-  if (browser && browser->reveal_monitor && [NSThread isMainThread]) {
-    apply();
-  } else {
-    dispatch_async(dispatch_get_main_queue(), apply);
-  }
+  });
 }
 
 void host_hide_reveal(void* ui_view) {
@@ -5960,7 +6436,16 @@ void host_hide_reveal(void* ui_view) {
 
 void host_focus(void* view) {
   NSView* ns_view = (__bridge NSView*)view;
-  [ns_view.window makeFirstResponder:ns_view];
+  NSWindow* window = ns_view.window;
+  // The sidebar is a child panel. After a tab switch, making the editor
+  // first responder alone can show a caret while keys still go to the panel.
+  NSWindow* key = NSApp.keyWindow;
+  if (Browser* browser = BrowserOf(window)) {
+    if (!key || key == browser->reveal) {
+      [window makeKeyWindow];
+    }
+  }
+  [window makeFirstResponder:ns_view];
 }
 
 static NSWindow* g_first_run;

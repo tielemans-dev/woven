@@ -4,7 +4,7 @@ use gpui::Context;
 
 use crate::agents::Agents;
 use crate::agents::access::ACCESS_ACTION;
-use crate::agents::files::{self, At, Decision, Names, Op, Picked, Row, shown_name};
+use crate::agents::files::{self, At, Decision, Names, Op, Picked, shown_name};
 use crate::agents::lines::Happened;
 use crate::agents::tier::Tier;
 use crate::agents::wall::Granted;
@@ -106,12 +106,7 @@ impl Agents {
     }
 
     fn edits(&self, tier: Tier, folder: &Granted) -> bool {
-        let viewed = (self.listed_folders().iter())
-            .any(|listed| listed.row == Row::Read && listed.root() == folder.root());
-        let row = match viewed {
-            true => Row::Read,
-            false => Row::Change,
-        };
+        let row = self.folder_row(folder);
         files::decide(tier, At::Folder(row), Op::Change, false) == Decision::Allow
     }
 
@@ -161,6 +156,7 @@ impl Agents {
             None => told,
         });
         task.reach_changed = true;
+        task.file_version += 1;
         log!("browser: task {agent} {}", logged.to_lowercase());
     }
 
@@ -180,6 +176,7 @@ impl Agents {
             _ = std::fs::remove_dir_all(into);
         }
         task.reach_changed = true;
+        task.file_version += 1;
         let told = removed_told(&[copy]);
         task.told = Some(match task.told.take() {
             Some(before) => format!("{before}\n\n{told}"),

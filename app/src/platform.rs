@@ -83,6 +83,8 @@ unsafe extern "C" {
     pub fn host_grow_little_window(ui_view: *mut c_void);
     pub fn host_show_window(ui_view: *mut c_void);
     #[cfg(target_os = "macos")]
+    pub fn host_show_settings(ui_view: *mut c_void);
+    #[cfg(target_os = "macos")]
     pub fn host_raise_window(ui_view: *mut c_void);
     pub fn host_press_page(ui_view: *mut c_void, x: f64, y: f64);
     pub fn host_show_window_behind(ui_view: *mut c_void, above_ui_view: *mut c_void);
@@ -143,7 +145,7 @@ unsafe extern "C" {
     pub fn host_set_little_status_item(clicked: Option<extern "C" fn()>);
     pub fn host_set_little_task(title: *const c_char, arguments: *const c_char);
     pub fn host_watch_key_window(changed: extern "C" fn(*mut c_void));
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     pub fn host_window_is_key(ui_view: *mut c_void) -> bool;
     pub fn host_watch_full_screen(changed: extern "C" fn(*mut c_void, bool));
     pub fn host_watch_window_main(changed: extern "C" fn(*mut c_void, bool));
@@ -152,8 +154,27 @@ unsafe extern "C" {
     #[cfg(not(target_os = "linux"))]
     pub fn host_watch_ui_keyboard(left: extern "C" fn(*mut c_void));
     pub fn host_after_menus(apply: extern "C" fn()) -> bool;
+    #[cfg(target_os = "macos")]
+    pub fn host_attach_system_menus(
+        find_selection: extern "C" fn(*mut c_void, bool) -> bool,
+        edit_field: extern "C" fn(*mut c_void, *const c_char, bool) -> bool,
+    );
     pub fn host_watch_resigning_active(resigning: extern "C" fn());
     pub fn host_watch_active(became_active: extern "C" fn());
+    #[cfg(not(target_os = "linux"))]
+    pub fn host_watch_session_lock(locked: extern "C" fn());
+    #[cfg(target_os="macos")]
+    pub fn host_selection_actions(enabled:bool,modifier:u8,selected:extern "C" fn(*mut c_void,f64,f64),region:extern "C" fn(*mut c_void));
+    #[cfg(target_os="macos")]
+    pub fn host_selected_text(ui_view:*mut c_void,out:*mut u8,len:usize)->usize;
+    #[cfg(target_os="macos")]
+    pub fn host_recognize_text(png:*const u8,length:usize,code:bool,out:*mut u8,len:usize)->usize;
+    #[cfg(target_os = "macos")]
+    pub fn host_mini_key(kind:u8,show:extern "C" fn())->bool;
+    #[cfg(target_os = "macos")]
+    pub fn host_mini_return();
+    #[cfg(target_os="macos")]
+    pub fn host_mini_show(view:*mut c_void);
     #[cfg(not(target_os = "linux"))]
     pub fn host_reduce_motion() -> bool;
     #[cfg(not(target_os = "linux"))]
@@ -165,6 +186,10 @@ unsafe extern "C" {
     pub fn host_is_default_browser() -> bool;
     pub fn host_make_default_browser(answered: extern "C" fn());
     pub fn host_since_launch() -> f64;
+    #[cfg(target_os = "macos")]
+    pub fn host_begin_temporary_session(ui_view: *mut c_void) -> bool;
+    #[cfg(target_os = "macos")]
+    pub fn host_temporary_idle_seconds(ui_view: *mut c_void) -> f64;
     pub fn host_forget_window(ui_view: *mut c_void);
     pub fn host_add_overlay(
         overlay: c_int,
@@ -184,6 +209,8 @@ unsafe extern "C" {
     pub fn host_set_shadow_margin(view: *mut c_void, above: f64, sides: f64, below: f64);
     pub fn host_set_overlay_shape(overlay: c_int, corners: *const f64, count: usize);
     pub fn host_set_overlay_radius(overlay: c_int, radius: f64);
+    #[cfg(target_os = "macos")]
+    pub fn host_set_overlay_page(overlay: c_int, page: bool);
     pub fn host_set_overlay_growth(overlay: c_int, x: f64, y: f64);
     pub fn host_set_overlay_shrink(overlay: c_int);
     pub fn host_set_overlay_motion(
@@ -218,7 +245,7 @@ unsafe extern "C" {
         top: f64,
     );
     pub fn host_show_find_bar(ui_view: *mut c_void, keyboard: bool);
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     pub fn host_release_find_bar_keyboard(ui_view: *mut c_void);
     #[cfg(target_os = "macos")]
     pub fn host_focus_page_view(ui_view: *mut c_void);
@@ -272,7 +299,9 @@ unsafe extern "C" {
     pub fn host_app_active() -> bool;
     pub fn host_needs_you_badge(count: c_int);
     #[cfg(not(target_os = "linux"))]
-    pub fn host_needs_you_notify(id: u64, title: *const c_char, body: *const c_char);
+    pub fn host_needs_you_notify(id: u64, title: *const c_char, body: *const c_char,tone:*const c_char);
+    #[cfg(target_os="macos")]
+    pub fn host_preview_task_sound(tone:*const c_char)->bool;
     #[cfg(not(target_os = "linux"))]
     pub fn host_watch_needs_you(clicked: extern "C" fn(id: u64));
     #[cfg(not(target_os = "linux"))]

@@ -43,8 +43,14 @@ pub(crate) fn run_page_shortcut(tab: bc::bc_id, key: *const bc::bc_key, reserved
         .flatten()
     });
     let Some(command) = command else {
-        return false;
+        return reserved && !key.editing &&
+            matches!(keystroke.as_str(),"cmd-z"|"ctrl-z") &&
+            CX.with_borrow(Clone::clone).is_some_and(|cx|cx.try_read_global(|keys:&shell::UserKeys,_|keys.command_for(&keystroke,false))==Some(Some(Command::Undo))) &&
+            update_tab_window(tab,|shell,cx|shell.undo_offer_visible(cx)&&shell.run_for_page(Command::Undo,cx)).unwrap_or(false);
     };
+    if command.ignores_key_repeat() && unsafe { platform::host_key_repeated() } {
+        return true;
+    }
     if matches!(command, Command::Undo | Command::Redo) && key.editing {
         return false;
     }
@@ -74,6 +80,8 @@ pub(crate) unsafe extern "C" fn tab_key_before_page(
     if browser::agents::pressing_key() {
         return false;
     }
+    #[cfg(target_os = "linux")]
+    crate::temporary::idle::page_input(tab);
     let cx = CX.with_borrow(Clone::clone);
     shell::page_key_answer(cx.as_ref(), || {
         #[cfg(target_os = "linux")]

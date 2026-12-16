@@ -135,6 +135,44 @@ fn the_popup_matches_the_trigger_width_and_a_click_chooses(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn choosing_an_option_does_not_press_the_control_underneath(cx: &mut TestAppContext) {
+    use gpui::{ParentElement, StatefulInteractiveElement, div};
+
+    let hits = Log::<&'static str>::default();
+    let log = hits.clone();
+    let cx = harness(cx, move |_, _| {
+        let (picked, under) = (log.clone(), log.clone());
+        div()
+            .flex()
+            .flex_col()
+            .w(px(220.))
+            .child(
+                Select::new("fruit")
+                    .items(fruit())
+                    .on_change(move |_, _, _| picked.push("fruit")),
+            )
+            .child(
+                node("under", Role::Button)
+                    .h(px(280.))
+                    .w_full()
+                    .on_click(move |_, _, _| under.push("under")),
+            )
+    });
+    foreground(cx);
+    press(cx, "fruit");
+    advance(cx, 1000);
+    let target = mark("fruit-banana").bounds.center();
+    assert!(mark("under").bounds.contains(&target));
+    press(cx, "fruit-banana");
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits.last(), Some("fruit"));
+    advance(cx, 1000);
+    assert!(!shown("fruit-popup-surface"));
+    press(cx, "under");
+    assert_eq!(hits.last(), Some("under"));
+}
+
+#[gpui::test]
 fn a_controlled_value_shows_what_the_owner_holds(cx: &mut TestAppContext) {
     let owned = Cell::new(Some(key("fig")));
     let asked = Log::<Option<Key>>::default();

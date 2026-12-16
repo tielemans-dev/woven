@@ -15,8 +15,9 @@ pub(super) struct Held {
     rows: Vec<u64>,
     at: usize,
     shown: bool,
-    from_page: bool,
+    preview:bool,
     _delay: Option<Task<()>>,
+    escape: Option<gpui::Subscription>,
 }
 
 fn control_down(cx: &mut App) -> bool {
@@ -39,16 +40,26 @@ impl Shell {
         if let Some(held) = &mut self.held {
             let count = held.rows.len();
             held.at = step(held.at, forward, count);
+            if !held.preview {
+                let row=held.rows[held.at];
+                let tab=self.row_tab(row);
+                self.walked=Some(tab);
+                return self.select(tab,cx);
+            }
             match held.shown {
                 true => self.browser.tab_switcher(Ask::Select(held.at), cx),
                 false => self.show_switcher(cx),
             }
             return;
         }
+        let prefs=cx.try_global::<crate::woven2_settings::Ui2Prefs>();
+        let preview=prefs.is_none_or(|prefs|prefs.tab_preview);
+        let by_tab=prefs.is_some_and(|p|p.tab_cycle==woven_ui::settings::TabCycle::Order);
         let mut order: Vec<u64> = Vec::new();
         for row in self
             .recent
             .iter()
+            .filter(|_|!by_tab)
             .map(|&tab| self.row_of(tab))
             .chain(rows.iter().copied())
         {
@@ -76,12 +87,12 @@ impl Shell {
             self.browser.watch_control(cx);
         }
         let start = self.selected;
-        let from_page = from == "page";
+        let keyboard = matches!(from,"page"|"ui");
         self.walked = Some(tab);
         self.select(tab, cx);
         let delay = cx.spawn(async move |shell, cx| {
             cx.background_executor().timer(DELAY).await;
-            let control = from_page || cx.update(control_down);
+            let control = keyboard || cx.update(control_down);
             shell
                 .update(cx, |shell, cx| match control {
                     true => shell.show_switcher(cx),
@@ -89,12 +100,19 @@ impl Shell {
                 })
                 .ok();
         });
+        let owner=cx.weak_entity();
+        let escape=cx.intercept_keystrokes(move|event,_,cx|{
+            if event.keystroke.key=="escape" && owner.update(cx,|shell,cx|shell.cancel_walk(cx)).unwrap_or(false) {
+                cx.stop_propagation();
+            }
+        });
         self.held = Some(Held {
+            escape:Some(escape),
             start,
             rows: order,
             at: next,
             shown: false,
-            from_page,
+            preview,
             _delay: Some(delay),
         });
     }
@@ -116,12 +134,37 @@ impl Shell {
         }
     }
 
+    pub fn cancel_walk(&mut self,cx:&mut Context<Self>)->bool{
+        if self.held.is_none(){return false;}
+        self.heard(Heard::Stay,cx);
+        true
+    }
+
+    pub(super) fn refresh_walk(&mut self,cx:&mut Context<Self>){
+        let Some(held)=self.held.as_ref()else{return;};
+        let visible=self.sidebar_rows();
+        if held.rows.iter().all(|row|visible.contains(row)){return;}
+        let Some(held)=self.held.as_mut()else{return;};
+        let at=held.at;
+        let mut next=held.rows[..at].iter().filter(|row|visible.contains(row)).count();
+        held.rows.retain(|row|visible.contains(row));
+        if held.rows.len()<2{
+            return self.end_walk(None,cx);
+        }
+        next=next.min(held.rows.len()-1);
+        held.at=next;
+        if held.shown{
+            held.shown=false;
+            self.show_switcher(cx);
+        }
+    }
+
     fn show_switcher(&mut self, cx: &mut Context<Self>) {
         let Some(held) = &mut self.held else {
             return;
         };
         held._delay = None;
-        if held.shown {
+        if !held.preview||held.shown {
             return;
         }
         let (rows, at) = (held.rows.clone(), held.at);
@@ -138,6 +181,7 @@ impl Shell {
         let rows: Vec<u64> = open.iter().map(|&each| rows[each]).collect();
         let items = rows.iter().map(|&row| self.switcher_item(row)).collect();
         if let Some(held) = &mut self.held {
+            held.escape = None;
             (held.rows, held.at, held.shown) = (rows, selected, true);
         }
         let shell = cx.weak_entity();

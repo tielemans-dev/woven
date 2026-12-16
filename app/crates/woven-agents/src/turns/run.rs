@@ -8,6 +8,7 @@ use futures::channel::mpsc::{UnboundedSender, unbounded};
 use super::super::model::http::{Endpoint, Remote};
 use super::super::model::{Delta, Failure, Item, Listed, Model, Part, Tool, Wire};
 use super::super::runner::{self, Event, Out};
+use super::super::picture::Picture;
 use super::super::{Call, ToolResult};
 use super::{Step, Turns};
 
@@ -30,6 +31,7 @@ impl Account {
 }
 
 pub struct Start {
+    pub meter: super::super::model::meter::Meter,
     pub agent: String,
     pub maker: Arc<str>,
     pub wire: &'static dyn Wire,
@@ -42,8 +44,23 @@ pub struct Start {
     pub keeps: bool,
 }
 
+fn user_parts(text:String,pictures:Vec<Picture>)->Vec<Part>{
+    let mut parts=vec![Part::Text(text)];
+    parts.extend(pictures.into_iter().map(|pic| Part::Image{media:pic.kind.mime().to_string(),base64:pic.data()}));
+    parts
+}
+
+#[test]
+fn first_and_later_user_messages_keep_their_image_bytes(){
+    let picture=Picture{kind:crate::picture::Kind::Png,bytes:Arc::from(&b"png"[..]),name:Some("local-only".into())};
+    let parts=user_parts("look".into(),vec![picture]);
+    assert!(matches!(parts.as_slice(),[Part::Text(s),Part::Image{media,base64}] if s=="look" && media=="image/png" && base64=="cG5n"));
+    assert!(matches!(user_parts("hi".into(),Vec::new()).as_slice(),[Part::Text(_)]));
+}
+
 enum Cmd {
-    Say(Vec<Part>, bool),
+    Say(String, Vec<Picture>, bool),
+    Compact(String, super::SummaryReply),
     Stop,
     Delta(u32, Delta),
     Answer(String, ToolResult, bool),
@@ -71,6 +88,7 @@ impl Looped {
     pub fn start(
         start: Start,
         first: &str,
+        pictures: Vec<Picture>,
         events: UnboundedSender<Event>,
         calls: UnboundedSender<super::super::Event>,
     ) -> std::io::Result<Looped> {
@@ -88,7 +106,8 @@ impl Looped {
         );
         turns.resume(start.history);
         let name = start.model.name.clone();
-        let model = Remote::new(start.wire, start.endpoint, start.model);
+        let mut model = Remote::new(start.wire, start.endpoint, start.model);
+        model.meter=Some(start.meter);
         let answers = inbox.clone();
         let thread = Thread {
             agent: start.agent,
@@ -110,7 +129,7 @@ impl Looped {
                 futures::executor::block_on(thread.go(futures::stream::select(commands, deltas)))
             })?;
         let looped = Looped { inbox, run, effort };
-        looped.send(Cmd::Say(vec![Part::Text(first.into())], false))?;
+        looped.send(Cmd::Say(first.into(),pictures,false))?;
         Ok(looped)
     }
 
@@ -119,12 +138,22 @@ impl Looped {
     }
 
     pub fn say(&mut self, text: &str) -> std::io::Result<()> {
-        self.send(Cmd::Say(vec![Part::Text(text.into())], false))
+        self.say_with(text,&[])
     }
 
-    pub fn steer(&mut self, text: &str) -> std::io::Result<bool> {
-        self.send(Cmd::Say(vec![Part::Text(text.into())], true))
+    pub fn say_with(&mut self,text:&str,pictures:&[Picture])->std::io::Result<()>{
+        self.send(Cmd::Say(text.into(),pictures.to_vec(),false))
+    }
+
+    pub fn steer(&mut self, text: &str,pictures:&[Picture]) -> std::io::Result<bool> {
+        self.send(Cmd::Say(text.into(),pictures.to_vec(),true))
             .map(|()| false)
+    }
+
+    pub fn compact(&self, focus: String) -> futures::channel::oneshot::Receiver<Result<(), &'static str>> {
+        let (reply, result) = futures::channel::oneshot::channel();
+        _ = self.send(Cmd::Compact(focus, reply));
+        result
     }
 
     pub fn interrupt(&mut self) {
@@ -165,7 +194,14 @@ impl Thread {
     async fn go(mut self, mut commands: impl futures::Stream<Item = Cmd> + Unpin) {
         while let Some(cmd) = commands.next().await {
             let steps = match cmd {
-                Cmd::Say(parts, now) => self.turns.say(parts, now),
+                Cmd::Say(text,pictures,now)=>self.turns.say(user_parts(text,pictures),now),
+                Cmd::Compact(focus, reply) => {
+                    if !self.keeps {
+                        _ = reply.send(Err("Only saved tasks can be summarized."));
+                        continue;
+                    }
+                    self.turns.compact(focus, reply)
+                }
                 Cmd::Stop => self.turns.stop(),
                 Cmd::Delta(turn, delta) => self.turns.delta(turn, delta, Instant::now()),
                 Cmd::Answer(id, result, withheld) => {

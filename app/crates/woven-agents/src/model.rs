@@ -3,9 +3,11 @@ use serde_json::Value;
 
 pub mod anthropic;
 pub mod chatgpt;
+pub mod codex;
 pub mod compat;
 pub mod gemini;
 pub mod http;
+pub mod meter;
 pub mod openai;
 mod sse;
 #[cfg(any(test, feature = "test-support"))]
@@ -20,6 +22,7 @@ pub struct Caps {
     pub structured: bool,
     pub thinking: Thinking,
     pub efforts: Vec<String>,
+    pub service_tiers: Vec<codex::ServiceTier>,
     pub effort: Option<String>,
     pub context: u32,
     pub steer: Steer,
@@ -34,6 +37,7 @@ impl Caps {
             structured: false,
             thinking: Thinking::None,
             efforts: Vec::new(),
+            service_tiers: Vec::new(),
             effort: None,
             context,
             steer: Steer::BetweenCalls,

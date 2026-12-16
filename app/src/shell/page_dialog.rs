@@ -200,9 +200,8 @@ impl Shell {
         if panes.len() < 2 {
             return laid;
         }
-        let (stacked, shares) = (self.stacked(self.selected), self.shares(self.selected));
         (
-            super::panes::pane_frames(laid.0, panes.len(), stacked, &shares)[index],
+            self.current_frames(laid.0)[index],
             laid.1,
         )
     }

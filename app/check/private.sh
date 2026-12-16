@@ -286,8 +286,8 @@ case "$menu" in
   *": Check Allowed, "*) ;;
   *) fail "the private window's Extensions menu didn't list Check Allowed alone: $menu" ;;
 esac
-send menu "Pin to URL Field › Check Allowed"
-expect "^browser: pin extension $allowed\$" "Pin to URL Field › Check Allowed didn't reach the UI"
+send menu "Pin to Toolbar › Check Allowed"
+expect "^browser: pin extension $allowed\$" "Pin to Toolbar › Check Allowed didn't reach the UI"
 expect "^browser: extension actions $allowed\$" "the pinned Check Allowed didn't show in the URL field"
 ../tools/window-screenshot.sh "$pid" "$out/private-extensions.png" || fail "no window to capture"
 bar_command site-controls "Site Controls" "site controls"

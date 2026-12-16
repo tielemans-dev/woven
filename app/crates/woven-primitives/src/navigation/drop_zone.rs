@@ -336,6 +336,30 @@ mod tests {
     }
 
     #[gpui::test]
+    fn an_external_file_can_be_dropped_immediately_after_typing(cx: &mut TestAppContext) {
+        use gpui::{ExternalPaths, FileDropEvent};
+
+        let received = Rc::new(RefCell::new(Vec::new()));
+        let sink = received.clone();
+        let cx =
+            harness(cx, move |_, _| {
+                let sink = sink.clone();
+                div().child(DropZone::new("files").w(px(160.)).h(px(100.)).on_drop(
+                    move |files: &ExternalPaths, _, _| sink.borrow_mut().push(files.clone()),
+                ))
+            });
+        tap(cx, "a");
+        let position = mark("files").center();
+        let paths = ExternalPaths([std::path::PathBuf::from("notes.md")].into_iter().collect());
+        cx.simulate_event(FileDropEvent::Entered {
+            position,
+            paths: paths.clone(),
+        });
+        cx.simulate_event(FileDropEvent::Submit { position });
+        assert_eq!(*received.borrow(), [paths]);
+    }
+
+    #[gpui::test]
     fn the_keyboard_fallback_activates_the_focused_zone(cx: &mut TestAppContext) {
         let (log, _, cx) = with(cx, false);
         tab(cx);

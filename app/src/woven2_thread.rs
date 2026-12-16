@@ -4,7 +4,7 @@ use std::time::SystemTime;
 
 use gpui::{
     App, AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, Render, WeakEntity,
-    Window,
+    Window, div, prelude::*, rgba,
 };
 use woven_ui::field::{Composer, ComposerState, Effort, ModelChoice};
 use woven_ui::model::SurfaceStyle;
@@ -23,6 +23,7 @@ use crate::shell::{MenuEntry, Shell};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Live {
     pub thread: Thread,
+    pub pending_review: Option<u64>,
     pub composer: ComposerState,
     pub efforts: Vec<&'static str>,
 }
@@ -46,22 +47,6 @@ pub fn elapsed(seconds: u64) -> String {
         0..60 => format!("{seconds}s"),
         60..3600 => format!("{} min", seconds / 60),
         _ => format!("{} h {} min", seconds / 3600, seconds / 60 % 60),
-    }
-}
-
-pub fn level(effort: Effort) -> &'static str {
-    match effort {
-        Effort::Low => "low",
-        Effort::Medium => "medium",
-        Effort::High => "high",
-    }
-}
-
-fn effort_of(level: Option<&str>) -> Effort {
-    match level {
-        Some("low") => Effort::Low,
-        Some("high") => Effort::High,
-        _ => Effort::Medium,
     }
 }
 
@@ -200,6 +185,9 @@ pub fn build_thread_snapshot(
         stamp: clock.stamp.into(),
         running: running_for,
         took: clock.took.filter(|_| state == AgentState::Idle),
+        guard_at: stop.filter(|_| ask.is_some()).map(|s| s.appeared),
+        allow_site: stop.is_some_and(|s| s.why.allows_site_grant() && !s.site.is_empty() && !s.settled)
+            && matches!(card.wait, Wait::Refused(why, Some(_)) if why.allows_site_grant()),
         site: (stop.map(|stop| stop.site.as_str()))
             .filter(|_| ask.is_some())
             .unwrap_or_default()
@@ -223,51 +211,85 @@ pub fn build_thread_snapshot(
 }
 
 pub fn model_choices(picks: Vec<ModelPick>, entries: Vec<MenuEntry>) -> (Vec<ModelChoice>, usize) {
-    let mut chosen = 0;
+    let mut chosen = None;
     let mut models = Vec::new();
     for (pick, entry) in picks.into_iter().zip(entries) {
         let ModelPick::Model(on, id) = pick else {
             continue;
         };
+        if !entry.enabled {
+            continue;
+        }
         if entry.checked {
-            chosen = models.len();
+            chosen = Some(models.len());
         }
         models.push(ModelChoice {
+            efforts: Effort::supported(crate::model_menu::efforts_of(&on).iter().copied()),
             provider: on.as_ref().into(),
             id: id.into(),
             label: entry.title.as_ref().into(),
         });
     }
+    let chosen = chosen.unwrap_or(models.len());
     (models, chosen)
 }
 
 pub fn composer_of(
     conversation: &Conversation,
-    models: Vec<ModelChoice>,
+    mut models: Vec<ModelChoice>,
     model: usize,
 ) -> (ComposerState, Vec<&'static str>) {
     let (efforts, current) = match &conversation.effort {
         Some((levels, default, picked)) => (levels.clone(), picked.or(*default)),
         None => (Vec::new(), None),
     };
+    if let Some(selected) = models.get_mut(model) {
+        selected.efforts = Effort::supported(efforts.iter().copied());
+    }
     let composer = Composer {
         model,
-        effort: effort_of(current),
+        effort: current.and_then(Effort::from_code).unwrap_or(Effort::Auto),
         tier: conversation.tier,
     };
     (ComposerState::new(models, composer), efforts)
+}
+
+fn matches_task(agents: &agents::Agents, agent: &str, choice: &ModelChoice) -> bool {
+    let Some((provider,id))=agents.thread_model(agent) else {return false;};
+    choice.provider.as_ref()==provider && (choice.id.as_ref()==id ||
+        (id.is_empty() && agents::runner::Cli::from_id(&provider)
+            .and_then(|cli|agents.task_default_id(cli))==Some(choice.id.as_ref())))
 }
 
 pub fn live_thread(agent: &str, shell: &Shell, cx: &App) -> Option<Live> {
     let agents = agents::global(cx)?;
     let agents = agents.read(cx);
     let task = agents.task(agent)?;
+    if agents.explicit_return(agent) && !agents.task_in_profile(agent,shell.space()){return None;}
     let card = agents.card(task, cx);
     let conversation = agents.conversation(agent, cx)?;
     let stops = agents.stops(agent);
-    let (models, model) = (agents.thread_model_menu(agent))
+    let (mut models, _) = (agents.thread_model_menu(agent))
         .map(|(picks, entries)| model_choices(picks, entries))
         .unwrap_or_default();
+    for choice in &mut models {
+        if let Some(account) = agents.loop_accounts().iter().find(|a| a.id == choice.provider.as_ref()) {
+            let listed = if choice.id.is_empty() {
+                account.models.first()
+            } else {
+                account.model(&choice.id)
+            };
+            if let Some(listed) = listed {
+                choice.id = listed.id.clone().into();
+                choice.efforts = Effort::supported(listed.caps.efforts.iter().map(String::as_str));
+                choice.label = format!("{} · {}",account.maker,listed.name).into();
+            }
+        } else if let Some(cli) = agents::runner::Cli::from_id(&choice.provider)
+            && choice.id.is_empty() && let Some(id) = agents.task_default_id(cli) {
+            choice.id = id.into();
+        }
+    }
+    let model = models.iter().position(|choice| matches_task(agents, agent, choice)).unwrap_or(models.len());
     let tiles = tiles_of(&conversation, &card, |tab| {
         let known = !shell.page(tab).url.is_empty();
         known.then(|| shell.title(tab).to_string())
@@ -284,8 +306,11 @@ pub fn live_thread(agent: &str, shell: &Shell, cx: &App) -> Option<Live> {
     thread.space = shell.space_name().as_ref().into();
     thread.open_tabs = open_tabs(shell);
     thread.saved_logins = agents.task_saved_logins(agent);
+    thread.document_bound_sign_in = agents.document_bound_sign_in();
+    thread.speed = agents.task_speed(agent).map(|s|s.name().into());
     let (composer, efforts) = composer_of(&conversation, models, model);
     Some(Live {
+        pending_review: agents.tool_reviews_in(shell.space(), Some(agent)).first().map(|r| r.id),
         thread,
         composer,
         efforts,
@@ -322,16 +347,19 @@ pub fn thread_orders(action: ThreadAction, live: &Live) -> Vec<Order> {
             let was = live.composer.composer;
             let mut orders = Vec::new();
             let other_model = live.composer.model() != Some(&model);
-            if other_model && live.composer.models.contains(&model) {
+            if !live.composer.models.contains(&model)
+                || (effort != Effort::Auto && !model.efforts.contains(&effort))
+            {
+                return Vec::new();
+            }
+            if other_model {
                 orders.push(Order::Task(TaskAction::PickModel(
                     model.provider.to_string().into(),
                     model.id.to_string(),
                 )));
             }
-            if effort != was.effort && live.efforts.contains(&level(effort)) {
-                orders.push(Order::Task(TaskAction::PickEffort(Some(
-                    level(effort).into(),
-                ))));
+            if effort != was.effort || other_model {
+                orders.push(Order::Task(TaskAction::PickEffort(effort.code().map(String::from))));
             }
             if tier != was.tier {
                 orders.push(Order::Task(TaskAction::PickTier(tier)));
@@ -348,15 +376,15 @@ pub fn thread_orders(action: ThreadAction, live: &Live) -> Vec<Order> {
         }
         ThreadAction::Tile(tab, Move::HandBack) => vec![Order::HandBack(tab)],
         ThreadAction::Tile(_, Move::Stop) | ThreadAction::Stop => vec![Order::Stop],
-        ThreadAction::Verdict(verdict) => match (&agent.ask, verdict) {
+        ThreadAction::Verdict(_, at) if at.is_none() || at != live.thread.guard_at => Vec::new(),
+        ThreadAction::Verdict(verdict, _) => match (&agent.ask, verdict) {
             (None, _) => Vec::new(),
             (Some(_), Verdict::Deny) => vec![Order::KeepAccess],
-            (Some(_), Verdict::AlwaysOnSite) if !live.thread.site.is_empty() => {
+            (Some(_), Verdict::AlwaysOnSite) if live.thread.allow_site && !live.thread.site.is_empty() => {
                 vec![Order::AlwaysOn(live.thread.site.to_string())]
             }
-            (Some(ask), Verdict::Approve | Verdict::AlwaysOnSite) => {
-                vec![Order::Task(TaskAction::SetTier(ask.lift))]
-            }
+            (Some(_), Verdict::AlwaysOnSite) => Vec::new(),
+            (Some(ask), Verdict::Approve) => vec![Order::Task(TaskAction::SetTier(ask.lift))],
         },
         ThreadAction::SavedLogins(on) => vec![Order::Task(TaskAction::SavedLogins(on))],
         ThreadAction::CollapseSidebar(folded) => vec![Order::Fold(folded)],
@@ -395,6 +423,14 @@ pub fn handle_thread_action(
     live: &Live,
     cx: &mut App,
 ) -> Vec<Order> {
+    if matches!(action,ThreadAction::Send{..}) {return Vec::new();}
+    if let ThreadAction::Verdict(_, at) = &action {
+        let current = agents::global(cx)
+            .and_then(|a| a.read(cx).stops(agent).last().map(|stop| stop.appeared));
+        if current.is_none() || current != *at {
+            return Vec::new();
+        }
+    }
     let orders = thread_orders(action, live);
     for order in &orders {
         apply(agent, order, cx);
@@ -405,6 +441,68 @@ pub fn handle_thread_action(
 struct Glue(WeakEntity<WovenThreadHost>);
 
 impl ThreadHost for Glue {
+    fn submit(&self, agent: &str, send: ThreadAction, cx: &mut App) -> Result<(), &'static str> {
+        const CHANGED: &str = "The task or its model changed. Review the draft again.";
+        let host = self.0.upgrade().ok_or(CHANGED)?.read(cx);
+        let shell = host
+            .shell
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .ok_or(CHANGED)?
+            .read(cx);
+        if host.closed || host.agent.as_ref() != agent {
+            return Err(CHANGED);
+        }
+        let live = live_thread(agent, shell, cx).ok_or(CHANGED)?;
+        if live.composer != host.live.composer
+            || live.thread.speed != host.live.thread.speed
+            || live.thread.guard_at != host.live.thread.guard_at
+        {
+            return Err(CHANGED);
+        }
+        let space = shell.space();
+        let shell_profile = shell.personal_profile().ok_or(CHANGED)?;
+        let ThreadAction::Send {
+            ref prompt,
+            ref model,
+            tier,
+            ..
+        } = send
+        else {
+            return Err(CHANGED);
+        };
+        let orders = thread_orders(send.clone(), &live);
+        let Some((Order::Task(TaskAction::Reply(_)), changes)) = orders.split_last() else {
+            return Err(CHANGED);
+        };
+        let entity = agents::global(cx).ok_or(CHANGED)?;
+        entity.update(cx, |a, cx| {
+            if !a.threads()
+                || !a.task_access(agent, space)
+                || !a
+                    .allowed_profiles(agents::profiles::THREADS)
+                    .iter()
+                    .any(|profile| profile.id == shell_profile)
+            {
+                return Err("This task is unavailable in this profile. Your draft is still here.");
+            }
+            if !changes.is_empty() && !a.can_edit_model(agent) {
+                return Err("Wait for the task to finish before changing its settings.");
+            }
+            for change in changes {
+                if let Order::Task(action) = change {
+                    a.task_action(agent, action.clone(), cx);
+                }
+            }
+            if !matches_task(a, agent, model) || a.task(agent).is_none_or(|task| task.tier != tier)
+            {
+                return Err(CHANGED);
+            }
+            a.require_explicit_return(agent);
+            a.send_from_composer(agent, prompt, "", Vec::new(), a.goes_in_now(), cx)
+        })
+    }
+
     fn thread(&self, _: &str, action: ThreadAction, cx: &mut App) {
         let host = self.0.clone();
         cx.defer(move |cx| {
@@ -490,6 +588,9 @@ impl WovenThreadHost {
         };
         if let Some(live) = live_thread(&self.agent, shell.read(cx), cx) {
             self.set_live(live, cx);
+        } else if !self.closed {
+            self.closed=true;
+            cx.notify();
         }
     }
 
@@ -500,8 +601,12 @@ impl WovenThreadHost {
         let thread = live.thread.clone();
         let tabs: Vec<u64> = thread.tiles.iter().map(|tile| tile.tab).collect();
         self.held.retain(|tab| tabs.contains(tab));
+        let settings_changed = self.live.composer != live.composer;
         self.live = live;
         (self.workspace).update(cx, |workspace, cx| {
+            if settings_changed {
+                workspace.set_composer(self.live.composer.clone(), cx);
+            }
             workspace.set_thread(thread, SurfaceStyle::default(), cx)
         });
         cx.notify();
@@ -534,8 +639,21 @@ impl Focusable for WovenThreadHost {
 }
 
 impl Render for WovenThreadHost {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        self.workspace.clone()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let pending = self.shell.as_ref().and_then(|shell| {
+            let space = shell.upgrade()?.read(cx).space();
+            let review = agents::global(cx)?.read(cx)
+                .tool_reviews_in(space,Some(&self.agent)).into_iter().next()?;
+            Some((space,review))
+        });
+        let Some((space, review)) = pending else {
+            return self.workspace.clone().into_any_element();
+        };
+        let t = woven_ui::view::theme_of(window, cx);
+        div().size_full().flex().flex_col().items_center().bg(rgba(t.page)).text_color(rgba(t.ink))
+            .child(div().w_full().flex_1().min_h_0().child(self.workspace.clone()))
+            .child(crate::woven2_settings::rules::approval(t,space,review))
+            .into_any_element()
     }
 }
 
@@ -579,6 +697,7 @@ mod tests {
 
     fn conversation() -> Conversation {
         Conversation {
+            worker_run: false,
             agent: "task-1".into(),
             name: "Claude".into(),
             title: "Trains to Oslo".into(),
@@ -652,6 +771,7 @@ mod tests {
     fn opus() -> ModelChoice {
         ModelChoice {
             provider: "claude".into(),
+            efforts: Effort::supported(crate::model_menu::efforts_of("claude").iter().copied()),
             id: "claude-opus-5-5".into(),
             label: "Opus 5.5".into(),
         }
@@ -660,6 +780,7 @@ mod tests {
     fn sonnet() -> ModelChoice {
         ModelChoice {
             provider: "claude".into(),
+            efforts: Effort::supported(crate::model_menu::efforts_of("claude").iter().copied()),
             id: "claude-sonnet-5-5".into(),
             label: "Sonnet 5.5".into(),
         }
@@ -676,6 +797,7 @@ mod tests {
         let thread = build_thread_snapshot(card, &conversation, stop, tiles, clock);
         let (composer, efforts) = composer_of(&conversation, vec![opus(), sonnet()], 0);
         Live {
+            pending_review: None,
             thread,
             composer,
             efforts,
@@ -767,24 +889,21 @@ mod tests {
         assert_eq!(live.thread.site.as_ref(), "github.com");
         let lifted = vec![Order::Task(TaskAction::SetTier(Tier::Full))];
         assert_eq!(
-            thread_orders(ThreadAction::Verdict(Verdict::Approve), &live),
+            thread_orders(ThreadAction::Verdict(Verdict::Approve,live.thread.guard_at), &live),
             lifted
         );
-        assert_eq!(
-            thread_orders(ThreadAction::Verdict(Verdict::AlwaysOnSite), &live),
-            [Order::AlwaysOn("github.com".into())],
-            "always on a site grants that site, not a higher tier"
-        );
-        let mut siteless = live.clone();
-        siteless.thread.site = "".into();
-        assert_eq!(
-            thread_orders(ThreadAction::Verdict(Verdict::AlwaysOnSite), &siteless),
-            lifted
-        );
-        assert_eq!(
-            thread_orders(ThreadAction::Verdict(Verdict::Deny), &live),
-            [Order::KeepAccess]
-        );
+        let at = live.thread.guard_at;
+        assert!(thread_orders(ThreadAction::Verdict(Verdict::AlwaysOnSite,at), &live).is_empty());
+        assert!(thread_orders(ThreadAction::Verdict(Verdict::Approve,None), &live).is_empty());
+        assert_eq!(thread_orders(ThreadAction::Verdict(Verdict::Deny,at), &live), [Order::KeepAccess]);
+        let mut ordinary = stop();
+        ordinary.why = Why::Act;
+        ordinary.tier = Tier::Look;
+        let mut allowed = self::live(&card(Dot::Waiting,Wait::Refused(Why::Act,Some(Tier::Work))),Some(&ordinary));
+        let at = allowed.thread.guard_at;
+        assert_eq!(thread_orders(ThreadAction::Verdict(Verdict::AlwaysOnSite,at),&allowed),[Order::AlwaysOn("github.com".into())]);
+        allowed.thread.site="".into();
+        assert!(thread_orders(ThreadAction::Verdict(Verdict::AlwaysOnSite,at), &allowed).is_empty());
         let no_stop = ask_line(None, Why::Message, Tier::Work);
         assert_eq!(no_stop, tier::why_line(Why::Message, Tier::Work, ""));
     }
@@ -794,7 +913,7 @@ mod tests {
         let live = live(&card(Dot::Working, Wait::Other), None);
         for verdict in [Verdict::Approve, Verdict::AlwaysOnSite, Verdict::Deny] {
             assert_eq!(
-                thread_orders(ThreadAction::Verdict(verdict), &live),
+                thread_orders(ThreadAction::Verdict(verdict,live.thread.guard_at), &live),
                 Vec::<Order>::new()
             );
         }
@@ -904,7 +1023,8 @@ mod tests {
         conversation.tier = Tier::Full;
         conversation.effort = Some((vec!["low", "high"], Some("low"), Some("high")));
         let (composer, efforts) = composer_of(&conversation, models, chosen);
-        assert_eq!(composer.model(), Some(&sonnet()));
+        assert_eq!(composer.model().unwrap().id, sonnet().id);
+        assert_eq!(composer.efforts(), [Effort::Low, Effort::High, Effort::Auto]);
         assert_eq!(composer.composer.effort, Effort::High);
         assert_eq!(composer.composer.tier, Tier::Full);
         assert_eq!(efforts, ["low", "high"]);
@@ -921,7 +1041,7 @@ mod tests {
         };
         let reply = Order::Task(TaskAction::Reply("take the earlier one".into()));
         assert_eq!(
-            thread_orders(send(opus(), Effort::Medium, Tier::Work), &live),
+            thread_orders(send(live.composer.model().unwrap().clone(), Effort::Medium, Tier::Work), &live),
             [reply.clone()]
         );
         let moved = thread_orders(send(sonnet(), Effort::High, Tier::Full), &live);
@@ -944,11 +1064,7 @@ mod tests {
             id: "elsewhere".into(),
             ..opus()
         };
-        assert_eq!(
-            thread_orders(send(stranger, Effort::Low, Tier::Work), &plain),
-            [reply],
-            "no effort levels and no unknown models reach the task"
-        );
+        assert!(thread_orders(send(stranger, Effort::Low, Tier::Work), &plain).is_empty());
     }
 
     #[test]

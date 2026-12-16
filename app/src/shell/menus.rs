@@ -195,8 +195,20 @@ pub fn profile_goes_with(scope: FavoritesScope, favorites: usize, passkeys: bool
 pub fn new_profile_name(names: &[SharedString]) -> String {
     (names.len() + 1..)
         .map(|number| format!("Profile {number}"))
-        .find(|name| !names.iter().any(|each| each == name))
+        .find(|name| !names.iter().any(|each| each.eq_ignore_ascii_case(name)))
         .unwrap_or_default()
+}
+
+pub fn check_profile_name<'a>(name: &str, others: impl Iterator<Item = &'a str>) -> Result<(), &'static str> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
+        return Err("Use a profile name with 1 to 64 characters on one line.");
+    }
+    let normal = name.to_lowercase();
+    if others.into_iter().any(|s| s.trim().to_lowercase() == normal) {
+        return Err("Another profile already uses that name.");
+    }
+    Ok(())
 }
 
 pub fn profile_kept(first: bool, profiles: usize, spaces: usize, task: bool) -> Option<String> {
@@ -312,7 +324,7 @@ impl Shell {
             Some(profile) if choices.iter().any(|each| each.profile == profile) => {
                 self.move_space_to_profile(self.space, profile, cx)
             }
-            None if new => self.new_profile(self.space, cx),
+            None if new => self.new_profile(self.space, false, cx),
             _ => {}
         }
     }
@@ -343,7 +355,6 @@ impl Shell {
             Box::new(move |cx| {
                 shell
                     .update(cx, |shell, cx| {
-                        shell.browser.set_warn_moving_profiles(false, cx);
                         shell.send_space_to_profile(space, profile, cx);
                     })
                     .ok();
@@ -366,6 +377,9 @@ impl Shell {
             profile: from,
         };
         self.keep(What::MOVE_SPACE_TO_PROFILE, Some(undo), cx);
+        if self.desktop.active && self.space == space {
+            self.browser.focus_ui(cx);
+        }
     }
 
     pub(super) fn set_space_profile_or_tell(
@@ -401,6 +415,17 @@ impl Shell {
             ),
             format!("It stays in “{from}”, with its tabs."),
         )
+    }
+
+    fn link_warning(&self, profile: u64, cx: &App) -> String {
+        let Some(agents) = crate::agents::global(cx) else {return String::new();};
+        let Some(path) = self.browser.profile_folder(profile) else {return String::new();};
+        let Some(owner) = path.file_name().and_then(|n| n.to_str()) else {return String::new();};
+        match agents.read(cx).profile_links(owner) {
+            Ok(0) => String::new(),
+            Ok(count) => format!(" Shared task links ({count}) may remain public. Deleting the profile removes your local controls. To revoke links first, open Ask → + → Shared task links in this profile."),
+            Err(_) => " Couldn’t check for shared task links. Any links will stay on their hosts.".to_owned(),
+        }
     }
 
     pub(super) fn delete_profile(&mut self, profile: Option<u64>, cx: &mut Context<Self>) {
@@ -445,19 +470,24 @@ impl Shell {
             1 => "1 Space".to_owned(),
             n => format!("{n} Spaces"),
         };
+        let warning = self.link_warning(profile, cx);
+        let reviewed = warning.clone();
         let go = move |shell: WeakEntity<Self>, stay: Option<u64>| -> Box<dyn FnOnce(&mut App)> {
             let spaces = spaces.clone();
             Box::new(move |cx| {
                 shell
                     .update(cx, |shell, cx| {
+                        if shell.link_warning(profile, cx) != reviewed {
+                            return shell.delete_profile(Some(profile), cx);
+                        }
                         shell.clear_profile(profile, &spaces, stay, cx)
                     })
                     .ok();
             })
         };
         if count.is_empty() {
-            let detail = "Its logins, cookies, history and extensions are deleted for good, and \
-                          that can't be undone.";
+            let detail = format!("Its logins, cookies, history and extensions are deleted for good, and \
+                          that can't be undone.{warning}");
             let message = format!("Delete the “{name}” profile?");
             return self.browser.confirm(
                 message,
@@ -485,7 +515,7 @@ impl Shell {
             message: format!("Delete the “{name}” profile?").into(),
             detail: format!(
                 "It holds {count}. Its logins, cookies, history and extensions are deleted for \
-                 good, and that can't be undone."
+                 good, and that can't be undone.{warning}"
             )
             .into(),
             list: Vec::new(),
@@ -598,7 +628,6 @@ impl Shell {
             Box::new(move |cx| {
                 shell
                     .update(cx, |shell, cx| {
-                        shell.browser.set_warn_moving_profiles(false, cx);
                         shell.send_to_space(tab, space, pin, cx);
                     })
                     .ok();
@@ -607,16 +636,27 @@ impl Shell {
         );
     }
 
-    fn new_profile(&mut self, space: u64, cx: &mut Context<Self>) {
+    pub fn add_profile(&mut self, cx: &mut Context<Self>) {
+        if self.personal_profile().is_some() && !self.one_space() {
+            self.new_profile(self.space, true, cx);
+        }
+    }
+
+    fn new_profile(&mut self, space: u64, separate: bool, cx: &mut Context<Self>) {
+        let origin = self.personal_profile();
         let names: Vec<SharedString> = self.profiles.iter().map(|(_, name)| name.clone()).collect();
         let numbered = new_profile_name(&names);
         let question = Question {
             choice: None,
             icon: None,
             message: "New Profile".into(),
-            detail: "A profile keeps its own logins, cookies, history and extensions.".into(),
+            detail: if separate {
+                "The profile opens in a new Space with its own logins, history and extensions. This Space and its tabs stay here."
+            } else {
+                "This Space will move to the new profile. Its pages will reload without your current logins or cookies. The old profile keeps its history and extensions."
+            }.into(),
             list: Vec::new(),
-            action: "Create".into(),
+            action: if separate { "Create Profile" } else { "Create & Move" }.into(),
             cancel: "Cancel".into(),
             tone: crate::dialog::Tone::Accent,
             also: None,
@@ -638,19 +678,35 @@ impl Shell {
                 typed.to_string()
             };
             shell
-                .update(cx, |shell, cx| shell.make_profile(space, &name, cx))
+                .update(cx, |shell, cx| {
+                    if shell.space == space && shell.personal_profile() == origin {
+                        shell.make_profile(space, &name, separate, cx);
+                    }
+                })
                 .ok();
         });
         self.browser.tell(question, made, cx);
     }
 
-    fn make_profile(&mut self, space: u64, name: &str, cx: &mut Context<Self>) -> Option<u64> {
-        let profile = self.browser.create_profile(name, cx);
-        log!("browser: create profile {profile} {name}");
-        if profile == 0 {
+    fn make_profile(&mut self, space: u64, name: &str, separate: bool, cx: &mut Context<Self>) -> Option<u64> {
+        if let Err(why) = check_profile_name(name, self.profiles.iter().map(|(_, name)|name.as_ref())) {
+            self.browser.toast(why,None,std::time::Duration::from_secs(4),cx);
             return None;
         }
-        self.set_space_profile_or_tell(space, profile, cx);
+        if !self.spaces.iter().any(|s| s.id == space && s.agent.is_empty()) || self.private {
+            return None;
+        }
+        let profile = self.browser.create_profile(name, cx);
+        if profile == 0 {
+            self.browser.toast("Couldn’t create a new profile.",None,std::time::Duration::from_secs(4),cx);
+            return None;
+        }
+        log!("browser: create profile {profile} {name}");
+        if separate {
+            self.new_space_in_profile(profile, cx);
+        } else {
+            self.send_space_to_profile(space, profile, cx);
+        }
         Some(profile)
     }
 

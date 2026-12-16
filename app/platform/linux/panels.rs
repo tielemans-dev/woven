@@ -32,6 +32,21 @@ fn with_panel<R>(matches: impl Fn(&Panel) -> bool, f: impl FnOnce(&mut Panel) ->
 }
 
 fn add(kind: Kind, ui_view: *mut c_void, view: *mut c_void, radius: f64, right: f64, top: f64) {
+    let updated = with_panel(
+        |p| p.ui_view == ui_view && p.kind == kind && p.view == view,
+        |p| {
+            p.right = right;
+            p.top = top;
+            p.radius = radius;
+            p.shown
+        },
+    );
+    if let Some(shown) = updated {
+        if shown {
+            place(ui_view);
+        }
+        return;
+    }
     gpui_linux::set_overlay_panel(view, pressed);
     PANELS.with_borrow_mut(|panels| {
         panels.retain(|panel| !(panel.ui_view == ui_view && panel.kind == kind));
@@ -192,18 +207,22 @@ fn left(view: *mut c_void) {
         gpui_linux::set_overlay_keyboard(view, true, left);
         return;
     }
-    let kind = with_panel(
-        |p| p.view == view,
+    release_keyboard(view);
+}
+
+fn release_keyboard(view: *mut c_void) {
+    let Some((kind, window)) = with_panel(
+        |p| p.view == view && p.keyboard,
         |p| {
             p.keyboard = false;
-            p.kind
+            (p.kind, p.window)
         },
-    );
+    ) else {
+        return;
+    };
     gpui_linux::set_overlay_keyboard(view, false, left);
     overlays::lend_keyboard(window, view, false);
-    if let Some(kind) = kind {
-        browser::log!("browser: {} gives the keyboard back", name(kind));
-    }
+    browser::log!("browser: {} gives the keyboard back", name(kind));
 }
 
 fn pressed(view: *mut c_void) {
@@ -241,6 +260,24 @@ pub extern "C" fn host_press_page(_: *mut c_void, _: f64, _: f64) {}
 #[unsafe(no_mangle)]
 pub extern "C" fn host_show_find_bar(ui_view: *mut c_void, keyboard: bool) {
     show(Kind::FindBar, ui_view, keyboard);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn host_release_find_bar_keyboard(ui_view: *mut c_void) {
+    if let Some(view) = with_panel(
+        |p| p.ui_view == ui_view && p.kind == Kind::FindBar && p.shown,
+        |p| p.view,
+    ) {
+        release_keyboard(view);
+    }
+}
+
+pub(crate) fn hide_find_bar(ui_view: *mut c_void) {
+    hide(Kind::FindBar, ui_view, false);
+}
+
+pub(crate) fn close_find_bar(ui_view: *mut c_void) {
+    hide(Kind::FindBar, ui_view, true);
 }
 
 #[unsafe(no_mangle)]

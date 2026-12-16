@@ -11,6 +11,28 @@ pub enum Mode {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RailFrame {
+    pub width: f32,
+    pub animation_width: Option<f32>,
+}
+
+impl RailFrame {
+    pub fn at_rest(width: f32) -> Self {
+        Self {
+            width,
+            animation_width: None,
+        }
+    }
+
+    pub fn window_width(self) -> f32 {
+        match cfg!(target_os = "macos") {
+            true => self.animation_width.unwrap_or(self.width),
+            false => self.width,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Chrome {
     expanded: bool,
     saved: f32,

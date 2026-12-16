@@ -937,6 +937,40 @@ fn outlined(withheld: usize) -> String {
     }
 }
 
+pub fn sensitive_document(text: &str) -> bool {
+    if hide_secrets(text, false).1 != 0 {
+        return true;
+    }
+    for line in text.lines() {
+        for (at, _) in line.match_indices(['=', ':']) {
+            let name = line[..at].trim_end().rsplit([' ', '\t', '=', ':', ',', ';']).next().unwrap_or_default();
+            if !name.is_empty() && secret_name(name) {
+                return true;
+            }
+        }
+        let mut digits = [0u8; 19];
+        let mut count = 0;
+        for byte in line.bytes().chain([0]) {
+            if byte.is_ascii_digit() {
+                if count < digits.len() {
+                    digits[count] = byte - b'0';
+                }
+                count += 1;
+            } else if !matches!(byte, b' ' | b'-') {
+                if (13..=19).contains(&count) {
+                    let sum: u16 = digits[..count].iter().rev().enumerate().map(|(i, &d)| {
+                        let n = if i % 2 == 0 { d } else { d * 2 };
+                        u16::from(if n > 9 { n - 9 } else { n })
+                    }).sum();
+                    if sum % 10 == 0 { return true; }
+                }
+                count = 0;
+            }
+        }
+    }
+    false
+}
+
 pub fn hide_secrets(text: &str, json: bool) -> (String, usize) {
     if json && let Ok(mut value) = serde_json::from_str::<Value>(text) {
         let hidden = hide_json(&mut value, false);

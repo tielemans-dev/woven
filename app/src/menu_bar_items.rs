@@ -1,4 +1,4 @@
-use gpui::{Menu, MenuItem, OsAction, SystemMenuType, actions};
+use gpui::{Menu, MenuItem, OsAction, actions};
 
 use crate::shell::{self, Command};
 use crate::text_input::{Copy, Cut, Paste, PasteAndMatchStyle, Redo, SelectAll, Undo};
@@ -10,7 +10,12 @@ actions!(
     [Hide, HideOthers, ShowAll, Minimize, Zoom, BringAllToFront]
 );
 
-actions!(browser, [CheckForUpdates]);
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = browser, no_json)]
+pub struct SwitchProfile(pub Option<u64>);
+
+actions!(browser, [ShowHome, RecentVisits, EditProfiles, BrowserEvents, UpdateHistory]);
+actions!(browser, [CheckForUpdates, SearchTheWeb, VerticalTabs, HorizontalTabs, ShowFullAddress, WarnBeforeQuitting]);
 
 pub fn edit_title(verb: &str, what: Option<&str>) -> String {
     match what {
@@ -25,6 +30,7 @@ pub fn menus(
     redo: Option<&str>,
     update_ready: bool,
     updates: bool,
+    warn_on_quit: bool,
 ) -> Vec<Menu> {
     let menu = |name: &str, items| Menu {
         name: name.to_string().into(),
@@ -33,7 +39,9 @@ pub fn menus(
     };
     let item = shell::menu_item;
     let named = |command: Command| item(command.title(), command);
-    let (spaces, extensions) = (&bar.spaces, &bar.extensions);
+    let offered = |command: Command| named(command).disabled(!bar.offers(command));
+    let titled = |title, command| item(title, command).disabled(!bar.offers(command));
+    let (spaces, extensions, profiles) = (&bar.spaces, &bar.extensions, &bar.profiles);
     let about = named(Command::About);
     let mut app = vec![about, MenuItem::separator()];
     if updates {
@@ -48,12 +56,16 @@ pub fn menus(
         named(Command::Import),
         named(Command::PrivacyPolicy),
         MenuItem::separator(),
-        MenuItem::os_submenu("Services", SystemMenuType::Services),
+        #[cfg(target_os = "macos")]
+        MenuItem::submenu(menu("Services", Vec::new())),
+        #[cfg(not(target_os = "macos"))]
+        MenuItem::os_submenu("Services", gpui::SystemMenuType::Services),
         MenuItem::separator(),
         MenuItem::action(concat!("Hide ", env!("PRODUCT_NAME")), Hide),
         MenuItem::action("Hide Others", HideOthers),
         MenuItem::action("Show All", ShowAll),
         MenuItem::separator(),
+        MenuItem::action("Warn Before Quitting", WarnBeforeQuitting).checked(warn_on_quit),
         named(Command::Quit),
     ]);
     vec![
@@ -62,6 +74,7 @@ pub fn menus(
             "File",
             [
                 Some(named(Command::NewTab)),
+                Some(offered(Command::NewTask)),
                 Some(named(Command::NewWindow)),
                 (!bar.little_off).then(|| named(Command::NewLittleWindow)),
             ]
@@ -69,8 +82,10 @@ pub fn menus(
             .flatten()
             .chain([
                 named(Command::NewPrivateWindow),
+                #[cfg(target_os = "macos")]
+                offered(Command::TemporarySignIn),
                 item(shell::BLANK_WINDOW_ITEM, Command::NewBlankWindow),
-                named(Command::NewBoard),
+                offered(Command::NewBoard),
                 named(Command::ReopenClosedTab).disabled(!bar.reopen_offered),
                 MenuItem::separator(),
                 named(Command::EditUrl),
@@ -78,20 +93,22 @@ pub fn menus(
             .chain(
                 bar.profiles
                     .as_ref()
-                    .map(|(_, new)| named(Command::ChangeProfile(None)).disabled(!new)),
+                    .map(|(_, new)| MenuItem::action("New Profile…", SwitchProfile(None)).disabled(!new)),
             )
             .chain([
                 MenuItem::separator(),
-                named(Command::CloseWindow),
-                named(Command::CloseTab),
+                named(Command::CloseWindow).disabled(!bar.has_window),
+                named(Command::CloseTab).disabled(!bar.has_window),
                 MenuItem::separator(),
-                named(Command::Share),
-                named(Command::CapturePortion),
-                named(Command::CaptureFullPage),
-                named(Command::CapturePortrait),
-                named(Command::SavePage),
-                named(Command::Print),
+                offered(Command::Share),
             ])
+            .chain((!bar.hide_capture_menu).then(|| [
+                offered(Command::CapturePortion),
+                offered(Command::CaptureVisible),
+                offered(Command::CaptureFullPage),
+                offered(Command::CapturePortrait),
+            ]).into_iter().flatten())
+            .chain([offered(Command::SavePage), offered(Command::Print)])
             .collect(),
         ),
         menu(
@@ -102,8 +119,8 @@ pub fn menus(
                 MenuItem::separator(),
                 MenuItem::os_action("Cut", Cut, OsAction::Cut),
                 MenuItem::os_action("Copy", Copy, OsAction::Copy),
-                named(Command::CopyUrl),
-                named(Command::CopyMarkdownLink),
+                offered(Command::CopyUrl),
+                offered(Command::CopyMarkdownLink),
                 MenuItem::os_action("Paste", Paste, OsAction::Paste),
                 MenuItem::os_action(
                     "Paste and Match Style",
@@ -116,19 +133,19 @@ pub fn menus(
                 MenuItem::submenu(menu(
                     "Find",
                     vec![
-                        named(Command::Find),
-                        named(Command::FindNext),
-                        named(Command::FindPrevious),
-                        named(Command::JumpToSelection),
+                        MenuItem::action("Search the Web…", SearchTheWeb).disabled(!bar.has_window),
+                        offered(Command::Find),
+                        offered(Command::FindNext),
+                        offered(Command::FindPrevious),
+                        offered(Command::JumpToSelection),
                     ],
                 )),
                 MenuItem::separator(),
                 MenuItem::submenu(menu(
                     "AutoFill",
                     vec![
-                        named(Command::AutoFill),
+                        item("Addresses and Cards…", Command::AutoFill),
                         named(Command::AutoFillPasswords),
-                        item(Command::AutoFill.names()[1], Command::AutoFill),
                     ],
                 )),
             ],
@@ -146,32 +163,46 @@ pub fn menus(
                         .collect(),
                 )),
                 MenuItem::separator(),
-                item(bar.sidebar_title(), Command::ToggleSidebar),
+                offered(Command::AskPage).checked(bar.ask_shown),
+                MenuItem::submenu(menu(
+                    "Tab Layout",
+                    vec![
+                        MenuItem::action("Vertical Tabs", VerticalTabs).checked(!bar.horizontal).disabled(!bar.layout_enabled),
+                        MenuItem::action("Horizontal Tabs", HorizontalTabs).checked(bar.horizontal).disabled(!bar.layout_enabled),
+                    ],
+                )),
+                MenuItem::action("Show Full URL", ShowFullAddress).checked(bar.full_url).disabled(!bar.layout_enabled),
+                MenuItem::separator(),
+                titled(bar.sidebar_title(), Command::ToggleSidebar),
                 item(bar.pinned_item().0, bar.pinned_item().1).disabled(!bar.pinned_offered),
                 MenuItem::separator(),
-                named(Command::Stop),
-                named(Command::Reload),
-                named(Command::ForceReload),
-                named(Command::ClearCookiesAndRefresh),
-                named(Command::ClearCacheAndRefresh),
+                offered(Command::Stop),
+                offered(Command::Reload),
+                offered(Command::ForceReload),
+                offered(Command::ClearCookiesAndRefresh),
+                offered(Command::ClearCacheAndRefresh),
                 MenuItem::separator(),
-                named(Command::AddSplit),
-                named(Command::CloseSplitPane),
-                named(Command::SeparatePane),
+                offered(Command::AddSplit),
+                offered(Command::AddBelow),
+                titled(bar.orientation_title(), Command::ChangeOrientation),
+                offered(Command::FlipSplit),
+                offered(Command::SeparateSplit),
+                offered(Command::CloseSplitPane),
+                offered(Command::SeparatePane),
                 MenuItem::separator(),
-                named(Command::ActualSize),
-                named(Command::ZoomIn),
-                named(Command::ZoomOut),
+                offered(Command::ActualSize),
+                offered(Command::ZoomIn),
+                offered(Command::ZoomOut),
                 MenuItem::separator(),
-                named(Command::Cast),
+                offered(Command::Cast),
                 MenuItem::separator(),
                 MenuItem::submenu(menu(
                     "Developer",
                     vec![
-                        named(Command::ViewSource),
-                        named(Command::DevTools),
-                        named(Command::InspectElements),
-                        named(Command::JavaScriptConsole),
+                        offered(Command::ViewSource),
+                        offered(Command::DevTools),
+                        offered(Command::InspectElements),
+                        offered(Command::JavaScriptConsole),
                     ]
                     .into_iter()
                     .chain(bar.developer_mode_title().into_iter().flat_map(|title| {
@@ -183,18 +214,20 @@ pub fn menus(
                     .collect(),
                 )),
                 MenuItem::separator(),
-                named(Command::ExpandSplit),
+                offered(Command::ExpandSplit),
+                MenuItem::separator(),
+                titled(bar.full_screen_title(), Command::ToggleFullScreen),
             ],
         ),
         menu(
             "Spaces",
-            [named(Command::NewSpace), named(Command::RenameSpace)]
+            [offered(Command::NewSpace), offered(Command::RenameSpace)]
                 .into_iter()
                 .chain(bar.profiles.as_ref().map(change_profile))
                 .chain([
                     MenuItem::separator(),
-                    named(Command::NextSpace),
-                    named(Command::PreviousSpace),
+                    offered(Command::NextSpace),
+                    offered(Command::PreviousSpace),
                 ])
                 .chain((!spaces.is_empty()).then(MenuItem::separator))
                 .chain(spaces.iter().enumerate().map(|(index, name)| {
@@ -206,34 +239,51 @@ pub fn menus(
             "Tabs",
             vec![
                 named(Command::NewTab),
-                named(Command::SearchTabs),
-                item(bar.pin_title(), Command::TogglePin),
-                named(Command::NewFolder),
+                titled(if bar.horizontal{"New Tab to the Right"}else{"New Tab Below"},Command::AdjacentTab),
+                offered(Command::SearchTabs),
+                titled(bar.pin_title(), Command::TogglePin),
+                offered(Command::NewFolder),
                 MenuItem::separator(),
-                named(Command::NextTab),
-                named(Command::PreviousTab),
-                named(Command::RevealTab),
-                named(Command::FocusSidebar),
+                offered(Command::NextTab),
+                offered(Command::PreviousTab),
+                offered(Command::RevealTab),
+                offered(Command::FocusSidebar),
                 MenuItem::separator(),
-                named(Command::Clear),
+                offered(Command::Clear),
                 named(Command::SortBySite).disabled(!bar.sort_offered),
                 named(Command::SortIntoFolders).disabled(!bar.broom_offered),
-                named(Command::ResetSpaceTabs),
+                offered(Command::ResetSpaceTabs),
             ],
         ),
         menu(
-            "Archive",
+            "History",
             vec![
-                named(Command::Back),
-                named(Command::Forward),
+                MenuItem::action("Home", ShowHome).disabled(!bar.has_window),
+                offered(Command::Back),
+                offered(Command::Forward),
                 MenuItem::separator(),
-                named(Command::ViewHistory),
-                named(Command::ViewArchive),
-                named(Command::ClearArchive),
-                named(Command::ClearHistory),
+                MenuItem::submenu(menu("Recently Closed", vec![
+                    named(Command::ReopenClosedTab).disabled(!bar.reopen_offered),
+                    offered(Command::ViewArchive),
+                    offered(Command::ClearArchive),
+                ])),
+                MenuItem::action("Recently Visited", RecentVisits).disabled(!bar.offers(Command::ViewHistory)),
+                offered(Command::ViewHistory),
                 MenuItem::separator(),
-                named(Command::ClearBrowsingData),
+                offered(Command::ClearHistory),
+                offered(Command::ClearBrowsingData),
             ],
+        ),
+        menu(
+            "Profiles",
+            profiles.iter().flat_map(|(choices, _)| choices).map(|choice| {
+                MenuItem::action(choice.name.clone(), SwitchProfile(Some(choice.profile)))
+                    .checked(choice.checked).disabled(!choice.enabled)
+            }).chain(profiles.is_some().then(MenuItem::separator)).chain([
+                MenuItem::action("Edit Profiles…", EditProfiles).disabled(profiles.is_none()),
+                MenuItem::action("Add Profile…", SwitchProfile(None))
+                    .disabled(!profiles.as_ref().is_some_and(|(_, new)| *new)),
+            ]).collect(),
         ),
         menu(
             "Extensions",
@@ -244,28 +294,30 @@ pub fn menus(
                         .iter()
                         .map(shell::extension_pin_menu_item)
                         .collect();
-                    MenuItem::submenu(menu("Pin to URL Field", pins))
+                    MenuItem::submenu(menu("Pin to Toolbar", pins))
                 }))
                 .chain([
-                    named(Command::AddExtension),
-                    named(Command::ManageExtensions),
+                    offered(Command::AddExtension),
+                    offered(Command::ManageExtensions),
                 ])
                 .collect(),
         ),
         menu(
             "Window",
             [
-                Some(MenuItem::action("Minimize Window", Minimize)),
-                cfg!(target_os = "macos").then(|| MenuItem::action("Zoom", Zoom)),
-                Some(named(Command::MergeAllWindows)),
+                Some(MenuItem::action("Minimize Window", Minimize).disabled(!bar.has_window)),
+                cfg!(target_os = "macos").then(|| MenuItem::action("Zoom", Zoom).disabled(!bar.has_window)),
+                Some(offered(Command::NameWindow)),
+                Some(offered(Command::MergeAllWindows)),
                 Some(stay_on_top(bar.on_top)),
                 Some(MenuItem::separator()),
-                Some(named(Command::ViewLibrary)),
-                Some(named(Command::ViewDownloads)),
-                Some(named(Command::ViewMedia)),
-                Some(named(Command::ViewBoards)),
+                Some(offered(Command::ViewDownloads)),
+                Some(offered(Command::ManageExtensions)),
+                Some(offered(Command::TaskManager)),
+                Some(offered(Command::ViewMedia)),
+                Some(offered(Command::ViewBoards)),
                 bar.boosts.then(|| named(Command::ViewBoosts)),
-                Some(named(Command::ViewAgents)),
+                Some(offered(Command::ViewAgents)),
                 cfg!(target_os = "macos").then(MenuItem::separator),
                 cfg!(target_os = "macos")
                     .then(|| MenuItem::action("Bring All to Front", BringAllToFront)),
@@ -287,8 +339,11 @@ pub fn menus(
                 MenuItem::submenu(menu(
                     "Troubleshooting",
                     vec![
+                        named(Command::Diagnostics),
+                        MenuItem::action("Browser Events…", BrowserEvents),
+                        MenuItem::action("Update History…", UpdateHistory),
                         named(Command::CopyBuildInfo),
-                        named(Command::TaskManager),
+                        offered(Command::TaskManager),
                         item(bar.trace_title(), Command::RecordTrace),
                     ],
                 )),

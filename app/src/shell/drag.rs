@@ -489,7 +489,7 @@ impl Shell {
                 return None;
             };
             let middle = top + ROW_HEIGHT / 3. <= y && y <= top + ROW_HEIGHT * 2. / 3.;
-            let room = !self.is_folder(row) && self.panes(row).len() < super::MAX_PANES;
+            let room = !self.is_folder(row) && self.panes(row).len() < self.pane_limit();
             (row != tab && middle && room).then_some(row)
         })
     }

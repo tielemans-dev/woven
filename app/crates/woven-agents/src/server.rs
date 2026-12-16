@@ -45,6 +45,8 @@ pub type Tokens = Arc<Mutex<HashMap<String, String>>>;
 pub struct Switches {
     pub threads: Arc<AtomicBool>,
     pub others: Arc<AtomicBool>,
+    pub local: Arc<AtomicBool>,
+    pub(crate) peer: Option<Arc<Mutex<crate::peer::Role>>>,
     pub your_tabs: Arc<AtomicBool>,
     pub page_tools: Arc<AtomicBool>,
 }
@@ -54,6 +56,8 @@ impl Default for Switches {
         Self {
             threads: Arc::default(),
             others: Arc::default(),
+            local: Arc::default(),
+            peer: None,
             your_tabs: Arc::new(AtomicBool::new(true)),
             page_tools: Arc::new(AtomicBool::new(true)),
         }
@@ -73,12 +77,20 @@ impl Switches {
 pub enum Side {
     Inside,
     Outside,
+    Local,
 }
 
 pub const UNKNOWN_TOKEN: &str =
     "The token isn't one the browser gave. Connect the client again in Settings › Providers.";
 
+fn log_name(agent:&str)->&str{
+    if side(agent)==Some(Side::Local){"local-client"}else{agent}
+}
+
 pub fn side(agent: &str) -> Option<Side> {
+    if super::local::Scope::from_id(agent).is_some() {
+        return Some(Side::Local);
+    }
     match (
         super::is_task_id(agent),
         super::clients::Client::from_id(agent),
@@ -227,7 +239,7 @@ impl Connection {
     fn close_stopped(&self, number: u64) {
         log!(
             "browser: agent {} connection {number} closed, as the user stopped it",
-            self.agent
+            log_name(&self.agent)
         );
         self.close();
     }
@@ -438,6 +450,7 @@ enum Lane {
     InOrder,
     Tab(u64),
     Asks,
+    Wait,
 }
 
 impl Lane {
@@ -501,11 +514,11 @@ impl<'a> Answering<'a> {
         let mut queue = self.queue.lock().unwrap();
         let bytes: usize = queue.waiting.iter().map(|waiting| waiting.line.len()).sum();
         if queue.waiting.len() >= MAX_WAITING || bytes + line.len() > MAX_WAITING_BYTES {
-            log!("browser: agent {} sent more than it waits for", self.agent);
+            log!("browser: agent {} sent more than it waits for", log_name(&self.agent));
             return false;
         }
         queue.waiting.push_back(Waiting {
-            lanes: lanes(&line),
+            lanes: lanes_for(&self.agent, &line),
             line,
         });
         if queue.waiting.len() > queue.idle && queue.threads < MAX_AT_ONCE {
@@ -540,7 +553,7 @@ impl<'a> Answering<'a> {
                 queue.answering -= 1;
                 if queue.answering == 0 {
                     if queue.most > 1 {
-                        let (agent, most) = (&self.agent, queue.most);
+                        let (agent, most) = (log_name(&self.agent), queue.most);
                         log!("browser: agent {agent} answered {most} calls at once");
                     }
                     queue.most = 0;
@@ -564,6 +577,20 @@ impl<'a> Answering<'a> {
 }
 
 const ONE_AT_A_TIME: [&str; 2] = ["ask", "ask_for_tab"];
+
+fn lanes_for(agent:&str,line:&str)->Vec<Lane>{
+    use super::local::Scope;
+    let Some(scope)=Scope::from_id(agent)else{return lanes(line);};
+    if scope == Scope::Tasks && let Ok(m) = serde_json::from_str::<Value>(line) {
+        if m["method"] == "initialize" {
+            return vec![Lane::InOrder, Lane::Wait];
+        }
+        if m["method"] == "tools/call" && m["params"]["name"] == "task_wait" {
+            return vec![Lane::Wait];
+        }
+    }
+    vec![Lane::InOrder]
+}
 
 fn lanes(line: &str) -> Vec<Lane> {
     let message = serde_json::from_str::<Value>(line).unwrap_or_default();
@@ -593,6 +620,7 @@ impl Shared {
         match side(agent) {
             Some(Side::Inside) => !self.switches.threads.load(Ordering::SeqCst),
             Some(Side::Outside) => !self.switches.others.load(Ordering::SeqCst),
+            Some(Side::Local) => !self.switches.local.load(Ordering::SeqCst),
             None => true,
         }
     }
@@ -641,7 +669,13 @@ fn message(shared: &Shared, number: u64, agent: &str, line: &str) -> Option<Valu
         "initialize" => initialize(shared, number, agent, &params),
         "ping" => json!({}),
         "tools/list" => {
-            json!({ "tools": tools::listed(agent, shared.switches.shown()) })
+            let mut list=tools::listed(agent, shared.switches.shown());
+            if let Some(access)=&shared.switches.peer && let Some(entries)=list.as_array_mut() {
+                let role=*access.lock().unwrap();
+                entries.retain(|entry|entry["name"].as_str().is_some_and(|name|role.allows(name)));
+                if role.allows(super::peer::message::TOOL){entries.push(super::peer::message::tool());}
+            }
+            json!({ "tools": list })
         }
         "tools/call" if !initialized(shared, number) => {
             return Some(error(id, -32002, "Send initialize first."));
@@ -700,7 +734,7 @@ fn initialize(shared: &Shared, number: u64, agent: &str, params: &Value) -> Valu
         "protocolVersion": version,
         "capabilities": { "tools": { "listChanged": false } },
         "serverInfo": { "name": crate::PRODUCT, "version": env!("CARGO_PKG_VERSION") },
-        "instructions": tools::INSTRUCTIONS,
+        "instructions": shared.switches.peer.as_ref().map(|role|role.lock().unwrap().guide()).unwrap_or_else(||super::local::Scope::from_id(agent).map_or(tools::INSTRUCTIONS,super::local::Scope::guide)),
     })
 }
 

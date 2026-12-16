@@ -152,11 +152,13 @@ pub const BINDING: &str = "Never pay, place an order, book, send a message, file
 pub const BINDING_AT_FULL: &str = "Never pay, place an order, book, send a message, file, sign or \
      accept terms unless the user asked you to: being asked to fill something in isn't being asked \
      to send it. At a step you weren't asked to take, stop there and give finish its tab. This task \
-     has Full access, so you may pay or place an order the user asked for, but only when it matches \
-     what they said: the item, its size or options, and the total with shipping within any limit \
-     they gave. When it doesn't, don't place it: call ask with the difference.";
+     has Full access. If the item, options, or total including shipping differ from the user's \
+     instructions, call ask with the difference. Present a draft before sending, paying, ordering \
+     or deleting. Let the user \
+     review direct changes and finish consequential steps on the page. A handoff is never proof \
+     that the action occurred. Check the result without retrying the submission.";
 
-const TASK_HAND_OFF: &str = "Hand a tab to the user for a step only they may do: a sign-in, 2FA, a CAPTCHA, or a choice that's theirs. They're asked in the browser, and this returns at once: you're told when they hand the tab back. Until then the tab is theirs, and calls on it are refused. Its page will have changed when it's back: take a snapshot before you act in it.";
+const TASK_HAND_OFF: &str = "Hand a tab to the user for a step only they may do: a sign-in, 2FA, a CAPTCHA, or a choice that's theirs. Wait for confirmation from the browser that the user handed it back. Never ask for secrets in chat. Until then the tab is theirs, and calls on it are refused. Its page will have changed when it's back: take a snapshot before you act in it.";
 
 pub const YOUR_TABS_TOLD: &str = "You can see the titles and sites of the user's open tabs with \
                                   your_tabs and open your own copy of one with open_your_tab, but \
@@ -313,6 +315,9 @@ pub fn listed(agent: &str, shown: Shown) -> Value {
 }
 
 pub fn list(agent: &str) -> Value {
+    if let Some(scope) = super::local::Scope::from_id(agent) {
+        return scope.tools();
+    }
     let mut tools = shared();
     if let Some(tools) = tools.as_array_mut() {
         match super::is_task(agent) {
@@ -344,6 +349,9 @@ pub fn names(agent: &str) -> Vec<String> {
 }
 
 pub fn has(agent: &str, tool: &str, shown: Shown) -> bool {
+    if let Some(scope) = super::local::Scope::from_id(agent) {
+        return scope.allows(tool);
+    }
     if shown.hides(tool) {
         return false;
     }
@@ -424,17 +432,31 @@ fn title_tool() -> Value {
     })
 }
 
-pub const FILE_TOOLS: [&str; 1] = ["read_file"];
+pub const FILE_TOOLS: [&str; 2] = ["read_file","edit_file"];
 
 pub fn handed(agent: &str) -> Vec<String> {
     names(agent)
+}
+
+fn edit_file_tool() -> Value {
+    json!({
+        "name":"edit_file",
+        "title":"Propose a text edit",
+        "description":"Propose one replacement in an existing .txt or .md file in the task folder. Use a relative path. The exact original text must occur once. The user must approve the complete change. Ask for no credentials or private keys.",
+        "inputSchema":{"type":"object","additionalProperties":false,"properties":{
+            "path":{"type":"string"},
+            "original":{"type":"string"},
+            "replacement":{"type":"string"}
+        },"required":["path","original","replacement"]},
+        "annotations":{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false}
+    })
 }
 
 fn read_file_tool() -> Value {
     json!({
         "name": "read_file",
         "title": "Read a file",
-        "description": format!("Read one of the user's files: a text file's numbered lines, a PDF's pages as text with a picture of each page that has almost no text, as a scan, or a PNG, JPEG, GIF or WebP picture to look at. A relative path is taken from the task's first folder. Each read is checked against the task's folders and access, and some places are never read. A PDF gives at most {} pages a read, from pages; a text file {} lines from offset. The answer says where to read on.", super::files::read::MOST_PAGES, super::files::read::LINES),
+        "description": format!("In Ask, request one .txt or .md file by a relative path inside the folder selected for this task. The user must review it each time. Other file-enabled clients may also read a text file's numbered lines, a PDF's pages as text with a picture of each page that has almost no text, as a scan, or a PNG, JPEG, GIF or WebP picture to look at. A relative path is taken from the task's first folder. Each read is checked against the task's folders and access, and some places are never read. A PDF gives at most {} pages a read, from pages; a text file {} lines from offset. The answer says where to read on.", super::files::read::MOST_PAGES, super::files::read::LINES),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -469,7 +491,7 @@ fn upload_files(tools: &mut [Value]) {
 fn task_tools() -> Vec<Value> {
     let own = json!({ "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false });
     let files = cfg!(unix).then(read_file_tool);
-    files.into_iter().chain([
+    files.into_iter().chain(cfg!(unix).then(edit_file_tool)).chain([
         title_tool(),
         search_tool(),
         strand_tool(),
@@ -1760,6 +1782,7 @@ fn words(did: &Did, tense: Tense, object: bool) -> String {
             "Couldn't sign in to",
             site("a site"),
         ),
+        "edit_file" => ("Proposing", "Edited", "Couldn’t edit", "a text file".to_string()),
         "read_file" => (
             "Reading",
             "Read",
@@ -1880,7 +1903,7 @@ pub fn step_glyph(tool: &str) -> &'static str {
         "list_profiles" => "icons/users.svg",
         "pin_tab" | "unpin_tab" => "icons/pin.svg",
         "ask" => "icons/circle-question-mark.svg",
-        "upload" | "read_file" => "icons/file.svg",
+        "upload" | "read_file" | "edit_file" => "icons/file.svg",
         SIGN_IN => "icons/key-round.svg",
         "thought" => "icons/ellipsis.svg",
         SEARCHED | PROGRAM_SEARCHED => "icons/search.svg",
@@ -2043,7 +2066,9 @@ pub fn tabs_named(arguments: &Value) -> Vec<u64> {
         .collect()
 }
 
-pub const NO_TAB_OF_ITS_OWN: [&str; 10] = [
+pub const NO_TAB_OF_ITS_OWN: [&str; 12] = [
+    "read_file",
+    "edit_file",
     "open_tab",
     SEARCHED,
     "list_tabs",
@@ -2085,6 +2110,39 @@ pub fn describe(action: &str) -> &'static str {
     match action {
         NOT_SECURE_ACTION => NOT_SECURE,
         "list_tabs" => "Listed its tabs",
+        "command_profile" => "Changed the command profile",
+        "channel_message" => "Handled a paired message",
+        "worker_run" => "Sent a reviewed routine to a worker",
+        "worker_finished" => "Ended a worker run",
+        "peer_granted" => "Approved a paired device",
+        "peer_connected" => "Verified a paired device",
+        "peer_offline" => "Lost the connection to a paired device",
+        "peer_role" => "Changed a paired sender’s role",
+        "peer_alerts" => "Changed status alerts for a paired sender",
+        "peer_revoked" => "Ended paired device access",
+        "local_granted" => "Granted a local client access",
+        "routine_fire" => "Requested a routine run",
+        "task_submit" => "Requested a text-only task",
+        "task_list" => "Listed client tasks",
+        "task_status" => "Checked a client task",
+        "task_wait" => "Waited for a client task",
+        "task_read" => "Read a task answer",
+        "task_steer" => "Sent a mid-turn reply",
+        "task_queue" => "Queued a reply",
+        "task_resume" => "Resumed a task",
+        "task_stop" => "Stopped a task",
+        "task_archive" => "Archived a task",
+        "task_delete" => "Deleted an archived task",
+        "local_revoked" => "Ended local client access",
+        "local_refused" => "Requested an unavailable operation",
+        "guide" => "Checked granted local access",
+        "skills_list" => "Listed skills",
+        "skills_show" => "Read a skill",
+        "memory_list" => "Listed memories",
+        "memory_search" => "Searched memories",
+        "memory_read" => "Read a memory",
+        "history_search" => "Searched Timeline",
+        "history_read" => "Read a Timeline visit",
         "list_profiles" => "Looked at your profiles",
         "your_tabs" => "Looked at your open tabs",
         "read_page" => "Read the page",
@@ -2117,9 +2175,11 @@ pub fn describe(action: &str) -> &'static str {
         "stopped by the user" => "You stopped it, which closed its connection",
         "hand_off" => "Handed you a tab",
         "upload" => "Added a file to a page",
-        SIGN_IN => "Signed in with a saved login",
+        SIGN_IN => "Submitted a saved login",
         "read_file" => "Read a file",
+        "edit_file" => "Edited a text file",
         "close_tab" => "Closed a tab",
+        "close_idle_tab" => "Closed an idle agent tab",
         "page_dialog" => "Paused: the page shows a dialog",
         "discard_tab" => "Closed a tab without saving",
         "download" => "Downloaded a file",
@@ -2238,6 +2298,9 @@ mod note_tests {
             "Full access stops at a checkout"
         );
         assert!(full.contains("call ask with the difference"));
+        assert!(full.contains("finish consequential steps on the page"));
+        assert!(full.contains("without retrying the submission"));
+        assert!(!full.contains("you may pay or place an order"));
         let never = "Never pay, place an order, book, send a message, file, sign or accept terms \
                      unless the user asked you to: being asked to fill something in isn't being \
                      asked to send it.";

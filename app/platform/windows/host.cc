@@ -3,6 +3,7 @@
 #include <appmodel.h>
 #include <propsys.h>
 #include <windowsx.h>
+#include <wtsapi32.h>
 
 #include <commctrl.h>
 #include <commdlg.h>
@@ -4763,6 +4764,11 @@ bool host_app_active(void) {
   return g_active;
 }
 
+bool host_window_is_key(void* ui_view) {
+  HWND root = Root(ui_view);
+  return root && IsWindowVisible(root) && GetForegroundWindow() == root;
+}
+
 namespace {
 HANDLE g_awake = nullptr;
 }
@@ -4835,14 +4841,15 @@ void host_watch_needs_you(void (*clicked)(uint64_t id)) {
   Later([] {});
 }
 
-void host_needs_you_notify(uint64_t id, const char* title, const char* body) {
+void host_needs_you_notify(uint64_t id, const char* title, const char* body, const char* tone) {
   namespace wun = winrt::Windows::UI::Notifications;
   namespace wdx = winrt::Windows::Data::Xml::Dom;
   try {
     wdx::XmlDocument xml;
-    xml.LoadXml(
-        L"<toast><visual><binding template='ToastGeneric'><text/><text/></binding></visual>"
-        L"<audio silent='true'/></toast>");
+    xml.LoadXml(*tone
+        ? L"<toast><visual><binding template='ToastGeneric'><text/><text/></binding></visual></toast>"
+        : L"<toast><visual><binding template='ToastGeneric'><text/><text/></binding></visual>"
+          L"<audio silent='true'/></toast>");
     auto texts = xml.GetElementsByTagName(L"text");
     texts.Item(0).AppendChild(xml.CreateTextNode(Wide(title)));
     texts.Item(1).AppendChild(xml.CreateTextNode(Wide(body)));
@@ -5374,6 +5381,7 @@ constexpr UINT kTrayMessage = WM_APP + 69;
 constexpr UINT kTrayId = 1;
 HWND g_tray = nullptr;
 void (*g_tray_clicked)(void) = nullptr;
+void (*g_session_locked)(void) = nullptr;
 UINT g_taskbar_created = 0;
 std::wstring g_little_title;
 std::wstring g_little_arguments;
@@ -5410,6 +5418,20 @@ bool TrayIcon(DWORD message) {
 }
 
 LRESULT CALLBACK TrayProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+  if (message == WM_WTSSESSION_CHANGE && g_session_locked &&
+      (wparam == WTS_SESSION_LOCK || wparam == WTS_CONSOLE_DISCONNECT ||
+       wparam == WTS_REMOTE_DISCONNECT || wparam == WTS_SESSION_LOGOFF)) {
+    g_session_locked();
+    return 0;
+  }
+  if (message == WM_POWERBROADCAST && wparam == PBT_APMSUSPEND && g_session_locked) {
+    g_session_locked();
+    return TRUE;
+  }
+  if (message == WM_NCDESTROY && g_session_locked) {
+    WTSUnRegisterSessionNotification(hwnd);
+    g_tray = nullptr;
+  }
   if (message == kTrayMessage) {
     switch (LOWORD(lparam)) {
       case NIN_SELECT:
@@ -5428,9 +5450,31 @@ LRESULT CALLBACK TrayProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
   return DefWindowProcW(hwnd, message, wparam, lparam);
 }
 
+void EnsureTrayWindow() {
+  if (g_tray) {
+    return;
+  }
+  WNDCLASSEXW window_class = {sizeof(window_class)};
+  window_class.lpfnWndProc = TrayProc;
+  window_class.hInstance = GetModuleHandleW(nullptr);
+  window_class.lpszClassName = L"IloLittleTray";
+  RegisterClassExW(&window_class);
+  g_tray = CreateWindowExW(WS_EX_TOOLWINDOW, L"IloLittleTray", L"", WS_POPUP, 0, 0, 0, 0,
+                           nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+  g_taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
+  if (g_tray && !WTSRegisterSessionNotification(g_tray, NOTIFY_FOR_THIS_SESSION)) {
+    fprintf(stderr, "browser: session lock notifications unavailable\n");
+  }
+}
+
 }
 
 extern "C" {
+
+void host_watch_session_lock(void (*locked)(void)) {
+  g_session_locked = locked;
+  EnsureTrayWindow();
+}
 
 void host_set_little_status_item(void (*clicked)(void)) {
   if (!clicked) {
@@ -5446,16 +5490,7 @@ void host_set_little_status_item(void (*clicked)(void)) {
   if (shown) {
     return;
   }
-  if (!g_tray) {
-    WNDCLASSEXW window_class = {sizeof(window_class)};
-    window_class.lpfnWndProc = TrayProc;
-    window_class.hInstance = GetModuleHandleW(nullptr);
-    window_class.lpszClassName = L"IloLittleTray";
-    RegisterClassExW(&window_class);
-    g_tray = CreateWindowExW(WS_EX_TOOLWINDOW, L"IloLittleTray", L"", WS_POPUP, 0, 0, 0, 0,
-                             nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-    g_taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
-  }
+  EnsureTrayWindow();
   fprintf(stderr, "browser: notification icon %s\n", TrayIcon(NIM_ADD) ? "shown" : "refused");
 }
 

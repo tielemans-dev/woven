@@ -53,6 +53,15 @@ impl Wire for Compat {
                 if takes("reasoning") == Some(true) {
                     caps.thinking = Thinking::Summaries;
                 }
+                if takes("reasoning_effort") == Some(true)
+                    && let Some(levels) = model["supported_reasoning_efforts"].as_array()
+                {
+                    for level in ["none", "minimal", "low", "medium", "high", "xhigh", "max"] {
+                        if levels.iter().any(|entry| entry == level) {
+                            caps.efforts.push(level.to_string());
+                        }
+                    }
+                }
                 caps.structured = takes("structured_outputs") == Some(true);
                 caps.images_in = model
                     .pointer("/architecture/input_modalities")
@@ -260,11 +269,10 @@ impl Reader for Chunks {
             });
         }
         if let Some(usage) = chunk.get("usage").filter(|usage| usage.is_object()) {
-            let count = |key| usage.get(key).and_then(Value::as_u64).unwrap_or(0) as u32;
-            deltas.push(Delta::Usage {
-                input: count("prompt_tokens"),
-                output: count("completion_tokens"),
-            });
+            let count = |key:&str|usage.get(key).and_then(Value::as_u64).and_then(|n|u32::try_from(n).ok());
+            if let Some((input,output))=count("prompt_tokens").zip(count("completion_tokens")){
+                deltas.push(Delta::Usage{input,output});
+            }
         }
         deltas
     }
@@ -282,6 +290,22 @@ mod tests {
 
     fn chunk(delta: Value) -> String {
         json!({ "choices": [{ "delta": delta }] }).to_string()
+    }
+
+    #[test]
+    fn effort_choices_need_both_the_parameter_and_explicit_levels() {
+        let listing = json!({"data":[
+            {"id":"plain", "supported_parameters":["reasoning"]},
+            {"id":"silent", "supported_parameters":["reasoning_effort"]},
+            {"id":"missing", "supported_reasoning_efforts":["low"]},
+            {"id":"local", "supported_parameters":["tools","reasoning_effort"],
+             "supported_reasoning_efforts":["xhigh","low","low","surprise",true,{"name":"max"}]}
+        ]});
+        let models = Compat.models(&listing);
+        assert_eq!(models.len(), 4);
+        assert!(models[..3].iter().all(|m| m.caps.efforts.is_empty()));
+        assert_eq!(models[3].caps.efforts, ["low", "xhigh"]);
+        assert!(models[3].caps.tools);
     }
 
     #[test]

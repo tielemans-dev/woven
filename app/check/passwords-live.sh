@@ -42,7 +42,7 @@ send type 'SuperSecretPassword!'
 send key return
 await "^browser: loaded $tab https://the-internet.herokuapp.com/secure\$" ||
   fail "the sign-in didn't reach the secure area: $(grep '^browser: loaded' "$log" | tail -1)"
-expect "^browser: offer $tab save tomsmith " "the typed sign-in brought no offer to save"
+expect "^browser: offer $tab save [0-9][0-9]*\$" "the typed sign-in brought no offer to save"
 expect '^browser: offer shown$' "the offer to save wasn't shown"
 ../tools/window-screenshot.sh "$pid" "$out/passwords-live-offer.png" || fail "no window to capture"
 quit

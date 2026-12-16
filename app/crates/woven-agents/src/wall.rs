@@ -21,7 +21,17 @@ pub fn available() -> Result<(), Unavailable> {
     if cfg!(windows) {
         return Err(Unavailable::NoSandbox);
     }
-    match launch::launcher().is_some_and(|launcher| launcher.is_file()) {
+    match launch::launcher().is_some_and(|launcher| {
+        std::fs::symlink_metadata(launcher).is_ok_and(|meta| {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                meta.is_file() && meta.permissions().mode() & 0o111 != 0
+            }
+            #[cfg(not(unix))]
+            meta.is_file()
+        })
+    }) {
         true => Ok(()),
         false => Err(Unavailable::NotBuilt),
     }
@@ -66,6 +76,10 @@ impl Granted {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    pub fn file_id(&self) -> [u64; 2] {
+        [self.identity.device, self.identity.inode]
     }
 
     pub fn still_picked(&self) -> bool {

@@ -5,31 +5,7 @@ use crate::shell::MenuEntry;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Condition {
-    Contains,
-    Is,
-}
-
-impl Condition {
-    pub const ALL: [Condition; 2] = [Condition::Contains, Condition::Is];
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Condition::Contains => "URL contains",
-            Condition::Is => "URL is equal to",
-        }
-    }
-
-    fn key(self) -> &'static str {
-        match self {
-            Condition::Contains => "contains",
-            Condition::Is => "is",
-        }
-    }
-}
-
-pub const LITTLE: u64 = u64::MAX;
+pub use woven_state::routing::{Condition, FRONT, LITTLE, Rule};
 
 const OTHERWISE: &str = "Everything else opens in";
 
@@ -41,60 +17,11 @@ const LITTLE_KEY: &str = "Little ilo";
 const LITTLE_NAME: &str = "Little Window";
 const LITTLE_OFF: &str = "Little Window is off";
 
-pub const FRONT: u64 = u64::MAX - 1;
-
 const FRONT_KEY: &str = "front";
 
 const MEET: &str = "meet.google.com";
 
 const SEEDED: &str = "seeded\tmeet";
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Rule {
-    pub condition: Condition,
-    pub text: String,
-    pub space: u64,
-}
-
-impl Rule {
-    pub fn matches(&self, url: &str) -> bool {
-        let text = match self.condition {
-            Condition::Contains => bare(&self.text),
-            Condition::Is => host_and_path(&self.text),
-        };
-        !text.is_empty()
-            && match self.condition {
-                Condition::Contains => bare(url).contains(&text),
-                Condition::Is => host_and_path(url) == text,
-            }
-    }
-}
-
-fn bare(url: &str) -> String {
-    let url = url.trim().to_lowercase();
-    let rest = match url.split_once("://") {
-        Some((scheme, rest)) if is_scheme(scheme) => rest,
-        _ => &url,
-    };
-    rest.strip_prefix("www.").unwrap_or(rest).to_string()
-}
-
-fn is_scheme(text: &str) -> bool {
-    let mut chars = text.chars();
-    chars
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic())
-        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-}
-
-fn host_and_path(url: &str) -> String {
-    let rest = bare(url);
-    let rest = &rest[..rest.find(['?', '#']).unwrap_or(rest.len())];
-    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
-    let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
-    let host = host.strip_prefix("www.").unwrap_or(host);
-    format!("{host}{}", path.trim_end_matches('/'))
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rules {
@@ -105,13 +32,13 @@ pub struct Rules {
 impl Default for Rules {
     fn default() -> Rules {
         Rules {
-            rules: vec![Rule::meet()],
+            rules: vec![Self::meet()],
             otherwise: LITTLE,
         }
     }
 }
 
-impl Rule {
+impl Rules {
     fn meet() -> Rule {
         Rule {
             condition: Condition::Contains,
@@ -197,7 +124,7 @@ impl Rules {
             }
         }
         if !seeded {
-            rules.rules.push(Rule::meet());
+            rules.rules.push(Self::meet());
         }
         rules
     }

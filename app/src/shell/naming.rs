@@ -4,11 +4,65 @@ use super::{
     NEW_FOLDER, Naming, Renaming, Shell, field_opens,
     undo::{Prop, Value},
 };
+use crate::dialog::{Field, Question, Return, Tone};
 use crate::text_input::TextInput;
 
 const BOARD: &str = "Board";
 
 impl Shell {
+    fn ask_name(
+        &mut self,
+        naming: Naming,
+        message: &'static str,
+        text: SharedString,
+        cx: &mut Context<Self>,
+    ) {
+        let question = Question {
+            choice: None,
+            icon: None,
+            message: message.into(),
+            detail: if naming == Naming::Window {
+                "This name lasts until you close the window. Clear it to use the current tab or Space name again."
+            } else { "" }.into(),
+            list: Vec::new(),
+            action: if naming == Naming::Window { "Save" } else { "Rename" }.into(),
+            cancel: "Cancel".into(),
+            tone: Tone::Accent,
+            also: None,
+            fields: vec![Field {
+                placeholder: "Name".into(),
+                text,
+                secure: false,
+                rows: None,
+            }],
+            check: None,
+            on_return: Return::Action,
+        };
+        let shell = cx.weak_entity();
+        self.browser.tell(
+            question,
+            Box::new(move |fields, cx| {
+                if let [name] = &fields[..] {
+                    _ = shell.update(cx, |shell, cx| {
+                        shell.commit_name(naming, name.trim().to_owned(), cx)
+                    });
+                }
+            }),
+            cx,
+        );
+    }
+
+    pub(super) fn name_window(&mut self, cx: &mut Context<Self>) {
+        if self.offers(super::Command::NameWindow) {
+            self.ask_name(
+                Naming::Window,
+                "Name Window",
+                self.window_name.clone().unwrap_or_default(),
+                cx,
+            );
+        }
+    }
+
     pub(super) fn rename_space(&mut self, space: u64, cx: &mut Context<Self>) {
         if self.one_space() {
             return;
@@ -25,6 +79,9 @@ impl Shell {
         self.show_space(space, cx);
         self.set_library(false, cx);
         log!("browser: rename space {space}");
+        if self.browser.woven_active() {
+            return self.ask_name(Naming::Space(space), "Rename Space", name, cx);
+        }
         let colors = Self::form_colors(cx);
         let name = cx.new(|cx| {
             TextInput::new("Space name", cx)
@@ -94,6 +151,13 @@ impl Shell {
             Naming::Split(first) => log!("browser: rename split {first}"),
             _ => log!("browser: rename tab {tab}"),
         }
+        if self.browser.woven_active() {
+            let title = match naming {
+                Naming::Split(_) => "Rename Split View",
+                _ => "Rename Tab",
+            };
+            return self.ask_name(naming, title, text, cx);
+        }
         let colors = Self::form_colors(cx);
         let name = cx.new(|cx| {
             TextInput::new(placeholder, cx)
@@ -114,6 +178,9 @@ impl Shell {
     }
 
     pub(super) fn name_folder(&mut self, folder: u64, name: SharedString, cx: &mut Context<Self>) {
+        if self.browser.woven_active() {
+            return self.ask_name(Naming::Folder(folder), "Rename Folder", name, cx);
+        }
         let colors = Self::form_colors(cx);
         let name = cx.new(|cx| {
             TextInput::new("Folder name", cx)
@@ -157,6 +224,9 @@ impl Shell {
 
     pub(super) fn name_board(&mut self, tab: u64, cx: &mut Context<Self>) {
         log!("browser: name board {tab}");
+        if self.browser.woven_active() {
+            return self.ask_name(Naming::Tab(tab), "Rename Board", BOARD.into(), cx);
+        }
         let colors = Self::form_colors(cx);
         let name = cx.new(|cx| {
             TextInput::new("Board name", cx)
@@ -183,7 +253,25 @@ impl Shell {
             return;
         };
         let name = renaming.name.read(cx).text().trim().to_string();
-        match renaming.naming {
+        self.commit_name(renaming.naming, name, cx);
+        self.leave_name(&renaming, window, cx);
+    }
+
+    fn commit_name(&mut self, naming: Naming, name: String, cx: &mut Context<Self>) {
+        match naming {
+            Naming::Window => {
+                if !self.offers(super::Command::NameWindow) {
+                    return;
+                }
+                let name: String = name
+                    .chars()
+                    .filter(|c| !c.is_control() && !crate::agents::snapshots::hidden(*c))
+                    .take(96)
+                    .collect();
+                let name = name.trim();
+                self.window_name = (!name.is_empty()).then(|| name.to_owned().into());
+                self.update_title(cx);
+            }
             Naming::Space(space) if !name.is_empty() => {
                 self.change(Prop::SpaceName(space), Value::Text(name), cx)
             }
@@ -196,7 +284,6 @@ impl Shell {
             }
             Naming::Folder(_) => {}
         }
-        self.leave_name(&renaming, window, cx);
     }
 
     pub(super) fn name_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -46,6 +46,10 @@ fn native(root: &Path, header: &Path, os: &str) {
                 "platform/mac/host.mm",
                 "platform/mac/drive.mm",
                 "platform/mac/menu_window.mm",
+                "platform/mac/mini.mm",
+                "platform/mac/dictation.mm",
+                "platform/mac/window_picker.mm",
+                "platform/mac/document.mm",
                 "platform/mac/glass.mm",
                 "platform/mac/emoji.mm",
                 "platform/mac/needs_you.mm",
@@ -166,6 +170,7 @@ fn native(root: &Path, header: &Path, os: &str) {
             "windowscodecs",
             "uuid",
             "windowsapp",
+            "wtsapi32",
             "advapi32",
             "winhttp",
             "bcrypt",
@@ -183,6 +188,11 @@ fn native(root: &Path, header: &Path, os: &str) {
             println!("cargo:rustc-link-arg-bin=Browser={arg}");
         }
         println!("cargo:rustc-link-lib=framework=Cocoa");
+        println!("cargo:rustc-link-lib=framework=Carbon");
+        println!("cargo:rustc-link-lib=framework=Vision");
+        println!("cargo:rustc-link-lib=framework=PDFKit");
+        println!("cargo:rustc-link-lib=framework=Speech");
+        println!("cargo:rustc-link-lib=framework=ScreenCaptureKit");
         println!("cargo:rustc-link-lib=framework=UserNotifications");
         println!("cargo:rustc-link-lib=framework=CoreServices");
         println!("cargo:rustc-link-lib=framework=Security");

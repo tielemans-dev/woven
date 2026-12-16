@@ -75,6 +75,7 @@ fn activity(agent: &str, action: &str, refused: &str) -> agents::Activity {
         notes: SharedString::default(),
         strand: SharedString::default(),
         opened_in: None,
+        command_profile: None,
         call: 0,
         failed: None,
     }
@@ -138,6 +139,43 @@ fn about_carries_the_real_build_version() {
     assert!(engined.version_line().ends_with(" · Chromium 136.0.1"));
     assert_ne!(&*state.about.version, "2.0");
     assert!(!state.version_line().ends_with(" 2.0"));
+}
+
+#[test]
+fn about_only_offers_actions_the_installed_updater_accepts() {
+    use updates::{Stage, Updater};
+    let mut live = live();
+    let mut state = build_settings_snapshot(&live);
+    for manager in [Updater::None, Updater::Store] {
+        live.updates = update_info(manager, &Stage::Idle, Some(Track::Release), Some(true));
+        carry(&mut state, build_settings_snapshot(&live));
+        assert!(state.updates.status.is_some());
+        assert_eq!(state.updates.action, None);
+        for pref in [Pref::AutoUpdate, Pref::ReleaseTrack, Pref::CheckNow] {
+            assert!(!state.shown(pref));
+        }
+    }
+    for (stage, expected) in [
+        (Stage::Idle, Some(Action::Check)),
+        (Stage::Checking, None),
+        (Stage::Failed { found: false }, Some(Action::Check)),
+        (Stage::Available(None), Some(Action::Show)),
+        (Stage::Downloading(None), None),
+        (Stage::Ready(None), Some(Action::Restart)),
+    ] {
+        live.updates = update_info(Updater::Own, &stage, Some(Track::Nightly), None);
+        carry(&mut state, build_settings_snapshot(&live));
+        assert!(state.shown(Pref::ReleaseTrack));
+        assert!(!state.shown(Pref::AutoUpdate));
+        assert_eq!(state.shown(Pref::CheckNow), expected == Some(Action::Check));
+        assert_eq!(
+            state.updates.action.map(|(intent, _)| requested(Request::Update(intent))),
+            expected.map(Effect::Update),
+        );
+    }
+    let automatic = update_info(Updater::Own, &Stage::Idle, None, Some(false));
+    assert!(automatic.can_set_automatic);
+    assert!(!automatic.can_choose_track);
 }
 
 #[test]
@@ -219,11 +257,13 @@ fn providers_models_and_private_opt_in_come_from_agents() {
             }],
             models: vec![
                 ModelChoice {
+                    efforts: Vec::new(),
                     provider: "Claude".into(),
                     id: "a".into(),
                     label: "A".into(),
                 },
                 ModelChoice {
+                    efforts: Vec::new(),
                     provider: "Claude".into(),
                     id: "b".into(),
                     label: "B".into(),
@@ -259,9 +299,7 @@ fn every_pref_routes_somewhere_real() {
         };
         assert_ne!(effect, Effect::Close, "{pref:?}");
         let kept = [
-            Pref::WebRtcPublicOnly,
             Pref::SyncServer,
-            Pref::LinksFromApps,
             Pref::Sync,
             Pref::Blocked,
             Pref::AddBlocked,
@@ -291,6 +329,8 @@ fn buttons_act_natively() {
         requested(Request::Pref(Pref::SitePermissions)),
         Effect::Tab(SITE_PERMISSIONS)
     );
+    assert_eq!(requested(Request::Pref(Pref::SiteStorage)),Effect::Tab(SITE_STORAGE));
+    assert_eq!(requested(Request::Pref(Pref::ClearData)),Effect::Tab(CLEAR_DATA));
     assert_eq!(
         requested(Request::Pref(Pref::Downloads)),
         Effect::ChooseDownloads
@@ -309,7 +349,7 @@ fn buttons_act_natively() {
     );
     assert_eq!(
         requested(Request::Pref(Pref::DefaultModel)),
-        Effect::Connect(None)
+        Effect::OpenModels
     );
     assert_eq!(
         requested(Request::Pref(Pref::DeleteAccount)),
@@ -317,7 +357,7 @@ fn buttons_act_natively() {
     );
     assert_eq!(
         requested(Request::Pref(Pref::AddProvider)),
-        Effect::Connect(None)
+        Effect::OpenModels
     );
 }
 
@@ -370,16 +410,37 @@ fn switches_reach_their_real_setters() {
 }
 
 #[test]
-fn invariants_keep_agent_autofill_off_until_asked_and_strict_webrtc() {
-    let mut state = build_settings_snapshot(&live());
-    let change = state.toggle(Pref::WebRtcPublicOnly).expect("a switch");
-    assert_eq!(
-        changed(&state, change),
-        Effect::Kept(Pref::WebRtcPublicOnly)
-    );
-    let fresh = build_settings_snapshot(&live());
-    assert!(!fresh.scope().prefs.agent_autofill);
-    assert!(fresh.prefs.webrtc_public_interface_only);
+fn the_optional_webrtc_restriction_reads_and_writes_the_engine_setting() {
+    for on in [false, true] {
+        let mut state = build_settings_snapshot(&Live { relay_calls: on, ..live() });
+        assert!(!state.scope().prefs.agent_autofill);
+        assert_eq!(state.prefs.relay_calls, on);
+        let change = state.toggle(Pref::RelayCalls).expect("a switch");
+        assert_eq!(changed(&state, change), Effect::Core(CoreSwitch::RelayCalls, !on));
+    }
+}
+
+#[test]
+fn engine_checks_are_independent_and_existing_login_permissions_can_be_removed() {
+    for (archive, login) in [(true, false), (false, true), (true, true), (false, false)] {
+        let mut profiles = profiles();
+        profiles[1].saved_logins = true;
+        let mut state = build_settings_snapshot(&Live {
+            archive_keeps_edits: archive,
+            document_bound_sign_in: login,
+            profiles,
+            ..live()
+        });
+        let archive_cue = state.cue(Pref::ArchiveAfter).unwrap();
+        assert_eq!(archive_cue.contains("unsaved form edits"), !archive);
+        assert_eq!(state.get(Pref::AgentAutofill), Control::Switch(true));
+        assert_eq!(state.cue(Pref::AgentAutofill).unwrap().contains("Paused"), !login);
+        assert!(state.toggle(Pref::AgentAutofill).is_some());
+        for pref in [Pref::AgentAutofill, Pref::SignInOnePassword, Pref::SignInBitwarden] {
+            assert_eq!(state.get(pref), if login { Control::Switch(false) } else { Control::Unavailable });
+            assert_eq!(state.toggle(pref).is_some(), login);
+        }
+    }
 }
 
 #[test]
@@ -478,10 +539,15 @@ fn choices_reach_appearance_updates_and_ui2_prefs() {
         panic!("sidebar goes to the ui2 prefs");
     };
     assert_eq!(prefs.sidebar, Sidebar::Pinned);
-    let change = state.choose(Pref::PageZoom, 7).unwrap();
+    let change = state.choose(Pref::PageZoom, PageZoom::P125 as usize).unwrap();
     assert_eq!(changed(&state, change), Effect::PageZoom(1.25));
     let change = state.choose(Pref::ArchiveAfter, 4).unwrap();
     assert_eq!(changed(&state, change), Effect::ArchiveAfter(-1.));
+    for (i,seconds) in [300.,600.,900.,1800.,3600.,7200.,0.].into_iter().enumerate(){
+        let change=state.choose(Pref::CloseAgentTabs,i).unwrap();
+        assert_eq!(changed(&state,change),Effect::CloseAgentTabs(seconds));
+        assert_eq!(state.prefs.archive_after,ArchiveAfter::Never);
+    }
 }
 
 #[test]
@@ -507,7 +573,7 @@ fn every_request_routes() {
     );
     assert_eq!(
         requested(Request::Pref(Pref::CheckNow)),
-        Effect::CheckForUpdates
+        Effect::Update(Action::Check)
     );
     assert_eq!(
         requested(Request::Pref(Pref::Source)),
@@ -515,9 +581,8 @@ fn every_request_routes() {
     );
     assert_eq!(
         requested(Request::Provider("Claude".into())),
-        Effect::Connect(Some("Claude".into()))
+        Effect::Connect("Claude".into())
     );
-    assert_eq!(requested(Request::Stage), Effect::Stage);
     assert_eq!(
         requested(Request::Pref(Pref::ResetShortcuts)),
         Effect::ResetShortcuts
@@ -558,17 +623,37 @@ fn every_request_routes() {
 }
 
 #[test]
-fn link_rules_round_trip_and_keep_rules_the_window_cannot_show() {
-    let mut state = build_settings_snapshot(&live());
-    let change = state.add_rule("Docs.Example.com", 2).unwrap();
-    let Effect::LinkRules(shown) = changed(&state, change) else {
+fn link_rules_show_all_conditions_in_order_and_keep_the_default_separate() {
+    let rules = link_rules::Rules::parse(
+        "rule\tis\tfront\tExample.test/Docs\nrule\tcontains\t1\tExample.test\notherwise\t2\nseeded\tmeet\n",
+        &[1, 2],
+    );
+    let mut state = build_settings_snapshot(&Live {
+        link_rules: rules.clone(),
+        little_windows: true,
+        ..live()
+    });
+    assert_eq!(state.prefs.links_from_apps, 2);
+    assert_eq!(state.link_rules, rules.rules);
+    let change = state.add_rule("Docs.Project.test", 2).unwrap();
+    let Effect::LinkRules(rows) = changed(&state, change) else {
         panic!("rules go to the link rules host");
     };
-    let merged = merged_rules(link_rules::Rules::default(), &shown);
-    assert_eq!(merged.rules.len(), 2);
-    assert_eq!(merged.rules[0].space, link_rules::FRONT);
-    assert_eq!(shown_rules(&merged), shown);
-    assert_eq!(&*shown[0].site, "docs.example.com");
+    assert_eq!(rows[..2], rules.rules);
+    assert_eq!(rows[2].text, "docs.project.test");
+    assert!(rows[2].matches("https://sub.docs.project.test/doc"));
+    assert!(!rows[2].matches("https://other.test/?url=docs.project.test"));
+    for (at, id) in [(0, link_rules::FRONT), (1, link_rules::LITTLE)] {
+        let change = state.choose(Pref::LinksFromApps, at).unwrap();
+        assert_eq!(changed(&state, change), Effect::LinkDestination(id));
+        assert_eq!(state.link_rules, rows);
+    }
+    let saved = link_rules::Rules { rules: rows, otherwise: state.prefs.links_from_apps };
+    let restored = link_rules::Rules::parse(&saved.to_text(&[1, 2]), &[1, 2]);
+    assert_eq!(saved, restored);
+    assert_eq!(restored.route("https://example.test/Docs", &[1, 2]), (0, Some(0)));
+    assert_eq!(restored.route("https://example.test/Other", &[1, 2]), (1, Some(1)));
+    assert_eq!(restored.route_with("https://other.test", &[1, 2], false), (0, None));
 }
 
 #[test]
@@ -579,7 +664,26 @@ fn ui2_prefs_round_trip_through_text() {
         address_pill: AddressPill::Minimal,
         drag_to_split: false,
         show_full_url: true,
+        show_capture_menu: false,
+        task_order: TaskOrder::Created,
+        task_density: TaskDensity::Preview,
+        show_pins: false,
+        shrink_tabs: false,
+        tab_preview: false,
+        toolbar_passwords: false,
+        toolbar_extensions: false,
+        toolbar_downloads: true,
+        toolbar_ask: false,
+        tab_cycle: TabCycle::Order,
+        tab_edge: TabEdge::Last,
+        shared_ask: true,
+        tab_layout: TabLayout::Horizontal,
+        sections: SectionOrder::TabsLast,
+        show_favorites: false,
+        show_tasks: false,
+        start_mode: StartMode::Ask,
         hide_window_buttons: true,
+        page_tint: true,
         hover_video_preview: false,
         thread_access: Tier::Look,
         effort: Effort::High,
@@ -604,6 +708,70 @@ fn show_full_url_defaults_off_toggles_and_saves() {
     assert!(saved.show_full_url);
     assert!(Ui2Prefs::parse(&saved.to_text()).show_full_url);
     assert!(!Ui2Prefs::default().show_full_url);
+}
+
+#[test]
+fn page_tint_is_opt_in_and_saves_in_both_directions() {
+    let mut state = build_settings_snapshot(&live());
+    assert!(state.shown(Pref::PageTint));
+    assert!(!state.prefs.page_tint);
+    assert!(!Ui2Prefs::parse("").page_tint);
+    for expected in [true, false] {
+        let change = state.toggle(Pref::PageTint).unwrap();
+        let Effect::Ui2(saved) = changed(&state, change) else {
+            panic!("page tint belongs to UI preferences");
+        };
+        assert_eq!(Ui2Prefs::parse(&saved.to_text()).page_tint, expected);
+    }
+}
+
+#[test]
+fn inactive_browser_tabs_and_idle_agent_tabs_have_independent_deadlines() {
+    let mut state = build_settings_snapshot(&live());
+    let browser = [43_200., 86_400., 604_800., 2_592_000., -1.];
+    let agent = [300., 600., 900., 1_800., 3_600., 7_200., 0.];
+    assert_eq!(ArchiveAfter::ALL.len(), browser.len());
+    assert_eq!(CloseAgentTabs::ALL.len(), agent.len());
+    for (index, seconds) in browser.into_iter().enumerate() {
+        let before = state.prefs.close_agent_tabs;
+        if state.prefs.archive_after != ArchiveAfter::ALL[index] {
+            let change = state.choose(Pref::ArchiveAfter, index).unwrap();
+            assert_eq!(changed(&state, change), Effect::ArchiveAfter(seconds));
+        }
+        assert_eq!(state.prefs.close_agent_tabs, before);
+        assert_eq!(archive_choice(seconds), state.prefs.archive_after);
+        for (index, after) in agent.into_iter().enumerate() {
+            if state.prefs.close_agent_tabs != CloseAgentTabs::ALL[index] {
+                let change = state.choose(Pref::CloseAgentTabs, index).unwrap();
+                assert_eq!(changed(&state, change), Effect::CloseAgentTabs(after));
+            }
+            let reopened = build_settings_snapshot(&Live {
+                archive_after: seconds,
+                close_agent_tabs: after,
+                ..live()
+            });
+            assert_eq!(reopened.prefs.archive_after, state.prefs.archive_after);
+            assert_eq!(reopened.prefs.close_agent_tabs, state.prefs.close_agent_tabs);
+        }
+    }
+}
+
+#[test]
+fn every_zoom_level_round_trips_in_menu_order() {
+    let mut state = build_settings_snapshot(&live());
+    assert_eq!(PageZoom::ALL.len(), ZOOM_FACTORS.len());
+    let mut last = 0.;
+    for (index, &(level, factor)) in ZOOM_FACTORS.iter().enumerate() {
+        assert_eq!(PageZoom::ALL[index], level);
+        assert!(factor > last);
+        assert_eq!(level.label(), format!("{:.0}%", factor * 100.));
+        assert_eq!(nearest(&ZOOM_FACTORS, factor), level);
+        if state.prefs.page_zoom != level {
+            let change = state.choose(Pref::PageZoom, index).unwrap();
+            assert_eq!(changed(&state, change), Effect::PageZoom(factor));
+        }
+        last = factor;
+    }
 }
 
 #[test]
@@ -651,17 +819,17 @@ fn hide_window_buttons_is_not_offered_off_linux() {
 }
 
 #[test]
-fn search_engines_match_by_name() {
-    let engines = vec![
-        ("ddg".to_owned(), "DuckDuckGo".to_owned()),
-        ("brave".to_owned(), "Brave".to_owned()),
-    ];
-    assert_eq!(search_choice("Brave"), Some(SearchEngine::Brave));
-    assert_eq!(
-        engine_keyword(&engines, SearchEngine::Brave).as_deref(),
-        Some("brave")
-    );
-    assert_eq!(engine_keyword(&engines, SearchEngine::Kagi), None);
+fn search_engines_follow_the_actual_profile_and_exact_keyword() {
+    let mut snapshot = live();
+    snapshot.search = profile_search(45,"work","foo\tKagi\nwork\tWork docs\nother\tMy Kagi proxy\nfoo\tDuplicate\n");
+    let mut state = build_settings_snapshot(&snapshot);
+    assert_eq!(state.get(Pref::SearchEngine),Control::Choice(vec!["Kagi".into(),"Work docs".into(),"My Kagi proxy".into()],1));
+    assert!(state.choose(Pref::ProfileScope,0).is_some());
+    let change=state.choose(Pref::SearchEngine,2).unwrap();
+    assert_eq!(route(SettingsAction::Change(&change, &state)), Effect::SearchEngine(45, "other".into()));
+    assert_eq!(state.choose(Pref::SearchEngine,3),None);
+    assert_eq!(profile_search(45,"missing","foo\tKagi").keyword(),None);
+    assert_eq!(route(SettingsAction::Request(&Request::Pref(Pref::ManageSearchEngines))),Effect::Shell(Command::SiteSearchSettings));
 }
 
 #[test]
@@ -1074,4 +1242,15 @@ fn an_engine_without_restore_pinned_urls_offers_no_switch() {
         pref_effect(Pref::RestorePinnedUrls, &state),
         Effect::Kept(Pref::RestorePinnedUrls)
     );
+}
+
+#[test]
+fn reset_toolbar_preserves_layout_and_personal_choices(){
+    let original=Ui2Prefs{tab_layout:TabLayout::Horizontal,show_tasks:false,show_full_url:true,..Default::default()};
+    let mut prefs=Ui2Prefs{toolbar_passwords:false,toolbar_extensions:false,toolbar_ask:false,toolbar_downloads:true,..original.clone()};
+    let saved=Ui2Prefs::parse(&prefs.to_text());
+    assert_eq!(saved,prefs);
+    prefs.restore_toolbar();
+    assert_eq!(prefs,original);
+    assert_eq!(requested(Request::Pref(Pref::ResetToolbar)),Effect::ResetToolbar);
 }

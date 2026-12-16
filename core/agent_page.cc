@@ -649,6 +649,12 @@ void AgentPage::Act(std::string agent,
                     std::string text) {
   acted_ = true;
   Job job{request, action, element, std::move(text)};
+  if (action == BC_AGENT_PAGE_SIGN_IN) {
+    auto* frame = GetWebContents().GetPrimaryMainFrame();
+    job.sign_in = std::make_unique<SignInTarget>();
+    job.sign_in->document = frame->GetWeakDocumentPtr();
+    job.sign_in->url = frame->GetLastCommittedURL();
+  }
   job.agent = std::move(agent);
   job.asked = secure_connections_rule::TakenBy(asked_, action == BC_AGENT_PAGE_QUIET);
   jobs_.push_back(std::move(job));
@@ -1079,9 +1085,9 @@ void AgentPage::Quiet() {
 }
 
 void AgentPage::Still(std::vector<base::ListValue> last) {
-  if (!job_->filled.empty()) {
+  if (job_->sign_in && !job_->sign_in->fields.empty()) {
     const uint64_t request = job_->request;
-    EmptySignIn(&GetWebContents(), std::exchange(job_->filled, {}),
+    EmptySignIn(job_->sign_in->document, std::exchange(job_->sign_in->fields, {}),
                 base::BindOnce(
                     [](base::WeakPtr<AgentPage> page, uint64_t request,
                        std::vector<base::ListValue> last, bool left) {
@@ -3029,6 +3035,10 @@ void AgentPage::CheckPasswords(base::ListValue nodes,
                                std::map<int64_t, SecretKind> secrets,
                                std::map<int64_t, base::DictValue> described) {
   if (fields.empty()) {
+    if (job_ && job_->sign_in && !passwords.empty()) {
+      FailSignIn();
+      return;
+    }
     if (job_ && Types(job_->action)) {
       KeepTyped(job_->element, base::UTF8ToUTF16(job_->text));
       if (job_->named && job_->named != job_->element) {
@@ -3780,8 +3790,9 @@ void AgentPage::Answer(std::string text, bool error, bc_agent_failure failure) {
   }
   app_name_.clear();
   const uint64_t request = job_->request;
-  if (!job_->filled.empty()) {
-    EmptySignIn(&GetWebContents(), std::exchange(job_->filled, {}), base::DoNothing());
+  if (job_->sign_in && !job_->sign_in->fields.empty()) {
+    EmptySignIn(job_->sign_in->document, std::exchange(job_->sign_in->fields, {}),
+                base::DoNothing());
   }
   base::OnceCallback<void(bool)> put = std::move(job_->put);
   job_.reset();
@@ -4142,21 +4153,28 @@ void AgentPage::FileField() {
           weak_factory_.GetWeakPtr()));
 }
 
+bool AgentPage::SignInTarget::Current() const {
+  auto* frame = document.AsRenderFrameHostIfValid();
+  return frame && frame->IsInPrimaryMainFrame() && frame->GetLastCommittedURL() == url;
+}
+
 void AgentPage::SignIn() {
-  if (!job_->element || SlotOfElement(job_->element)) {
+  if (!job_->element || SlotOfElement(job_->element) || !job_->sign_in->Current()) {
     std::fill(job_->text.begin(), job_->text.end(), '\0');
     FailSignIn();
     return;
   }
   FillSignIn(&GetWebContents(), NodeOfElement(job_->element), std::exchange(job_->text, {}),
              base::BindOnce(
-                 [](base::WeakPtr<AgentPage> page, uint64_t request, std::vector<int64_t> filled,
-                    bool no_login) {
-                   if (!page) {
+                 [](base::WeakPtr<AgentPage> page, uint64_t request,
+                    content::WeakDocumentPtr document, std::vector<int64_t> filled, bool no_login) {
+                   if (!page || !page->job_ || page->job_->request != request) {
+                     EmptySignIn(document, std::move(filled), base::DoNothing());
                      return;
                    }
-                   if (!page->job_ || page->job_->request != request) {
-                     EmptySignIn(&page->GetWebContents(), std::move(filled), base::DoNothing());
+                   page->job_->sign_in->fields = std::move(filled);
+                   if (!page->job_->sign_in->Current()) {
+                     page->FailSignIn();
                      return;
                    }
                    if (no_login) {
@@ -4164,34 +4182,40 @@ void AgentPage::SignIn() {
                                 BC_AGENT_FAILURE_NO_SAVED_LOGIN);
                      return;
                    }
-                   if (filled.empty()) {
+                   if (page->job_->sign_in->fields.empty()) {
                      page->FailSignIn();
                      return;
                    }
-                   const int64_t password = filled.back();
-                   page->job_->filled = std::move(filled);
-                   page->Listen(base::BindOnce(&AgentPage::SubmitSignIn, page, password));
+                   const int64_t password = page->job_->sign_in->fields.back();
+                   page->Listen(base::BindOnce(&AgentPage::SubmitSignIn, page, request, password));
                  },
-                 weak_factory_.GetWeakPtr(), job_->request));
+                 weak_factory_.GetWeakPtr(), job_->request, job_->sign_in->document));
 }
 
-void AgentPage::SubmitSignIn(int64_t password) {
+void AgentPage::SubmitSignIn(uint64_t request, int64_t password) {
+  if (!job_ || job_->request != request) {
+    return;
+  }
+  if (!job_->sign_in->Current()) {
+    FailSignIn();
+    return;
+  }
   if (content::RenderWidgetHostView* view = GetWebContents().GetRenderWidgetHostView()) {
     view->GetRenderWidgetHost()->Focus();
   }
   Send("DOM.focus", base::DictValue().Set("backendNodeId", static_cast<int>(password)),
        base::BindOnce(
-           [](base::WeakPtr<AgentPage> page, const base::DictValue* focused) {
-             if (!page || !page->job_) {
+           [](base::WeakPtr<AgentPage> page, uint64_t request, const base::DictValue* focused) {
+             if (!page || !page->job_ || page->job_->request != request) {
                return;
              }
-             if (!focused) {
+             if (!focused || !page->job_->sign_in->Current()) {
                page->FailSignIn();
                return;
              }
              page->PressKey("Enter", base::BindOnce(&AgentPage::Settle, page));
            },
-           weak_factory_.GetWeakPtr()));
+           weak_factory_.GetWeakPtr(), request));
 }
 
 void AgentPage::FailSignIn() {

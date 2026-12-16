@@ -125,6 +125,13 @@ send key right alt cmd
 expect "^browser: space $second in " "⌥⌘→ didn't show the next Space"
 send key left alt cmd
 expect "^browser: space $first in " "⌥⌘← didn't show the previous Space"
+if [ "$(uname)" = Darwin ]; then
+  # Stay within the rail even when it's collapsed.
+  send swipe 20 345 -12 0 15
+  expect "^browser: space $second in " "a two-finger swipe left over the sidebar didn't show the next Space"
+  send swipe 20 345 12 0 15
+  expect "^browser: space $first in " "a two-finger swipe right over the sidebar didn't return to the first Space"
+fi
 exec 3>&-
 quit
 times=$(sed -n 's/^browser: space [0-9]* in \([0-9.]*\) ms$/\1/p' "$log" | sort -n | paste -sd' ' -)

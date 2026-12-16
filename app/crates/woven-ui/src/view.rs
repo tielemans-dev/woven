@@ -4,7 +4,8 @@ use std::time::Instant;
 
 use gpui::{
     App, Context, Entity, FocusHandle, KeyDownEvent, MouseButton, MouseMoveEvent, Render,
-    SpringConfig, Subscription, Task, Window, WindowAppearance, div, prelude::*,
+    ScrollDelta, ScrollEvent, SpringConfig, Subscription, Task, TouchPhase, Window,
+    div, prelude::*,
 };
 use woven_primitives::foundation::drag::DragSession;
 use woven_primitives::foundation::motion::{self as wp_motion, Spring};
@@ -12,7 +13,7 @@ use woven_primitives::foundation::popper::AnchorHandle;
 use woven_primitives::foundation::window_ui::WindowUi;
 
 use crate::agents_row::Answer;
-use crate::chrome::{self, Chrome, Mode};
+use crate::chrome::{self, Chrome, Mode, RailFrame};
 use crate::corridor::{HoverCorridor, Verdict};
 use crate::drag::{Side, SplitDrag, Zone};
 use crate::handoff::{Handoff, Move, Phase};
@@ -23,11 +24,43 @@ use crate::sheet::{self, Tray};
 use crate::tokens::{Theme, motion};
 
 pub const DRAG_SLOP: f32 = 4.;
-pub const RAIL_SPRING: SpringConfig = SpringConfig::new(1849., 86., 1.);
+pub const RAIL_SPRING: SpringConfig = SpringConfig::new(676., 43., 1.);
 pub const RAIL_EPSILON: f32 = 0.25;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TabOperation {
+    RestoreAddress, SaveAddress, Mute(bool),
+    NewGroup, PinSelection, CopySelection, CloseSelection, FolderSelection,
+    RenameGroup, ToggleGroup, Ungroup, CloseGroup, Tidy, Rules, Clear,
+    CloseBefore, CloseAfter, CloseOthers, Detach,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MediaOperation {
+    Show,
+    Play(bool),
+    Previous,
+    Next,
+    Float,
+    Mute(bool),
+    Volume(u8),
+    Dismiss,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TaskOperation {
+    Pin(bool),
+    Unread(bool),
+    Rename,
+    Move,
+    Archive,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SheetAction {
+    Choose { tab: u64, range: bool, add: bool },
+    DropOnRow{space:u64,from:u64,to:u64},
+    Operate(u64, TabOperation),
     PinTab(u64),
     CloseTab(u64),
     CloseSplit(u64),
@@ -39,6 +72,13 @@ pub enum SheetAction {
     MoveTabToWindow(u64, u64),
     SplitTab(u64),
     NewTab,
+    AdjacentTab(u64),
+    Task { space: u64, agent: Arc<str>, action: TaskOperation },
+    RenameSpace,
+    Projects {space:u64, project: Option<Arc<str>>},
+    MarkTasksRead(u64),
+    SetPinsOpen(bool),
+    SearchTabs,
     NewSpace,
     NewAgent,
     SwitchSpace(u64),
@@ -47,8 +87,8 @@ pub enum SheetAction {
     Downloads,
     Reopen(u64),
     History,
-    PlayPause(u64),
-    StageOverview,
+    Media(u64, MediaOperation),
+    MediaNotice(crate::model::MediaNotice, bool),
     Settings,
     FocusPage,
     DropZone(Option<Side>),
@@ -58,8 +98,12 @@ pub enum SheetAction {
 }
 
 pub trait Host {
+    fn shortcut(&self, _action: &SheetAction, _cx: &App) -> Option<String> { None }
+    fn profile_badge(&self, _space: u64, _theme: &Theme, _cx: &App) -> Option<(crate::icon::Icon,u32)> {None}
+    fn preview_space(&self, _space: u64, _cx: &App) -> Option<Snapshot> { None }
     fn select(&self, tab: u64, cx: &mut App);
-    fn place(&self, panel_width: f32, cx: &mut App);
+    fn place(&self, frame: RailFrame, cx: &mut App);
+    fn preview_media(&self, _tab: u64, _frame: Option<gpui::Bounds<gpui::Pixels>>, _cx: &mut App) {}
     fn focus_agent(&self, agent: &str, tab: Option<u64>, cx: &mut App);
     fn workspace(&self, agent: Option<&str>, cx: &mut App);
     fn handoff(&self, agent: &str, tab: u64, step: Move, cx: &mut App);
@@ -68,17 +112,15 @@ pub trait Host {
     fn sheet(&self, action: SheetAction, cx: &mut App);
 }
 
-pub(crate) fn theme_of(window: &Window) -> &'static Theme {
-    Theme::of(matches!(
-        window.appearance(),
-        WindowAppearance::Dark | WindowAppearance::VibrantDark
-    ))
+pub fn theme_of(window: &Window, cx: &App) -> &'static Theme {
+    Theme::of(crate::appearance::app_appearance(cx).is_dark(window.appearance()))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OpenTray {
     pub tray: Tray,
     pub corridor: HoverCorridor,
+    pub explicit: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -91,14 +133,24 @@ impl Jump {
     pub fn matches<'a>(&self, snapshot: &'a Snapshot) -> Vec<&'a model::SpaceSummary> {
         let query = self.query.trim().to_lowercase();
         (snapshot.spaces.iter())
-            .filter(|space| query.is_empty() || space.name.to_lowercase().contains(&query))
+            .filter(|space| query.is_empty() || space.name.to_lowercase().contains(&query) || space.profile.to_lowercase().contains(&query))
             .collect()
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
+pub enum MenuTarget {
+    Tab(u64),
+    Task(Arc<str>),
+    Tasks,
+    Pins,
+    Space,
+    Sidebar,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct TabMenu {
-    pub tab: u64,
+    pub target: MenuTarget,
     pub at: Pt,
     pub spaces: bool,
     pub windows: bool,
@@ -142,12 +194,52 @@ pub fn amber_badge(agent: &AgentSummary) -> &'static str {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct ListScroll {
+    pub tabs: gpui::ScrollHandle,
+    pub pins: gpui::ScrollHandle,
+}
+
+struct ListPosition {
+    selected: u64,
+    tabs: gpui::Point<gpui::Pixels>,
+    pins: gpui::Point<gpui::Pixels>,
+}
+
+impl ListScroll {
+    fn position(&self, selected: u64) -> ListPosition {
+        ListPosition {
+            selected,
+            tabs: self.tabs.offset(),
+            pins: self.pins.offset(),
+        }
+    }
+
+    fn restore(&self, snapshot: &Snapshot, saved: Option<&ListPosition>) -> Option<u64> {
+        if let Some(position) = saved {
+            self.tabs.set_offset(position.tabs);
+            self.pins.set_offset(position.pins);
+            if position.selected == snapshot.selected {
+                return snapshot.keyed;
+            }
+        }
+        Some(snapshot.keyed.unwrap_or(snapshot.selected))
+    }
+}
+
+pub(crate) struct Neighbour {
+    pub snapshot: Snapshot,
+    pub scroll: ListScroll,
+    pub reveal: Option<u64>,
+}
+
 pub struct WovenShell {
     pub(crate) host: Rc<dyn Host>,
     snapshot: Snapshot,
     chrome: Chrome,
     spring: Spring,
     placed: f32,
+    pub(crate) backing: RailFrame,
     workspace: Option<Arc<str>>,
     handoff: Option<Handoff>,
     tray: Option<OpenTray>,
@@ -158,14 +250,28 @@ pub struct WovenShell {
     drag_dwell: Option<Task<()>>,
     viewport_height: f32,
     jump: Option<Jump>,
+    pub(crate) jump_scroll: gpui::ScrollHandle,
+    pub(crate) all_tasks: bool,
+    space_scroll: std::collections::HashMap<u64, ListPosition>,
+    pub(crate) tab_scroll: ListScroll,
+    pub(crate) favorites_scroll: gpui::ScrollHandle,
+    pub(crate) reveal: Option<u64>,
     menu: Option<TabMenu>,
+    pub(super) media_controls: Option<u64>,
+    pub(super) media_hover: Option<crate::media::Hover>,
     bloom: Option<Bloom>,
     bloom_held: bool,
     bloom_close: Option<Task<()>>,
     resize: Option<Entity<DragSession>>,
     resize_from: f32,
     wheel: f32,
+    swipe: Option<rail::SpaceSwipe>,
+    slide: Spring,
+    pub(crate) offset: f32,
+    pub(crate) beside: Option<Box<Neighbour>>,
+    switching: Option<u64>,
     pub(crate) chip: AnchorHandle,
+    pub(crate) tray_trigger: AnchorHandle,
     focus: Option<FocusHandle>,
     ui: Option<Entity<WindowUi>>,
     wants_key: bool,
@@ -178,10 +284,12 @@ impl WovenShell {
         let handoff = Handoff::follow(None, &snapshot.agents);
         Self {
             host,
+            reveal: Some(snapshot.keyed.unwrap_or(snapshot.selected)),
             snapshot,
             chrome: Chrome::new(),
             spring: Spring::new(RAIL_SPRING, RAIL_EPSILON),
             placed: chrome::COLLAPSED,
+            backing: RailFrame::at_rest(chrome::COLLAPSED),
             workspace: None,
             handoff,
             tray: None,
@@ -192,14 +300,27 @@ impl WovenShell {
             drag_dwell: None,
             viewport_height: 0.,
             jump: None,
+            jump_scroll: gpui::ScrollHandle::new(),
+            all_tasks:false,
+            space_scroll: Default::default(),
+            tab_scroll: ListScroll::default(),
+            favorites_scroll: gpui::ScrollHandle::new(),
             menu: None,
+            media_controls: None,
+            media_hover: None,
             bloom: None,
             bloom_held: false,
             bloom_close: None,
             resize: None,
             resize_from: chrome::COLLAPSED,
             wheel: 0.,
+            swipe: None,
+            slide: Spring::new(wp_motion::SNAPPY, RAIL_EPSILON),
+            offset: 0.,
+            beside: None,
+            switching: None,
             chip: AnchorHandle::new(),
+            tray_trigger: AnchorHandle::new(),
             focus: None,
             ui: None,
             wants_key: false,
@@ -229,7 +350,7 @@ impl WovenShell {
     }
 
     pub fn menu(&self) -> Option<TabMenu> {
-        self.menu
+        self.menu.clone()
     }
 
     pub fn bloom(&self) -> Option<&Bloom> {
@@ -302,9 +423,7 @@ impl WovenShell {
     }
 
     pub fn act(&mut self, action: SheetAction, cx: &mut Context<Self>) {
-        if matches!(action, SheetAction::Downloads | SheetAction::History) {
-            self.tray = None;
-        }
+        self.close_tray(cx);
         self.menu = None;
         self.host.sheet(action, cx);
         cx.notify();
@@ -355,6 +474,11 @@ impl WovenShell {
             return;
         }
         self.chrome.set_expanded(expanded);
+        self.spring.set(
+            self.chrome.width(),
+            wp_motion::now(cx),
+            wp_motion::still(cx),
+        );
         self.tray = None;
         self.tray_close = None;
         self.clear_bloom();
@@ -393,6 +517,87 @@ impl WovenShell {
     pub(crate) fn resize_by(&mut self, dx: f32, cx: &mut Context<Self>) {
         self.resize_from += dx;
         self.drag_rail(self.resize_from, cx);
+    }
+
+    fn settle_space(&mut self, from: f32, cx: &mut Context<Self>) {
+        let now = wp_motion::now(cx);
+        self.slide.set(from, now, true);
+        self.slide.set(0., now, wp_motion::still(cx));
+        self.offset = self.slide.at(now);
+        if self.offset == 0. {
+            self.beside = None;
+        }
+        cx.notify();
+    }
+
+    fn follow_swipe(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if wp_motion::still(cx) {
+            self.slide.jump(0.);
+            self.beside = None;
+        }
+        self.offset = self.slide.at(wp_motion::now(cx));
+        if self.slide.moving() {
+            window.request_animation_frame();
+        } else if self.offset == 0. {
+            self.beside = None;
+            self.switching = None;
+        }
+    }
+
+    fn swipe_space(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
+        let ScrollDelta::Pixels(delta) = event.delta else { return };
+        let blocked = self.jump.is_some() || self.menu.is_some() || self.drag.is_some()
+            || self.chrome.dragging() || self.tray.is_some();
+        if blocked || event.touch_phase == TouchPhase::Cancelled {
+            if self.swipe.take().is_some() && self.offset != 0. {
+                self.settle_space(self.offset, cx);
+            }
+            return;
+        }
+        let now = wp_motion::now(cx);
+        match event.touch_phase {
+            TouchPhase::Started => self.swipe = Some(rail::SpaceSwipe::new(now)),
+            TouchPhase::Moved => {}
+            TouchPhase::Cancelled => unreachable!(),
+            TouchPhase::Ended => {
+                let Some(swipe) = self.swipe.take() else { return };
+                if swipe.distance().is_none() { return; }
+                self.settle_space(self.offset, cx);
+                if let Some(step) = swipe.release(now) {
+                    self.switching = self.next_space(step);
+                    if let Some(id) = self.switching {
+                        self.act(SheetAction::SwitchSpace(id), cx);
+                    }
+                }
+                cx.stop_propagation();
+                return;
+            }
+        }
+        let Some(swipe) = self.swipe.as_mut() else { return };
+        swipe.moved(delta.x.into(), delta.y.into());
+        let Some(x) = swipe.distance() else { return };
+        cx.stop_propagation();
+        if wp_motion::still(cx) { return; }
+        let (before, after) = self.snapshot.neighbours();
+        let target = if x < 0. { after } else { before }.map(|s| s.id);
+        let width = self.placed;
+        let distance = if target.is_some() {
+            x.clamp(-width, width)
+        } else {
+            let limit = width * 0.16;
+            x * limit / (limit + x.abs())
+        };
+        if target != self.beside.as_ref().map(|p| p.snapshot.space_id) {
+            self.beside = target.and_then(|id| {
+                let snapshot = self.host.preview_space(id, cx)?;
+                let scroll = ListScroll::default();
+                let reveal = scroll.restore(&snapshot, self.space_scroll.get(&id));
+                Some(Box::new(Neighbour { snapshot, scroll, reveal }))
+            });
+        }
+        self.slide.jump(distance);
+        self.offset = distance;
+        cx.notify();
     }
 
     pub(crate) fn wheel_space(&mut self, delta: f32) -> Option<crate::capsule::SpaceStep> {
@@ -483,6 +688,7 @@ impl WovenShell {
         let at = (self.snapshot.spaces.iter())
             .position(|space| space.id == self.snapshot.space_id)
             .unwrap_or(0);
+        self.jump_scroll.scroll_to_item(at);
         self.jump = Some(Jump {
             query: String::new(),
             at,
@@ -520,12 +726,16 @@ impl WovenShell {
                     .get(jump.at)
                     .map(|space| space.id);
                 self.jump = Some(jump);
-                self.close_jump(true, cx);
                 if let Some(id) = picked {
+                    self.close_jump(true, cx);
                     self.act(SheetAction::SwitchSpace(id), cx);
                 }
                 return;
             }
+            "home" => jump.at = 0,
+            "end" => jump.at = count.saturating_sub(1),
+            "pageup" => jump.at = jump.at.saturating_sub(sheet::JUMP_ROWS),
+            "pagedown" => jump.at = (jump.at + sheet::JUMP_ROWS).min(count.saturating_sub(1)),
             "up" => jump.at = jump.at.saturating_sub(1),
             "down" => jump.at = (jump.at + 1).min(count.saturating_sub(1)),
             "backspace" => {
@@ -543,6 +753,7 @@ impl WovenShell {
                 }
             }
         }
+        self.jump_scroll.scroll_to_item(jump.at);
         self.jump = Some(jump);
         cx.notify();
     }
@@ -566,6 +777,11 @@ impl WovenShell {
     }
 
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.tray.is_some() && event.keystroke.key == "escape" {
+            self.close_tray(cx);
+            cx.stop_propagation();
+            return;
+        }
         if self.menu.is_some() && event.keystroke.key == "escape" {
             self.close_menu(cx);
             cx.stop_propagation();
@@ -576,12 +792,21 @@ impl WovenShell {
             cx.stop_propagation();
             return;
         }
+        if self.jump.is_none() && event.keystroke.key == "escape" && self.media_controls.take().is_some() {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         self.handle_jump_key(event, cx);
     }
 
     pub fn open_menu(&mut self, tab: u64, at: Pt, cx: &mut Context<Self>) {
+        self.show_menu(MenuTarget::Tab(tab), at, cx)
+    }
+
+    pub(crate) fn show_menu(&mut self, target: MenuTarget, at: Pt, cx: &mut Context<Self>) {
         self.menu = Some(TabMenu {
-            tab,
+            target,
             at,
             spaces: false,
             windows: false,
@@ -616,19 +841,72 @@ impl WovenShell {
         }
     }
 
+    pub fn reveal_tab(&mut self, tab: u64, cx: &mut Context<Self>) {
+        self.set_expanded(true, cx);
+        self.reveal = Some(tab);
+        cx.notify();
+    }
+
     pub fn set_snapshot(&mut self, snapshot: Snapshot, cx: &mut Context<Self>) -> bool {
         if snapshot == self.snapshot {
             return false;
         }
-        self.snapshot = snapshot;
+        if self.media_hover.as_ref().is_some_and(|hover| {
+            snapshot.space_id != self.snapshot.space_id
+                || snapshot.selected != self.snapshot.selected
+                || !snapshot.media.iter().any(|source| source.tab == hover.tab && source.video)
+        }) {
+            self.clear_media_hover(cx);
+        }
+        self.media_controls = self.media_controls.filter(|tab| {
+            snapshot.space_id == self.snapshot.space_id
+                && snapshot.media.iter().any(|source| source.tab == *tab)
+        });
+        if snapshot.personal_profile != self.snapshot.personal_profile {
+            self.favorites_scroll = gpui::ScrollHandle::new();
+            self.all_tasks = false;
+            self.menu = None;
+        }
+        let switched = snapshot.space_id != self.snapshot.space_id;
+        let mut outgoing = None;
+        if switched {
+            self.menu = None;
+            self.swipe = None;
+            let old = std::mem::take(&mut self.tab_scroll);
+            self.space_scroll.insert(self.snapshot.space_id, old.position(self.snapshot.selected));
+            if self.switching.take() == Some(snapshot.space_id) && self.offset != 0. && !wp_motion::still(cx) {
+                outgoing = Some(old);
+            } else {
+                self.slide.jump(0.);
+                self.offset = 0.;
+                self.beside = None;
+            }
+            self.space_scroll.retain(|id, _| snapshot.spaces.iter().any(|space| space.id == *id));
+            let saved = self.space_scroll.remove(&snapshot.space_id);
+            self.reveal = self.tab_scroll.restore(&snapshot, saved.as_ref());
+        } else if snapshot.selected != self.snapshot.selected || snapshot.keyed != self.snapshot.keyed {
+            self.reveal = Some(snapshot.keyed.unwrap_or(snapshot.selected));
+        }
+        let old = std::mem::replace(&mut self.snapshot, snapshot);
+        if let Some(scroll) = outgoing {
+            self.beside = Some(Box::new(Neighbour { snapshot: old, scroll, reveal: None }));
+            self.settle_space(self.offset - self.offset.signum() * self.placed, cx);
+        }
         self.handoff = Handoff::follow(self.handoff.take(), &self.snapshot.agents);
         let gone =
             (self.workspace.as_deref()).is_some_and(|agent| self.snapshot.agent(agent).is_none());
         if gone {
             self.set_workspace(None, cx);
         }
-        if (self.menu).is_some_and(|menu| !self.snapshot.tabs.iter().any(|tab| tab.id == menu.tab))
-        {
+        if self.menu.as_ref().is_some_and(|menu| match &menu.target {
+            MenuTarget::Tab(id) => *id != model::NEW_TAB
+                && !self.snapshot.tabs.iter().any(|tab| tab.id == *id)
+                && !self.snapshot.folders.iter().any(|folder| folder.id == *id),
+            MenuTarget::Task(id) => self.snapshot.hide_tasks || self.snapshot.agent(id).is_none(),
+            MenuTarget::Tasks => self.snapshot.hide_tasks || self.snapshot.agents.is_empty(),
+            MenuTarget::Pins => self.snapshot.hide_pins,
+            _ => false,
+        }) {
             self.menu = None;
         }
         cx.notify();
@@ -667,6 +945,7 @@ impl WovenShell {
 
     pub fn close_tray(&mut self, cx: &mut Context<Self>) {
         self.tray_close = None;
+        self.tray_held = false;
         if self.tray.take().is_some() {
             cx.notify();
         }
@@ -675,14 +954,22 @@ impl WovenShell {
     pub fn open_tray(&mut self, tray: Tray, cx: &mut Context<Self>) {
         let icon = self.foot_rect(tray);
         let at = Pt::new(icon.x + icon.width / 2., icon.y + icon.height / 2.);
-        self.show_tray(tray, at, Instant::now(), cx);
+        self.show_tray(tray, at, Instant::now(), true, cx);
     }
 
-    fn show_tray(&mut self, tray: Tray, at: Pt, now: Instant, cx: &mut Context<Self>) {
+    fn show_tray(
+        &mut self,
+        tray: Tray,
+        at: Pt,
+        now: Instant,
+        explicit: bool,
+        cx: &mut Context<Self>,
+    ) {
         let target = self.tray_rect(tray);
         self.tray = Some(OpenTray {
             tray,
             corridor: HoverCorridor::new(at, target, now),
+            explicit,
         });
         self.tray_held = false;
         self.tray_close = None;
@@ -691,12 +978,15 @@ impl WovenShell {
     }
 
     pub fn toggle_tray(&mut self, tray: Tray, at: Pt, now: Instant, cx: &mut Context<Self>) {
-        if self.tray.is_some_and(|open| open.tray == tray) {
+        if self
+            .tray
+            .is_some_and(|open| open.tray == tray && open.explicit)
+        {
             self.tray = None;
             cx.notify();
             return;
         }
-        self.show_tray(tray, at, now, cx);
+        self.show_tray(tray, at, now, true, cx);
     }
 
     pub fn foot_hovered(&mut self, tray: Tray, at: Pt, now: Instant, cx: &mut Context<Self>) {
@@ -705,21 +995,21 @@ impl WovenShell {
         }
         self.tray_close = None;
         if let Some(open) = self.tray {
-            if open.tray == tray {
+            if open.explicit || open.tray == tray {
                 return;
             }
             if open.corridor.holds(at, now) {
                 return;
             }
         }
-        self.show_tray(tray, at, now, cx);
+        self.show_tray(tray, at, now, false, cx);
     }
 
     pub fn pointer_moved(&mut self, at: Pt, now: Instant, cx: &mut Context<Self>) {
         if self.bloom.is_some() && !self.bloom_held && !rail::bloom(rail::OS).contains(at) {
             self.close_bloom(cx);
         }
-        let Some(mut open) = self.tray else {
+        let Some(mut open) = self.tray.filter(|open| !open.explicit) else {
             return;
         };
         let over_own = self.foot_rect(open.tray).contains(at);
@@ -745,7 +1035,7 @@ impl WovenShell {
     }
 
     pub(crate) fn rail_hovered(&mut self, hovered: bool, cx: &mut Context<Self>) {
-        let popover = self.tray.is_some() && !rail::wide(self.progress());
+        let popover = self.tray.is_some();
         if !hovered && popover && !self.tray_held {
             self.close_tray_later(cx);
         }
@@ -755,7 +1045,7 @@ impl WovenShell {
     }
 
     fn close_tray_later(&mut self, cx: &mut Context<Self>) {
-        if self.tray.is_none() {
+        if !self.tray.is_some_and(|open| !open.explicit) {
             return;
         }
         self.tray_close = Some(cx.spawn(async move |shell, cx| {
@@ -783,6 +1073,7 @@ impl WovenShell {
             if (at.x - from.x).abs().max((at.y - from.y).abs()) < DRAG_SLOP {
                 return;
             }
+            if !self.snapshot.can_split(tab){return;}
             let width = match self.snapshot.window_width > 0. {
                 true => self.snapshot.window_width,
                 false => f32::INFINITY,
@@ -843,33 +1134,73 @@ impl WovenShell {
         tab: u64,
     ) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static {
         let host = self.host.clone();
-        move |_, _, cx| host.select(tab, cx)
+        move |event, _, cx| {
+            let mods=event.modifiers();
+            if mods.platform || mods.shift {
+                host.sheet(SheetAction::Choose{tab,range:mods.shift,add:mods.platform},cx);
+            } else {
+                host.select(tab, cx)
+            }
+        }
     }
 
     fn follow_width(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = wp_motion::now(cx);
         let still = wp_motion::still(cx) || self.chrome.dragging();
-        self.spring.set(self.chrome.width(), now, still);
+        let target = self.chrome.width();
+        self.spring.set(target, now, still);
         let width = self.spring.at(now);
-        if self.spring.moving() {
+        let width = width.clamp(chrome::COLLAPSED, chrome::MAX_EXPANDED);
+        let reached = if self.placed < target {
+            width >= target
+        } else {
+            width <= target
+        };
+        let width = if reached {
+            self.spring.jump(target);
+            target
+        } else {
+            width
+        };
+        let animation_width = self.spring.moving().then(|| {
             window.request_animation_frame();
-        }
-        if (width - self.placed).abs() > 0.01 {
-            self.placed = width;
-            self.host.place(width, cx);
+            self.chrome.saved().max(self.placed).max(width)
+        });
+        let backing = RailFrame {
+            width: if cfg!(target_os = "macos") && animation_width.is_some() {
+                width.min(self.placed)
+            } else {
+                width
+            },
+            animation_width,
+        };
+        self.placed = width;
+        if backing != self.backing {
+            self.backing = backing;
+            self.host.place(backing, cx);
         }
     }
 }
 
 impl Render for WovenShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = theme_of(window);
+        let theme = if self.snapshot.private { Theme::of(true) } else { theme_of(window, cx) };
         self.viewport_height = window.viewport_size().height.into();
         self.follow_width(window, cx);
+        self.follow_swipe(window, cx);
+        if self.media_hover.is_some() && (
+            !self.expanded() || self.viewport_height < 480. || self.menu.is_some()
+                || self.swipe.is_some() || self.jump.is_some() || self.drag.is_some()
+        ) {
+            self.clear_media_hover(cx);
+        }
         let focus = self.focus.get_or_insert_with(|| cx.focus_handle()).clone();
         if self.activation.is_none() {
             self.activation = Some(cx.observe_window_activation(window, |shell, window, cx| {
                 shell.active = window.is_window_active();
+                if !shell.active {
+                    shell.clear_media_hover(cx);
+                }
                 if !shell.active && !shell.popup_elsewhere(cx) {
                     shell.close_jump(false, cx);
                     shell.close_menu(cx);
@@ -897,8 +1228,30 @@ impl Render for WovenShell {
         let morph = self.morph();
         let session = self.resize_session(cx);
         let rail = self.rail(theme, morph, session, cx);
+        let owner=cx.weak_entity();
+        let drag=gpui::canvas(|_,_,_|{},move|_,_,window,_|{
+            let rail = owner.clone();
+            window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
+                if phase == gpui::DispatchPhase::Capture {
+                    _ = rail.update(cx, |shell, cx| shell.swipe_space(event, cx));
+                }
+            });
+            let moved=owner.clone();
+            window.on_mouse_event(move|event:&MouseMoveEvent,phase,_,cx|{
+                if phase==gpui::DispatchPhase::Capture && event.pressed_button==Some(MouseButton::Left){
+                    let at=Pt::new(event.position.x.into(),event.position.y.into());
+                    _=moved.update(cx,|me,cx|me.drag_to(at,Instant::now(),cx));
+                }
+            });
+            window.on_mouse_event(move|event:&gpui::MouseUpEvent,phase,_,cx|{
+                if phase==gpui::DispatchPhase::Capture&&event.button==MouseButton::Left{
+                    _=owner.update(cx,|me,cx|me.release(cx));
+                }
+            });
+        }).absolute().size_0();
         div()
             .id("woven-shell")
+            .key_context("Browser")
             .children(crate::probe::frame())
             .track_focus(&focus)
             .size_full()
@@ -907,19 +1260,9 @@ impl Render for WovenShell {
             .on_hover(cx.listener(|shell, hovered: &bool, _, cx| shell.rail_hovered(*hovered, cx)))
             .on_mouse_move(cx.listener(|shell, event: &MouseMoveEvent, _, cx| {
                 let at = Pt::new(event.position.x.into(), event.position.y.into());
-                match event.pressed_button {
-                    Some(MouseButton::Left) => shell.drag_to(at, Instant::now(), cx),
-                    _ => shell.pointer_moved(at, Instant::now(), cx),
-                }
+                if event.pressed_button.is_none(){shell.pointer_moved(at, Instant::now(), cx);}
             }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|shell, _, _, cx| shell.release(cx)),
-            )
-            .on_mouse_up_out(
-                MouseButton::Left,
-                cx.listener(|shell, _, _, cx| shell.release(cx)),
-            )
+            .child(drag)
             .child(rail)
     }
 }
@@ -947,7 +1290,7 @@ mod tests {
 
     #[derive(Default)]
     struct Recorder {
-        placed: RefCell<Vec<f32>>,
+        placed: RefCell<Vec<RailFrame>>,
         selected: RefCell<Vec<u64>>,
         focused: RefCell<Vec<(String, Option<u64>)>>,
         workspaces: RefCell<Vec<Option<String>>>,
@@ -962,8 +1305,8 @@ mod tests {
             self.selected.borrow_mut().push(tab);
         }
 
-        fn place(&self, panel_width: f32, _: &mut App) {
-            self.placed.borrow_mut().push(panel_width);
+        fn place(&self, frame: RailFrame, _: &mut App) {
+            self.placed.borrow_mut().push(frame);
         }
 
         fn focus_agent(&self, agent: &str, tab: Option<u64>, _: &mut App) {
@@ -1094,7 +1437,10 @@ mod tests {
         assert_eq!(width(&shell, cx), chrome::COLLAPSED);
         assert_eq!(
             *host.placed.borrow(),
-            [chrome::EXPANDED, chrome::COLLAPSED],
+            [
+                RailFrame::at_rest(chrome::EXPANDED),
+                RailFrame::at_rest(chrome::COLLAPSED)
+            ],
             "the host hears each width once"
         );
     }
@@ -1129,9 +1475,70 @@ mod tests {
             host.placed
                 .borrow()
                 .windows(2)
-                .all(|pair| pair[0] < pair[1]),
-            "a critically damped morph never overshoots: {:?}",
+                .all(|pair| pair[0].width <= pair[1].width),
+            "the rail never overshoots: {:?}",
             host.placed.borrow()
+        );
+    }
+
+    #[gpui::test]
+    fn the_rail_tracks_each_frame_and_reverses_without_resizing_its_mac_window(
+        cx: &mut TestAppContext,
+    ) {
+        let (shell, host, cx) = open(cx, snapshot());
+        cx.update(|_, cx| cx.set_reduce_motion(false));
+        let tick = |cx: &mut VisualTestContext| {
+            cx.executor().advance_clock(Duration::from_millis(16));
+            frame(&shell, cx);
+            width(&shell, cx)
+        };
+        shell.update(cx, |shell, cx| shell.toggle_rail(cx));
+        let mut previous = chrome::COLLAPSED;
+        for _ in 0..4 {
+            let current = tick(cx);
+            assert!(current > previous && current - previous < 42.);
+            let backing = *host.placed.borrow().last().unwrap();
+            assert_eq!(backing.animation_width, Some(chrome::EXPANDED));
+            if cfg!(target_os = "macos") {
+                assert_eq!(backing.window_width(), chrome::EXPANDED);
+                assert_eq!(
+                    backing.width, previous,
+                    "the glass stays under the painted rail"
+                );
+            }
+            previous = current;
+        }
+        shell.update(cx, |shell, cx| shell.toggle_rail(cx));
+        for _ in 0..13 {
+            let current = tick(cx);
+            assert!((chrome::COLLAPSED..chrome::EXPANDED).contains(&current));
+            assert!((current - previous).abs() < 42.);
+            previous = current;
+        }
+        assert_eq!(previous, chrome::COLLAPSED);
+        let frames = host.placed.borrow();
+        assert_eq!(frames.last(), Some(&RailFrame::at_rest(chrome::COLLAPSED)));
+        assert!(
+            frames[..frames.len() - 1]
+                .iter()
+                .all(|f| f.animation_width == Some(chrome::EXPANDED))
+        );
+    }
+
+    #[gpui::test]
+    fn reduce_motion_finishes_a_moving_rail_on_the_next_draw(cx: &mut TestAppContext) {
+        let (shell, host, cx) = open(cx, snapshot());
+        cx.update(|_, cx| cx.set_reduce_motion(false));
+        shell.update(cx, |shell, cx| shell.toggle_rail(cx));
+        cx.executor().advance_clock(Duration::from_millis(40));
+        frame(&shell, cx);
+        assert!(width(&shell, cx) < chrome::EXPANDED);
+        cx.update(|_, cx| cx.set_reduce_motion(true));
+        frame(&shell, cx);
+        assert_eq!(width(&shell, cx), chrome::EXPANDED);
+        assert_eq!(
+            host.placed.borrow().last(),
+            Some(&RailFrame::at_rest(chrome::EXPANDED))
         );
     }
 
@@ -1369,8 +1776,8 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(
-            shell.read_with(cx, |shell, _| shell.menu().map(|menu| menu.tab)),
-            Some(1)
+            shell.read_with(cx, |shell, _| shell.menu().map(|menu| menu.target)),
+            Some(MenuTarget::Tab(1))
         );
         assert!(drawn("Close Tab", &shell, cx));
         assert!(crate::probe::find("woven-menu-0").is_some());
@@ -1401,17 +1808,17 @@ mod tests {
             "New Tab",
             "Downloads",
             "History",
-            "Stage Overview",
             "Settings",
         ] {
             assert!(drawn(label, &shell, cx), "no {label} at 48 px");
         }
+        assert!(!drawn("Stage Overview", &shell, cx));
         assert!(
-            !drawn("AGENTS", &shell, cx),
+            !drawn("Tasks", &shell, cx),
             "labels wait for the open rail"
         );
         expand(&shell, cx);
-        for label in ["Collapse Sidebar", "AGENTS", "New Agent", "Needs you"] {
+        for label in ["Collapse Sidebar", "Tasks", "Search Tabs", "Needs you"] {
             assert!(drawn(label, &shell, cx), "no {label} open");
         }
         assert!(
@@ -1506,7 +1913,8 @@ mod tests {
         );
         let idle = with(vec![Agent::new("task-1", "Claude", AgentState::Idle)]);
         shell.update(cx, |shell, cx| shell.set_snapshot(idle, cx));
-        assert!(drawn("Done", &shell, cx), "a finished thread stays listed");
+        assert!(drawn("Claude", &shell, cx), "a finished thread stays listed");
+        assert!(!drawn("Done", &shell, cx), "one status glyph suffices");
         assert_eq!(
             shell.read_with(cx, |shell, _| shell.workspace().map(str::to_string)),
             Some("task-1".into()),
@@ -1793,6 +2201,251 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_current_space_gets_the_whole_header_beside_the_toggle(cx: &mut TestAppContext) {
+        crate::probe::enable();
+        let (shell, _, cx) = open(cx, spaced());
+        expand(&shell, cx);
+        for width in [chrome::MIN_EXPANDED, chrome::EXPANDED, chrome::MAX_EXPANDED] {
+            shell.update(cx, |shell, cx| shell.set_saved_width(width, cx));
+            frame(&shell, cx);
+            let chip = crate::probe::find("woven-space-chip").unwrap();
+            assert_eq!(chip.label, "Nordic Bank");
+            assert_eq!(chip.bounds.left(), px(rail::HEADER_X));
+            let search = crate::probe::find("woven-search-tabs").unwrap();
+            assert!(crate::probe::find("woven-compose-task").is_none());
+            assert!(chip.bounds.size.width >= px(124.));
+            assert!(chip.bounds.right() <= search.bounds.left() || chip.bounds.top() >= search.bounds.bottom());
+            assert!(search.bounds.right() <= px(width));
+        }
+        cx.simulate_click(center("woven-space-chip"), Modifiers::none());
+        assert!(shell.read_with(cx, |shell, _| shell.jump().is_some()));
+    }
+
+    fn scroll(cx: &mut VisualTestContext, id: &str, phase: TouchPhase, x: f32, y: f32) {
+        cx.simulate_event(ScrollEvent {
+            position: center(id),
+            delta: ScrollDelta::Pixels(point(px(x), px(y))),
+            touch_phase: phase,
+            ..Default::default()
+        });
+    }
+
+    #[gpui::test]
+    fn swiping_across_the_rail_switches_once_on_release_even_over_a_long_list(
+        cx: &mut TestAppContext,
+    ) {
+        use TouchPhase::*;
+        crate::probe::enable();
+        let mut data = spaced();
+        data.tabs = (1..=60)
+            .map(|id| tab(id, "Page", "https://example.org", false))
+            .collect();
+        let (shell, host, cx) = open(cx, data);
+        frame(&shell, cx);
+        scroll(cx, "woven-space-chip", Started, 1., 0.);
+        scroll(cx, "woven-space-chip", Moved, 55., 2.);
+        scroll(cx, "woven-space-chip", Ended, 0., 0.);
+        assert_eq!(*host.sheet.borrow(), [SheetAction::SwitchSpace(1)]);
+        expand(&shell, cx);
+        let row = "woven-sheet-tab-1";
+        let tabs = shell.read_with(cx, |shell, _| shell.tab_scroll.tabs.clone());
+        scroll(cx, row, Started, -7., 1.);
+        scroll(cx, row, Moved, -650., -8.);
+        assert_eq!(host.sheet.borrow().len(), 1);
+        scroll(cx, row, Ended, 0., 0.);
+        scroll(cx, row, Moved, -250., 0.);
+        scroll(cx, row, Ended, 0., 0.);
+        assert_eq!(tabs.offset().y, px(0.));
+        assert_eq!(
+            *host.sheet.borrow(),
+            [SheetAction::SwitchSpace(1), SheetAction::SwitchSpace(3)]
+        );
+        scroll(cx, row, Started, 1., -15.);
+        scroll(cx, row, Moved, -140., -12.);
+        scroll(cx, row, Ended, 0., 0.);
+        assert!(tabs.offset().y < px(0.));
+        assert_eq!(host.sheet.borrow().len(), 2);
+    }
+
+    #[gpui::test]
+    fn short_slow_cancelled_and_outward_swipes_leave_the_space_in_place(cx: &mut TestAppContext) {
+        use TouchPhase::*;
+        crate::probe::enable();
+        let mut data = spaced();
+        data.space_id = 1;
+        let (shell, host, cx) = open(cx, data);
+        expand(&shell, cx);
+        let chip = "woven-space-chip";
+        for (x, duration, end) in [
+            (-18., 20, Ended),
+            (-80., 300, Ended),
+            (-160., 20, Cancelled),
+            (180., 20, Ended),
+        ] {
+            scroll(cx, chip, Started, 0., 0.);
+            scroll(cx, chip, Moved, x, 0.);
+            cx.executor().advance_clock(Duration::from_millis(duration));
+            scroll(cx, chip, end, 0., 0.);
+        }
+        assert!(host.sheet.borrow().is_empty());
+        scroll(cx, chip, Started, -160., 0.);
+        cx.executor().advance_clock(Duration::from_millis(300));
+        scroll(cx, chip, Ended, 0., 0.);
+        assert_eq!(*host.sheet.borrow(), [SheetAction::SwitchSpace(2)]);
+    }
+
+    #[gpui::test]
+    fn new_space_is_available_directly_from_the_sidebar_picker(cx: &mut TestAppContext) {
+        crate::probe::enable();
+        let (shell, host, cx) = open(cx, spaced());
+        frame(&shell, cx);
+        cx.simulate_click(center("woven-space-chip"), Modifiers::none());
+        frame(&shell, cx);
+        cx.simulate_click(center("woven-jump-new"), Modifiers::none());
+        frame(&shell, cx);
+        assert!(shell.read_with(cx, |shell, _| shell.jump().is_none()));
+        assert_eq!(
+            *host.sheet.borrow(),
+            [SheetAction::FocusPage, SheetAction::NewSpace]
+        );
+    }
+
+    #[gpui::test]
+    fn space_picker_scrolls_to_late_matches_and_keeps_empty_searches_open(cx: &mut TestAppContext) {
+        let mut data = spaced();
+        data.spaces = (1..=20)
+            .map(|id| model::SpaceSummary::named(id, &format!("Space {id}")))
+            .collect();
+        let (shell, host, cx) = open(cx, data);
+        shell.update(cx, |shell, cx| shell.find_space(cx));
+        frame(&shell, cx);
+        shell.update(cx, |shell, cx| shell.jump_key("end", None, cx));
+        frame(&shell, cx);
+        shell.read_with(cx, |shell, _| {
+            assert_eq!(shell.jump().unwrap().at, 19);
+            assert!(shell.jump_scroll.offset().y < gpui::px(0.));
+        });
+        shell.update(cx, |shell, cx| {
+            shell.jump_key("x", Some("x"), cx);
+            shell.jump_key("enter", None, cx);
+            assert!(shell.jump().is_some());
+            shell.jump_key("backspace", None, cx);
+            shell.jump_key("pagedown", None, cx);
+            shell.jump_key("enter", None, cx);
+        });
+        assert_eq!(
+            *host.sheet.borrow(),
+            [SheetAction::FocusPage, SheetAction::SwitchSpace(9)]
+        );
+    }
+
+    #[gpui::test]
+    fn leading_pins_hold_their_place_and_both_lists_remember_each_space(cx: &mut TestAppContext) {
+        crate::probe::enable();
+        let mut data = spaced();
+        data.tabs = (1..=96)
+            .map(|id| tab(id, "Page", "https://example.org", id <= 32))
+            .collect();
+        data.selected = 33;
+        let (shell, _, cx) = open(cx, data.clone());
+        expand(&shell, cx);
+        let offsets = |cx: &mut VisualTestContext| {
+            shell.read_with(cx, |s, _| (s.tab_scroll.tabs.offset().y, s.tab_scroll.pins.offset().y))
+        };
+        let row = center("woven-sheet-tab-1");
+        let go = |data: &Snapshot, cx: &mut VisualTestContext| {
+            shell.update(cx, |s, cx| s.set_snapshot(data.clone(), cx));
+            frame(&shell, cx);
+        };
+        data.selected = 96;
+        go(&data, cx);
+        let (tabs, pins) = offsets(cx);
+        assert!(tabs < px(0.));
+        assert_eq!(pins, px(0.));
+        assert_eq!(center("woven-sheet-tab-1"), row);
+        data.selected = 32;
+        go(&data, cx);
+        let saved = offsets(cx);
+        assert_eq!(saved.0, tabs);
+        assert!(saved.1 < px(0.));
+        let other = Snapshot { space_id: 3, ..spaced() };
+        go(&other, cx);
+        assert_eq!(offsets(cx), (px(0.), px(0.)));
+        go(&data, cx);
+        assert_eq!(offsets(cx), saved);
+    }
+
+    #[gpui::test]
+    fn pins_follow_the_chosen_order_and_never_starve_tabs_below_many_favorites(cx: &mut TestAppContext) {
+        crate::probe::enable();
+        let mut data = spaced();
+        data.tabs = (1..=68)
+            .map(|id| tab(id, "Page", "https://example.org", id <= 67))
+            .collect();
+        data.favorites = (1..=66).collect();
+        data.selected = 68;
+        let (shell, _, cx) = open(cx, data.clone());
+        expand(&shell, cx);
+        assert!(center("woven-sheet-tab-67").y < center("woven-sheet-tab-68").y);
+        let favorites = shell.read_with(cx, |s, _| s.favorites_scroll.clone());
+        assert_eq!(favorites.offset().y, px(0.));
+        data.selected = 66;
+        shell.update(cx, |s, cx| s.set_snapshot(data.clone(), cx));
+        frame(&shell, cx);
+        assert!(favorites.offset().y < px(0.));
+        assert!(center("woven-favorite-66").y < center("woven-sheet-tab-67").y);
+        data.selected = 1;
+        shell.update(cx, |s, cx| s.set_snapshot(data.clone(), cx));
+        frame(&shell, cx);
+        assert_eq!(favorites.offset().y, px(0.));
+        data.sections = crate::settings::SectionOrder::TabsFirst;
+        shell.update(cx, |s, cx| s.set_snapshot(data, cx));
+        frame(&shell, cx);
+        assert!(center("woven-sheet-tab-68").y < center("woven-sheet-tab-67").y);
+    }
+
+    #[gpui::test]
+    fn selecting_offscreen_tabs_scrolls_once_and_reveal_repeats_it(cx: &mut TestAppContext) {
+        let mut data = snapshot();
+        data.tabs = (1..=60)
+            .map(|id| tab(id, "Page", "https://example.org", false))
+            .collect();
+        let (shell, _, cx) = open(cx, data.clone());
+        data.selected = 60;
+        shell.update(cx, |shell, cx| shell.set_snapshot(data.clone(), cx));
+        frame(&shell, cx);
+        let scroll = shell.read_with(cx, |shell, _| shell.tab_scroll.tabs.clone());
+        assert!(scroll.offset().y < gpui::px(0.));
+        scroll.set_offset(gpui::Point::default());
+        data.tabs[0].title = "Title changed".into();
+        shell.update(cx, |shell, cx| shell.set_snapshot(data, cx));
+        frame(&shell, cx);
+        assert_eq!(scroll.offset().y, gpui::px(0.));
+        shell.update(cx, |shell, cx| shell.reveal_tab(60, cx));
+        frame(&shell, cx);
+        assert!(scroll.offset().y < gpui::px(0.));
+    }
+
+    #[gpui::test]
+    fn clicking_a_hovered_tray_keeps_it_open_until_dismissed(cx: &mut TestAppContext) {
+        let (shell, _, cx) = open(cx, with_archive());
+        expand(&shell, cx);
+        shell.update(cx, |shell, cx| {
+            let at = Pt::new(10., 700.);
+            let now = Instant::now();
+            shell.foot_hovered(Tray::Downloads, at, now, cx);
+            shell.toggle_tray(Tray::Downloads, at, now, cx);
+            shell.pointer_moved(Pt::new(0., 0.), now + Duration::from_secs(1), cx);
+            assert_eq!(shell.tray(), Some(Tray::Downloads));
+            shell.toggle_tray(Tray::Downloads, at, now, cx);
+            assert_eq!(shell.tray(), None);
+            shell.open_tray(Tray::History, cx);
+            shell.act(SheetAction::Reopen(101), cx);
+            assert_eq!(shell.tray(), None);
+        });
+    }
+
+    #[gpui::test]
     fn the_space_monogram_opens_a_jump_list_that_filters_and_switches(cx: &mut TestAppContext) {
         let (shell, host, cx) = open(cx, spaced());
         shell.update(cx, |shell, cx| shell.find_space(cx));
@@ -1843,7 +2496,8 @@ mod tests {
             "Pin Tab",
             "Add to Favorites",
             "Move to Space ›",
-            "Open in Split View",
+            "Split Right",
+            "Split Below",
             "Duplicate Tab",
             "Copy URL",
             "Rename…",

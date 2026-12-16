@@ -118,6 +118,11 @@ impl World {
             });
         }
         if self.may_act() {
+            go("the user takes over", &|w| {
+                w.core_held = true;
+                w.acting = false;
+                w.app(Event::Take);
+            });
             go("the page asks for a passkey", &|w| {
                 w.core_held = true;
                 w.acting = false;

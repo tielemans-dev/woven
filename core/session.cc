@@ -177,6 +177,7 @@ SavedTab SaveFavorite(bc_id id, bc_id above) {
   if (const SplitView* split = Favorites::SplitOf(id)) {
     tab.split = above && std::ranges::contains(split->tabs, above);
     tab.stacked = split->stacked;
+    tab.split_layout = split->layout;
     if (!split->shares.empty()) {
       tab.share = split->shares[std::ranges::find(split->tabs, id) - split->tabs.begin()];
     }
@@ -204,6 +205,7 @@ void RestoreFavoriteSplits(const std::vector<SavedTab>& saved, const std::vector
     }
     run.tabs.push_back(tabs[i]);
     run.stacked = run.stacked || saved[i].stacked;
+    run.layout = saved[i].split_layout;
     run.shares.push_back(saved[i].share);
     if (saved[i].expanded) {
       run.expanded = tabs[i];
@@ -382,6 +384,7 @@ SavedSpace SaveSpace(const Space& space,
       tab.split = above && std::ranges::contains(space.Panes(id), above);
       tab.stacked = tab.split && space.Stacked(id);
       if (tab.split) {
+        tab.split_layout = space.SplitLayout(id);
         tab.split_name = space.SplitName(id);
         tab.split_icon = space.SplitIcon(id);
       }
@@ -530,6 +533,9 @@ std::optional<std::string> ToJson(const Saved& saved) {
       }
       if (tab.stacked) {
         dict.Set("stacked", true);
+      }
+      if (!tab.split_layout.empty()) {
+        dict.Set("split_layout", tab.split_layout);
       }
       if (!tab.split_name.empty()) {
         dict.Set("split_name", tab.split_name);
@@ -774,6 +780,10 @@ std::optional<SavedTab> ReadTab(const base::Value& value) {
   }
   tab.split = dict->FindBool("split").value_or(false);
   tab.stacked = tab.split && dict->FindBool("stacked").value_or(false);
+  if (const std::string* layout = dict->FindString("split_layout");
+      layout && tab.split && layout->size() <= 2 * Space::kMaxPanes - 1) {
+    tab.split_layout = *layout;
+  }
   if (const std::string* name = dict->FindString("split_name"); name && tab.split) {
     tab.split_name = *name;
   }
@@ -1762,6 +1772,9 @@ Space* RestoreSpace(Window& window,
         }
       }
       if (tab.split && (*ids)[j] && (j + 1 == ids->size() || !(*tabs)[j + 1].split)) {
+        if (!tab.split_layout.empty()) {
+          space->SetSplitLayout((*ids)[j], tab.split_layout);
+        }
         space->SetShares((*ids)[j], shares);
         if (expanded) {
           space->SetExpanded(expanded, true);

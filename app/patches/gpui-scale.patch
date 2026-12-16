@@ -816,7 +816,7 @@ index f0bf121111..81868c97d9 100644
                      last_boundary = boundary;
                      last_boundary_x = x;
 diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
-index c559412e56..d0d40dd300 100644
+index c559412e56..fba15922e5 100644
 --- a/crates/gpui/src/window.rs
 +++ b/crates/gpui/src/window.rs
 @@ -147,7 +147,7 @@ struct FrameDirtyAccumulator {
@@ -1428,7 +1428,22 @@ index c559412e56..d0d40dd300 100644
      /// Dispatch a given keystroke as though the user had typed it.
      /// You can create a keystroke with Keystroke::parse("").
      pub fn dispatch_keystroke(&mut self, keystroke: Keystroke, cx: &mut App) -> bool {
-@@ -5801,6 +6133,7 @@ impl Window {
+@@ -5640,7 +5972,13 @@ impl Window {
+         let old_modality = self.last_input_modality;
+         self.last_input_modality = match &event {
+             PlatformInput::KeyDown(_) => InputModality::Keyboard,
+-            PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
++            PlatformInput::MouseMove(_)
++            | PlatformInput::MouseDown(_)
++            | PlatformInput::FileDrop(
++                FileDropEvent::Entered { .. }
++                | FileDropEvent::Pending { .. }
++                | FileDropEvent::Submit { .. },
++            ) => InputModality::Mouse,
+             PlatformInput::Touch(_) => InputModality::Touch,
+             _ => self.last_input_modality,
+         };
+@@ -5801,6 +6139,7 @@ impl Window {
          DispatchEventResult {
              propagate: cx.propagate_event,
              default_prevented: self.default_prevented,
@@ -1436,7 +1451,7 @@ index c559412e56..d0d40dd300 100644
          }
      }
  
-@@ -7097,18 +7430,24 @@ impl Window {
+@@ -7097,18 +7436,24 @@ impl Window {
  
          // Fall back to built-in action handling.
          match request.action {
@@ -1464,7 +1479,7 @@ index c559412e56..d0d40dd300 100644
                          position: center,
                          modifiers: Modifiers::default(),
                          click_count: 1,
-@@ -7908,11 +8247,42 @@ fn with_element_arena_erased(callback: &mut dyn FnMut(&mut Arena)) -> Result<(),
+@@ -7908,11 +8253,42 @@ fn with_element_arena_erased(callback: &mut dyn FnMut(&mut Arena)) -> Result<(),
          let arena_cell = unsafe { &*arena_pointer };
          callback(&mut arena_cell.borrow_mut());
          Ok(())
@@ -1507,7 +1522,7 @@ index c559412e56..d0d40dd300 100644
  #[cfg(test)]
  mod tests {
      use std::{
-@@ -8179,6 +8549,101 @@ mod tests {
+@@ -8179,6 +8555,101 @@ mod tests {
          }
      }
  
@@ -1609,7 +1624,7 @@ index c559412e56..d0d40dd300 100644
      /// Visibility transitions reach observers exactly once each, with the new
      /// state already stored on the window, and never wake the platform for a
      /// frame: the platform requests one itself when it resumes presenting.
-@@ -8616,6 +9081,50 @@ mod tests {
+@@ -8616,6 +9087,50 @@ mod tests {
          );
      }
  

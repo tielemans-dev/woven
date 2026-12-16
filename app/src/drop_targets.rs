@@ -98,7 +98,7 @@ pub fn show(shown: bool, ui_view: *mut c_void, cx: &mut App) {
 impl Render for DropTargets {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match (self.shell.upgrade(), self.zone) {
-            (Some(shell), Some(side)) => shell.read(cx).drop_zone(side, window),
+            (Some(shell), Some(side)) => shell.read(cx).drop_zone(side, window, cx),
             (Some(shell), None) => shell.read(cx).over_page(window, cx),
             (None, _) => div().into_any_element(),
         }

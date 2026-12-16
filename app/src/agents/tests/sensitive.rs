@@ -119,3 +119,28 @@ fn the_users_mark_and_its_remove(cx: &mut TestAppContext) {
     assert!(browser.requests.borrow().is_empty());
     assert!(browser.saved_reads.borrow().is_empty());
 }
+
+#[gpui::test]
+fn diagnostics_uploads_reads_and_history_obey_never_and_sensitive_sites(cx:&mut TestAppContext){
+    for (tool,args) in [
+        ("page_log",json!({"tab":20})),
+        ("read_page",json!({"tab":20})),
+        ("snapshot",json!({"tab":20})),
+        ("upload",json!({"tab":20,"ref":"e1"})),
+        ("navigate",json!({"tab":20,"url":"back"})),
+        ("navigate",json!({"tab":20,"url":"forward"})),
+        ("request",json!({"tab":20,"requests":[{"method":"GET","path":"/"}]})),
+    ] {
+        for never in [false,true] {
+            let (a,b,_)=connected(cx);
+            if never {a.update(cx,|v,cx|v.set_starts_at(Client::ClaudeCode,Tier::Full,cx));}
+            a.update(cx,|v,cx|{
+                if !never {v.mark_sensitive("Default","example.com",true,cx);}
+                v.grants.entry("claude-code".into()).or_default().insert("example.com".into(),!never);
+            });
+            let result=call(&a,"claude-code",tool,args.clone(),cx).try_recv().unwrap();
+            assert!(result.error,"{tool}, never={never}");
+            assert!(b.pages.borrow().is_empty() && b.requests.borrow().is_empty() && b.reads.borrow().is_empty(),"{tool}");
+        }
+    }
+}

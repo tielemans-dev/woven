@@ -1,8 +1,13 @@
+use std::rc::Rc;
+use std::time::Duration;
+
 use gpui::{Context, KeyBinding, SharedString, actions};
 
 use super::{KEY_CONTEXT, Shell, commands::Command};
 
 actions!(translate, [CloseCard]);
+
+const NOTICE_TIME: Duration = Duration::from_millis(6000);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Translation {
@@ -83,12 +88,56 @@ impl Shell {
                     self.translate_card = None;
                 }
             }
-            Translation::Missing | Translation::Failed => self.translate_card = Some(tab),
+            Translation::Missing | Translation::Failed => {
+                self.translation_notice(tab, translation, cx)
+            }
             Translation::Translating => {}
         }
         if tab == self.field_tab() {
             cx.notify();
         }
+    }
+
+    fn translation_notice(&mut self, tab: u64, translation: Translation, cx: &mut Context<Self>) {
+        if tab != self.field_tab() {
+            return;
+        }
+        let Some((from, to)) = self.translatable(tab) else {
+            return;
+        };
+        let (from, to) = (
+            self.browser.language_name(&from),
+            self.browser.language_name(&to),
+        );
+        let shell = cx.entity().downgrade();
+        let revision = self.tabs.get(&tab).map(|entry| entry.revision);
+        let (text, button, run): (String, _, Rc<dyn Fn(&mut gpui::App)>) = match translation {
+            Translation::Missing => {
+                let browser = self.browser.clone();
+                (
+                    format!("{from} to {to} isn’t on this Mac yet. The page is unchanged."),
+                    ("Get Languages…", "get translation languages"),
+                    Rc::new(move |cx| browser.translation_settings(cx)),
+                )
+            }
+            _ => (
+                format!("Couldn’t translate {from} to {to}. The page is unchanged."),
+                ("Try Again", "translate again"),
+                Rc::new(move |cx| {
+                    shell
+                        .update(cx, |shell, cx| {
+                            if shell.field_tab() == tab
+                                && shell.tabs.get(&tab).map(|entry| entry.revision) == revision
+                                && shell.translations.get(&tab) == Some(&Translation::Failed) {
+                                shell.translate_tab(tab, cx);
+                            }
+                        })
+                        .ok();
+                }),
+            ),
+        };
+        self.browser
+            .toast_button(&text, button, run, NOTICE_TIME, cx);
     }
 
     fn translatable(&self, tab: u64) -> Option<(SharedString, SharedString)> {
@@ -99,6 +148,13 @@ impl Shell {
         let known = !from.is_empty() && from.as_ref() != "und";
         let foreign = primary(from) != primary(&to) && !self.browser.reads_language(&primary(from));
         (tab != 0 && known && !agents && foreign).then(|| (from.clone(), to))
+    }
+
+    pub fn selection_languages(&self, tab: u64) -> Option<(SharedString, SharedString)> {
+        if self.selected != tab || matches!(self.translations.get(&tab), Some(Translation::Translated | Translation::Translating)) {
+            return None;
+        }
+        self.translatable(tab)
     }
 
     pub(super) fn translate_page(&mut self, cx: &mut Context<Self>) {

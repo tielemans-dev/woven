@@ -39,14 +39,18 @@ pub fn bookmarks(html: &str) -> Result<Vec<Node>, String> {
             "a" => {
                 let url = attribute(attributes, "href").unwrap_or_default();
                 let name = text(&mut rest, "a");
-                if let Some(folder) = open.last_mut()
-                    && opens_here(&url)
-                {
-                    folder.children.push(Node::Tab(Tab { url, name }));
+                if let Some(folder) = open.last_mut() {
+                    folder.seen = true;
+                    if opens_here(&url) {
+                        folder.children.push(Node::Tab(Tab { url, name }));
+                    }
                 }
             }
             "dl" => {
                 let (name, bar) = named.take().unwrap_or_default();
+                if let Some(parent) = open.last_mut() {
+                    parent.seen = true;
+                }
                 if open.len() >= DEEPEST {
                     folded += 1;
                     continue;
@@ -54,16 +58,17 @@ pub fn bookmarks(html: &str) -> Result<Vec<Node>, String> {
                 open.push(Folder {
                     name,
                     bar,
+                    seen: false,
                     children: Vec::new(),
                 });
             }
             "/dl" if folded > 0 => folded -= 1,
-            "/dl" => close(&mut open, &mut bar, &mut top),
+            "/dl" => close(&mut open, &mut bar, &mut top, true),
             _ => {}
         }
     }
     while top.is_none() && !open.is_empty() {
-        close(&mut open, &mut bar, &mut top);
+        close(&mut open, &mut bar, &mut top, false);
     }
     let top = top.unwrap_or_default();
     let heading = match heading.trim() {
@@ -92,6 +97,7 @@ pub fn bookmarks(html: &str) -> Result<Vec<Node>, String> {
 struct Folder {
     name: String,
     bar: bool,
+    seen: bool,
     children: Vec<Node>,
 }
 
@@ -99,6 +105,7 @@ fn close(
     open: &mut Vec<Folder>,
     bar: &mut Option<(String, Vec<Node>)>,
     top: &mut Option<Vec<Node>>,
+    ended: bool,
 ) {
     let Some(folder) = open.pop() else {
         return;
@@ -108,7 +115,7 @@ fn close(
     match open.last_mut() {
         None => *top = Some(folder.children),
         Some(_) if folder.bar && in_top && bar.is_none() => *bar = Some((name, folder.children)),
-        Some(_) if folder.children.is_empty() => {}
+        Some(_) if folder.children.is_empty() && (folder.seen || !ended) => {}
         Some(parent) => parent.children.push(Node::Folder {
             name,
             children: folder.children,

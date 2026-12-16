@@ -18,7 +18,6 @@ screens=(
   "tile-focus|ui2 TileFocus shown|PREVIEW_SCENE=tile-focus"
   "settings|ui2 Settings shown|PREVIEW_SCENE=settings"
   "onboarding|ui2 Onboarding shown|PREVIEW_SCENE=onboarding"
-  "stage|ui2 Stage shown|PREVIEW_SCENE=stage"
 )
 case $(uname -s) in
   MINGW* | MSYS*) systems=(windows) drag= ;;

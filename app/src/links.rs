@@ -199,6 +199,12 @@ pub(crate) unsafe extern "C" fn window_open_link(
             this.or_else(|| windows.iter().find(|w| w.regular()))
                 .cloned()
         });
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        if private && crate::temporary::active(window)
+            && bc_safe::space_profile(bc_safe::window_space(window)) == profile {
+            open_tab(window, &url);
+            return;
+        }
         let private = private.then_some(Own::Private(profile));
         if let Some(opened) = from.and_then(|from| open_window(Some(from), private, cx)) {
             open_tab(opened, &url);

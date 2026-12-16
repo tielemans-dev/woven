@@ -70,7 +70,7 @@ impl Session {
                 size(px(MENU_WIDTH - 2. * PADDING), px(ROW)),
             )
         };
-        let mut rows = vec![(Action::SendTo, row(PADDING))];
+        let mut rows = vec![(self.first_action(), row(PADDING))];
         let mut y = PADDING + ROW + LINE;
         for each in self.rows() {
             match each {
@@ -195,7 +195,7 @@ impl Session {
     fn key_rows(&self) -> Vec<Action> {
         match self.submenu {
             true => (0..self.boards.len()).map(Action::Board).collect(),
-            false => std::iter::once(Action::SendTo)
+            false => std::iter::once(self.first_action())
                 .chain(self.rows().flatten())
                 .collect(),
         }

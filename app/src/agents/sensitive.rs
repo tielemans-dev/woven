@@ -219,13 +219,17 @@ impl super::Agents {
         marked.then_some(Why::Sensitive)
     }
 
-    fn sensitive_page(
+    pub(super) fn sensitive_page(
         &self,
         act: &super::Act,
         cx: &App,
     ) -> Option<(Why, super::tier::Tier, String)> {
         let host = super::site(&self.browser.tab(act.tab, cx).url);
-        let why = self.sensitive_why(act, &host, cx)?;
+        let why = if self.said_never(&act.agent, &host) {
+            Why::Never
+        } else {
+            self.sensitive_why(act, &host, cx)?
+        };
         let tier = (self.judged_task(act)).map_or(Default::default(), |task| task.tier);
         (!tier.allows(why) && !self.said_always(&act.agent, &host, why))
             .then_some((why, tier, host))
@@ -249,6 +253,21 @@ impl super::Agents {
 
     pub fn is_sensitive(&self, profile: &str, host: &str) -> bool {
         self.sensitive.of(profile, host)
+    }
+
+    pub fn site_protections(&self, space: u64, url: &str) -> Option<(bool, bool)> {
+        if space == 0 || !super::is_web(url) {
+            return None;
+        }
+        let profile = self.browser.space_profile(space);
+        let host = super::site(url);
+        if profile.is_empty() || host.is_empty() {
+            return None;
+        }
+        Some((
+            self.fence_in(&profile, &host).is_some(),
+            self.sensitive.of(&profile, &host),
+        ))
     }
 
     pub fn tab_sensitive(&self, tab: u64, cx: &App) -> Option<bool> {
@@ -300,6 +319,7 @@ impl super::Agents {
 
     pub fn mark_sensitive(&mut self, profile: &str, host: &str, on: bool, cx: &mut Context<Self>) {
         self.marked(profile, host, on);
+        self.cancel_site_reviews(profile,host,cx);
         cx.notify();
     }
 

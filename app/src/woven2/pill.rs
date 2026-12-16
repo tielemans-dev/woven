@@ -7,7 +7,7 @@ use std::sync::Arc;
 use browser::find_status::Find;
 use browser::log;
 use browser::navigator::Navigator;
-use browser::shell::{Browser, Command, Shell};
+use browser::shell::{Browser, Command, MediaAction, Shell};
 use browser::woven2_settings::Ui2Prefs;
 use gpui::{
     AnyWindowHandle, App, Bounds, Context, Entity, IntoElement, Render, TitlebarOptions,
@@ -127,10 +127,14 @@ impl Fed {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct SiteRead {
     tab: u64,
+    pub(super) blocking: Option<(bool, Arc<str>)>,
     camera: Option<(i32, SiteValue)>,
     microphone: Option<(i32, SiteValue)>,
     notifications: Option<(i32, SiteValue)>,
     popups: Option<(i32, SiteValue)>,
+    auto_pip: Option<(i32, SiteValue)>,
+    pub(super) picture_in_picture: Option<bool>,
+    pub(super) system_engine: Option<bool>,
     camera_embargoed: bool,
     notifications_embargoed: bool,
 }
@@ -148,10 +152,19 @@ impl SiteRead {
         };
         SiteRead {
             tab,
+            blocking: None,
             camera: find("media-stream-camera"),
             microphone: find("media-stream-mic"),
             notifications: find("notifications"),
             popups: find("popups"),
+            auto_pip: permissions.iter().find(|permission| {
+                use crate::site_controls::Value;
+                permission.key == "auto-picture-in-picture"
+                    && permission.choices.contains(&Value::Allow)
+                    && permission.choices.contains(&Value::Block)
+            }).map(|permission| (permission.kind, site_value(permission.value))),
+            picture_in_picture: None,
+            system_engine: None,
             camera_embargoed: embargoed(&["media-stream-camera", "media-stream-mic"]),
             notifications_embargoed: embargoed(&["notifications"]),
         }
@@ -162,6 +175,7 @@ impl SiteRead {
             SitePermission::Camera => [self.camera, self.microphone],
             SitePermission::Notifications => [self.notifications, None],
             SitePermission::Popups => [self.popups, None],
+            SitePermission::AutoPictureInPicture => [self.auto_pip, None],
         };
         kinds.into_iter().flatten().map(|(kind, _)| kind).collect()
     }
@@ -171,6 +185,7 @@ impl SiteRead {
             SitePermission::Camera => vec![&mut self.camera, &mut self.microphone],
             SitePermission::Notifications => vec![&mut self.notifications],
             SitePermission::Popups => vec![&mut self.popups],
+            SitePermission::AutoPictureInPicture => vec![&mut self.auto_pip],
         };
         for (_, each) in held.into_iter().flatten() {
             *each = value;
@@ -178,7 +193,17 @@ impl SiteRead {
         match permission {
             SitePermission::Camera => self.camera_embargoed = false,
             SitePermission::Notifications => self.notifications_embargoed = false,
-            SitePermission::Popups => {}
+            SitePermission::Popups | SitePermission::AutoPictureInPicture => {}
+        }
+    }
+
+    fn floating(&self, page: &browser::shell::Page) -> Option<bool> {
+        if page.system_engine || page.unloaded {
+            None
+        } else if page.media_picture_in_picture {
+            page.media_playing.then_some(false)
+        } else {
+            self.picture_in_picture
         }
     }
 
@@ -186,9 +211,13 @@ impl SiteRead {
         let camera = self.camera.or(self.microphone).map(|(_, value)| value);
         let notifications = self.notifications.map(|(_, value)| value);
         PageState {
+            blocking: self.blocking.clone(),
             camera: camera.unwrap_or(page.camera),
             notifications: notifications.unwrap_or(page.notifications),
             popups: self.popups.map_or(page.popups, |(_, value)| value),
+            auto_picture_in_picture: self.auto_pip.map(|(_, value)| value),
+            picture_in_picture: self.picture_in_picture,
+            system_engine: self.system_engine,
             camera_embargoed: self.camera_embargoed,
             notifications_embargoed: self.notifications_embargoed,
             ..page
@@ -252,6 +281,7 @@ pub(super) fn frame(
     }
 }
 
+#[derive(Clone)]
 struct PillHost {
     window: bc_safe::Id,
     ui_view: *mut c_void,
@@ -261,6 +291,29 @@ struct PillHost {
 }
 
 impl PillHost {
+    fn with_site(&self, tab: u64, cx: &mut App, apply: impl FnOnce(&Self, SiteRead, &mut App) + 'static) {
+        let Some(shell) = self.shell.upgrade().filter(|_| tab != 0) else { return };
+        let url = shell.read(cx).page(tab).url.clone();
+        let host = self.clone();
+        cx.defer(move |cx| {
+            if shell.read(cx).selected() != tab || shell.read(cx).page(tab).url != url {
+                return;
+            }
+            let shown = pill_of(host.window).and_then(|pill| pill.read(cx).ok());
+            if let Some(site) = shown.filter(|pill| pill.reading == Some(tab))
+                .and_then(|pill| pill.site.as_ref()).filter(|site| site.tab == tab) {
+                apply(&host, site.clone(), cx);
+            }
+        });
+    }
+
+    fn user_page(&self, tab: u64, cx: &App) -> bool {
+        self.shell.upgrade().is_some_and(|shell| {
+            let shell = shell.read(cx);
+            shell.selected() == tab && shell.user_media_tab(tab)
+        })
+    }
+
     fn tab(&self, cx: &App) -> u64 {
         self.shell
             .upgrade()
@@ -297,7 +350,7 @@ impl CapsuleHost for PillHost {
             CapsuleAction::Forward => Navigator::go_forward(self.engine.as_ref(), tab, cx),
             CapsuleAction::Spaces => {
                 let window = self.window;
-                cx.defer(move |cx| super::modal::stage(window, cx));
+                cx.defer(move |cx| super::find_space(window, cx));
             }
             CapsuleAction::StepSpace(SpaceStep::Previous) => self.run(Command::PreviousSpace, cx),
             CapsuleAction::StepSpace(SpaceStep::Next) => self.run(Command::NextSpace, cx),
@@ -311,6 +364,9 @@ impl CapsuleHost for PillHost {
                 self.query.borrow_mut().clear();
                 let ui_view = self.ui_view;
                 bc_safe::tab_find_close(tab);
+                #[cfg(target_os = "linux")]
+                crate::panels::close_find_bar(ui_view);
+                #[cfg(not(target_os = "linux"))]
                 unsafe {
                     #[cfg(target_os = "macos")]
                     platform::host_release_find_bar_keyboard(ui_view);
@@ -343,16 +399,10 @@ impl CapsuleHost for PillHost {
             }
             CapsuleAction::Zoom(_) => {}
             CapsuleAction::ShowSecurity => {
-                let url = self
-                    .shell
-                    .upgrade()
-                    .map(|shell| shell.read(cx).page(tab).url.clone());
-                let target = match url.as_deref() {
-                    Some(url) if url.starts_with("http://") || url.starts_with("https://") => {
-                        format!("chrome://settings/content/siteDetails?site={url}")
-                    }
-                    _ => "chrome://settings/content".to_string(),
-                };
+                let Some(shell)=self.shell.upgrade()else{return;};
+                if shell.read(cx).private(){return;}
+                let target=browser::site_controls::site_settings_url(&shell.read(cx).page(tab).url)
+                    .unwrap_or_else(||"chrome://settings/content".to_owned());
                 self.engine.open_page(&target, cx);
             }
             CapsuleAction::BlockAgents(block) => {
@@ -366,32 +416,71 @@ impl CapsuleHost for PillHost {
                 }
             }
             CapsuleAction::Extension(name) => {
-                let run = (browser::shell::bar_commands(&name, cx).into_iter())
-                    .find(|row| {
+                let runs: Vec<Command> = (browser::shell::bar_commands(&name, cx).into_iter())
+                    .filter(|row| {
                         row.name.as_ref() == name.as_ref()
                             && matches!(row.command, Command::RunExtension(_))
                     })
-                    .map(|row| row.command);
-                self.run(run.unwrap_or(Command::ManageExtensions), cx);
+                    .map(|row| row.command)
+                    .collect();
+                let run = match runs[..] {
+                    [only] => only,
+                    _ => Command::ManageExtensions,
+                };
+                self.run(run, cx);
             }
             CapsuleAction::ManageExtensions => self.run(Command::ManageExtensions, cx),
-            CapsuleAction::SitePermission(permission, value) if tab != 0 => {
-                let window = self.window;
-                let read = (pill_of(window).and_then(|pill| pill.read(cx).ok()))
-                    .and_then(|pill| pill.site.clone())
-                    .filter(|site| site.tab == tab);
-                let kinds = read
-                    .as_ref()
-                    .map_or_else(Vec::new, |site| site.kinds(permission));
-                if kinds.is_empty() {
-                    return self.capsule(CapsuleAction::ShowSecurity, cx);
-                }
-                log!("browser: ui2 site {permission:?} {value:?} on {tab}");
-                for kind in kinds {
-                    bc_safe::tab_set_site_permission(tab, kind, bc_site_value(value));
-                }
-                cx.defer(move |cx| {
-                    if let Some(pill) = pill_of(window) {
+            CapsuleAction::BlockAds(on) => {
+                self.with_site(tab, cx, move |_, read, _| {
+                    if read.blocking.is_some_and(|(now, _)| now != on) {
+                        log!("browser: ui2 site blocking {on} on {tab}");
+                        bc_safe::tab_set_ad_blocking(tab, on);
+                    }
+                });
+            }
+            CapsuleAction::PictureInPicture(enter) => {
+                self.with_site(tab, cx, move |host, read, cx| {
+                    let Some(shell) = host.shell.upgrade() else { return };
+                    let page = shell.read(cx).page(tab);
+                    if !host.user_page(tab, cx) || read.floating(page) != Some(!enter) {
+                        return;
+                    }
+                    if enter {
+                        host.engine.media(tab, MediaAction::PictureInPicture, cx);
+                    } else {
+                        bc_safe::tab_picture_in_picture(tab);
+                    }
+                    dismiss_popover(host.window, cx);
+                });
+            }
+            CapsuleAction::SystemEngine(on) => {
+                self.with_site(tab, cx, move |host, read, cx| {
+                    if read.system_engine == Some(!on) && host.user_page(tab, cx) {
+                        dismiss_popover(host.window, cx);
+                        if on {
+                            crate::pages::use_system_engine(tab);
+                        } else {
+                            crate::pages::leave_system_engine(tab);
+                        }
+                    }
+                });
+            }
+            CapsuleAction::SitePermission(permission, value) => {
+                self.with_site(tab, cx, move |host, read, cx| {
+                    if permission == SitePermission::AutoPictureInPicture
+                        && (!host.user_page(tab, cx) || read.auto_pip.is_none() || value == SiteValue::Ask)
+                    {
+                        return;
+                    }
+                    let kinds = read.kinds(permission);
+                    if kinds.is_empty() {
+                        return host.capsule(CapsuleAction::ShowSecurity, cx);
+                    }
+                    log!("browser: ui2 site {permission:?} {value:?} on {tab}");
+                    for kind in kinds {
+                        bc_safe::tab_set_site_permission(tab, kind, bc_site_value(value));
+                    }
+                    if let Some(pill) = pill_of(host.window) {
                         _ = pill.update(cx, |pill, _, cx| {
                             if let Some(site) = pill.site.as_mut().filter(|site| site.tab == tab) {
                                 site.set(permission, value);
@@ -401,10 +490,10 @@ impl CapsuleHost for PillHost {
                     }
                 });
             }
-            CapsuleAction::SitePermission(..) => {}
             CapsuleAction::ClearSiteData if tab != 0 => {
-                log!("browser: ui2 clear site data {tab}");
-                Browser::clear_site_data(self.engine.as_ref(), tab, cx);
+                if let Some(shell)=self.shell.upgrade(){
+                    shell.update(cx,|v,cx|v.review_site_data(tab,cx));
+                }
             }
             CapsuleAction::ClearSiteData => {}
         }
@@ -419,6 +508,7 @@ pub(crate) struct Pill {
     page: PageState,
     site: Option<SiteRead>,
     reading: Option<u64>,
+    popover_open: bool,
     matches: HashMap<u64, Matches>,
     tab: u64,
     surface: SurfaceStyle,
@@ -465,21 +555,59 @@ impl Pill {
             false => capsule.width(shape, window),
         };
         let peeking = (self.peek.as_ref()).map(|peek| peek.read(cx).peek().kind);
+        let idle = capsule.morph() == capsule::Morph::Page && popover.is_none();
+        #[cfg(target_os = "linux")]
+        if idle && peeking.is_none() {
+            if self.placed.take().is_some() {
+                crate::panels::hide_find_bar(self.ui_view);
+            }
+            return;
+        }
         let shown = match peeking {
+            None if idle => Rect { x: 0., y: 0., width: 1., height: 1. },
             Some(kind) => peek_frame(kind, self.page_width, self.window_height(cx)),
-            None => frame(self.page_width, shape, width, popover),
+            None if let Some((kind, height)) = popover => {
+                let (left, top) = self.shell.upgrade().map_or((0., 40.), |shell| {
+                    let owner = shell.read(cx);
+                    (owner.card_left(), owner.toolbar_height())
+                });
+                let width = capsule::popover_width(kind) + 2. * SHADOW;
+                let x = match kind {
+                    Popover::SiteControls => left + 85. - SHADOW,
+                    Popover::Extensions => self.page_width - width,
+                };
+                Rect {
+                    x: x.clamp(0., (self.page_width - width).max(0.)),
+                    y: (top - 4.).max(0.),
+                    width,
+                    height: height + SHADOW,
+                }
+            }
+            None => {
+                let mut area = frame(self.page_width, shape, width, None);
+                if let Some(shell) = self.shell.upgrade() {
+                    area.y = (shell.read(cx).toolbar_height() - 40.).max(0.);
+                }
+                area
+            },
         };
         let reading = capsule.capsule().popover() == Some(Popover::SiteControls);
         self.follow_site(reading);
         if self.placed == Some(shown) || self.page_width <= 0. {
             return;
         }
+        if self.placed.is_none() && idle && peeking.is_none() {
+            return;
+        }
         self.placed = Some(shown);
+        cx.notify();
         window.resize(size(px(shown.width), px(shown.height)));
         let right = (self.page_width - shown.x - shown.width).max(0.);
+        #[cfg(target_os = "macos")]
+        let right = if popover.is_some() && peeking.is_none() {right} else {-1.};
         let view = ns_view(window);
         unsafe {
-            platform::host_add_find_bar(self.ui_view, view, right.into(), 0.);
+            platform::host_add_find_bar(self.ui_view, view, right.into(), shown.y.into());
             platform::host_show_find_bar(self.ui_view, false);
         }
     }
@@ -489,6 +617,7 @@ impl Pill {
         if self.reading == want {
             return;
         }
+        self.site = None;
         match want {
             Some(tab) => bc_safe::tab_site_controls(tab),
             None => bc_safe::site_controls_close(),
@@ -566,7 +695,7 @@ impl Render for Pill {
         }
         self.bare = bare;
         let root = div().size_full().children(woven_ui::probe::frame());
-        if self.hidden {
+        if self.hidden || self.placed.is_none_or(|r| r.width <= 1.) {
             return root.into_any_element();
         }
         match &self.peek {
@@ -626,6 +755,7 @@ pub(crate) fn open_pill(
         window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     };
+    let owner = window;
     let opened = cx.open_window(options, |window, cx| {
         woven_ui::probe::register(window, "pill", cx);
         cx.new(|cx| {
@@ -640,10 +770,29 @@ pub(crate) fn open_pill(
                     cx,
                 );
                 view.set_probe(probe_of(tab), rest, cx);
-                view
+                view.in_toolbar()
             });
-            cx.observe_in(&capsule, window, |pill: &mut Pill, _, window, cx| {
-                pill.place(window, cx)
+            cx.observe_in(&capsule, window, move |pill: &mut Pill, _, window, cx| {
+                pill.place(window, cx);
+                let view = pill.capsule.read(cx);
+                let open = view.capsule().popover().is_some();
+                if open == pill.popover_open {
+                    return;
+                }
+                pill.popover_open = open;
+                if open {
+                    unsafe { platform::host_show_find_bar(pill.ui_view, true) };
+                } else if view.morph() != capsule::Morph::Find {
+                    #[cfg(any(target_os = "macos", target_os = "linux"))]
+                    unsafe {
+                        platform::host_release_find_bar_keyboard(pill.ui_view)
+                    };
+                    bc_safe::window_focus_page(owner);
+                    #[cfg(target_os = "macos")]
+                    unsafe {
+                        platform::host_focus_page_view(pill.ui_view)
+                    };
+                }
             })
             .detach();
             cx.observe_window_appearance(window, |pill: &mut Pill, _, cx| {
@@ -662,6 +811,7 @@ pub(crate) fn open_pill(
                 page: PageState::default(),
                 site: None,
                 reading: None,
+                popover_open: false,
                 matches: HashMap::new(),
                 tab,
                 surface: SurfaceStyle::default(),
@@ -699,15 +849,43 @@ pub(super) fn feed(window: bc_safe::Id, fed: &Fed, cx: &mut App) {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn find_selection(window: bc_safe::Id, perform: bool, cx: &mut App) -> bool {
+    let (Some((shell, ..)), Some(pill)) = (super::live(window), pill_of(window)) else {
+        return false;
+    };
+    let shell = shell.read(cx);
+    let tab = shell.selected();
+    if !perform {
+        return shell.can_find_selection(cx);
+    }
+    let Some(text) = shell.find_selection_text(cx) else {
+        return false;
+    };
+    pill.update(cx, |pill, window, cx| {
+        if pill.tab != tab {
+            return false;
+        }
+        bc_safe::tab_find_open(tab);
+        pill.capsule.update(cx, |capsule, cx| capsule.find_selection(text, window, cx));
+        pill.place(window, cx);
+        unsafe { platform::host_show_find_bar(pill.ui_view, true) };
+        true
+    }).unwrap_or(false)
+}
+
 pub(crate) fn find(window: bc_safe::Id, tab: u64, cx: &mut App) {
     let Some(pill) = pill_of(window) else {
         return;
     };
     log!("browser: ui2 find {tab}");
-    _ = pill.update(cx, |pill, window, cx| {
-        pill.capsule
-            .update(cx, |capsule, cx| capsule.start_find(window, cx));
-        unsafe { platform::host_show_find_bar(pill.ui_view, true) };
+    cx.defer(move |cx| {
+        _ = pill.update(cx, |pill, window, cx| {
+            pill.capsule
+                .update(cx, |capsule, cx| capsule.start_find(window, cx));
+            pill.place(window, cx);
+            unsafe { platform::host_show_find_bar(pill.ui_view, true) };
+        });
     });
 }
 
@@ -716,27 +894,26 @@ pub(crate) fn open_site_controls(window: bc_safe::Id, tab: u64, cx: &mut App) ->
         return false;
     };
     log!("browser: ui2 site controls {tab}");
-    _ = pill.update(cx, |pill, window_of, cx| {
-        pill.capsule
-            .update(cx, |capsule, cx| capsule.toggle(Popover::SiteControls, cx));
-        pill.place(window_of, cx);
-        let open = pill.capsule.read(cx).capsule().popover() == Some(Popover::SiteControls);
-        match open {
-            true => unsafe { platform::host_show_find_bar(pill.ui_view, true) },
-            false => {
-                #[cfg(target_os = "macos")]
-                unsafe {
-                    platform::host_release_find_bar_keyboard(pill.ui_view)
-                };
-                bc_safe::window_focus_page(window);
-                #[cfg(target_os = "macos")]
-                unsafe {
-                    platform::host_focus_page_view(pill.ui_view)
-                };
-            }
-        }
+    _ = pill.update(cx, |pill, window, cx| {
+        pill.capsule.update(cx, |capsule, cx| {
+            capsule.toggle(Popover::SiteControls, window, cx)
+        });
     });
     true
+}
+
+pub(crate) fn dismiss_popover(window: bc_safe::Id, cx: &mut App) {
+    let Some(pill) = pill_of(window) else { return };
+    if !pill.read(cx).is_ok_and(|pill| pill.popover_open) {
+        return;
+    }
+    _ = pill.update(cx, |pill, window, cx| {
+        pill.capsule.update(cx, |capsule, cx| {
+            if let Some(open) = capsule.capsule().popover() {
+                capsule.toggle(open, window, cx);
+            }
+        });
+    });
 }
 
 pub(crate) fn find_next(window: bc_safe::Id, tab: u64, forward: bool, cx: &mut App) {
@@ -852,8 +1029,19 @@ pub(super) fn site_read(tab: u64, read: SiteRead, cx: &mut App) {
     let pills: Vec<_> = PILLS.with_borrow(|all| all.iter().map(|(_, pill)| *pill).collect());
     for pill in pills {
         _ = pill.update(cx, |pill, _, cx| {
-            if pill.reading == Some(tab) && pill.site.as_ref() != Some(&read) {
-                pill.site = Some(read.clone());
+            if pill.reading != Some(tab) {
+                return;
+            }
+            let mut read = read.clone();
+            if let Some(shell) = pill.shell.upgrade().filter(|shell| shell.read(cx).user_media_tab(tab)) {
+                read.picture_in_picture = read.floating(shell.read(cx).page(tab));
+            } else {
+                read.system_engine = None;
+                read.picture_in_picture = None;
+                read.auto_pip = None;
+            }
+            if pill.site.as_ref() != Some(&read) {
+                pill.site = Some(read);
                 pill.refresh(cx);
             }
         });
@@ -969,6 +1157,24 @@ mod tests {
     }
 
     #[test]
+    fn offering_an_exit_action_does_not_mean_a_video_is_floating() {
+        let read = SiteRead { picture_in_picture: Some(true), ..Default::default() };
+        let mut page = browser::shell::Page {
+            media: true,
+            media_picture_in_picture: true,
+            media_playing: true,
+            ..Default::default()
+        };
+        assert_eq!(read.floating(&page), Some(false));
+        page.media_playing = false;
+        assert_eq!(read.floating(&page), None);
+        page.media_picture_in_picture = false;
+        assert_eq!(read.floating(&page), Some(true));
+        page.system_engine = true;
+        assert_eq!(read.floating(&page), None);
+    }
+
+    #[test]
     fn site_controls_read_camera_microphone_and_notifications_for_their_tab() {
         use crate::site_controls::{Permission, Value};
         let permission = |kind: i32, key: &str, value: Value| Permission {
@@ -987,11 +1193,24 @@ mod tests {
                 permission(5, "media-stream-camera", Value::Block),
                 permission(6, "notifications", Value::Ask),
                 permission(9, "geolocation", Value::Allow),
+                permission(10, "auto-picture-in-picture", Value::Block),
             ],
         );
         assert_eq!(read.kinds(SitePermission::Camera), [5, 4]);
         assert_eq!(read.kinds(SitePermission::Notifications), [6]);
+        assert_eq!(read.kinds(SitePermission::AutoPictureInPicture), [10]);
+        read.picture_in_picture = Some(false);
+        read.system_engine = Some(false);
         let page = read.onto(PageState::default());
+        assert_eq!(page.picture_in_picture, Some(false));
+        assert_eq!(page.system_engine, Some(false));
+        assert_eq!(page.auto_picture_in_picture, Some(SiteValue::Blocked));
+        assert_eq!(capsule::site_extra_rows(&page), 3);
+        read.set(SitePermission::AutoPictureInPicture, SiteValue::Allowed);
+        assert_eq!(read.onto(PageState::default()).auto_picture_in_picture, Some(SiteValue::Allowed));
+        let mut locked = permission(10, "auto-picture-in-picture", Value::Block);
+        locked.choices.clear();
+        assert_eq!(SiteRead::of(7, &[locked]).auto_pip, None);
         assert_eq!(
             (page.camera, page.notifications),
             (SiteValue::Blocked, SiteValue::Ask)
@@ -999,6 +1218,7 @@ mod tests {
         read.set(SitePermission::Camera, SiteValue::Allowed);
         read.set(SitePermission::Notifications, SiteValue::Blocked);
         let page = read.onto(PageState::default());
+        assert_eq!(page.auto_picture_in_picture, Some(SiteValue::Allowed));
         assert_eq!(
             (page.camera, page.notifications),
             (SiteValue::Allowed, SiteValue::Blocked)

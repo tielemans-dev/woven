@@ -357,6 +357,50 @@ pub fn compile(setup: &Setup) -> Engine {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unsupported {
+    pub line: usize,
+    pub text: String,
+    pub why: String,
+}
+
+pub fn unsupported(filters: &str) -> Vec<Unsupported> {
+    let comment = |line: &str| {
+        line.starts_with('!')
+            || line.starts_with("[Adblock")
+            || (line.starts_with('#') && line[1..].starts_with(char::is_whitespace))
+    };
+    (filters.lines().enumerate())
+        .map(|(at, line)| (at + 1, line.trim()))
+        .filter(|(_, line)| !line.is_empty() && !comment(line))
+        .filter_map(|(at, line)| {
+            Some(Unsupported {
+                line: at,
+                text: line.to_owned(),
+                why: unsupported_why(line)?,
+            })
+        })
+        .collect()
+}
+
+fn unsupported_why(line: &str) -> Option<String> {
+    let (rest, response) = responses::apart(format!("{line}\n"));
+    if !response.is_empty() {
+        let (read, not_honoured) = responses::Responses::of(&response);
+        return match not_honoured.into_iter().next() {
+            Some((_, why)) => Some(why),
+            None if read.is_empty() => Some("its response-time option has no value".into()),
+            None => None,
+        };
+    }
+    let (rest, popups) = popups_apart(rest);
+    let (rest, popups) = (hostnames_anchored(rest), hostnames_anchored(popups));
+    (rest.lines().chain(popups.lines()))
+        .filter(|each| !each.trim().is_empty())
+        .find_map(|each| adblock::lists::parse_filter(each, false, ParseOptions::default()).err())
+        .map(|error| error.to_string())
+}
+
 fn responses_of(lines: &str) -> responses::Responses {
     let (responses, not_honoured) = responses::Responses::of(lines);
     if !not_honoured.is_empty() {
@@ -645,6 +689,18 @@ fn cache_name(setup: &Setup) -> String {
     )
 }
 
+pub fn is_engine_cache_file(name: &str) -> bool {
+    let name = name.strip_suffix(".part").unwrap_or(name);
+    let Some((kind, contents)) = name.strip_prefix("engine-")
+        .and_then(|name| name.strip_suffix(".dat"))
+        .and_then(|key| key.split_once('-')) else {
+        return false;
+    };
+    [kind, contents].iter().all(|part| {
+        part.len() == 16 && part.bytes().all(|byte| byte.is_ascii_hexdigit())
+    })
+}
+
 enum Cached {
     Current(Engine),
     Last(Engine),
@@ -718,7 +774,8 @@ fn compile_and_keep(setup: &Setup, cache: Option<&Path>) -> Engine {
         for entry in fs::read_dir(cache).into_iter().flatten().flatten() {
             let file = entry.file_name();
             let file = file.to_string_lossy();
-            if file.starts_with("engine-") && file != name {
+            if file != name && file.ends_with(".dat") && is_engine_cache_file(&file)
+                && entry.file_type().is_ok_and(|kind| kind.is_file()) {
                 _ = fs::remove_file(entry.path());
             }
         }

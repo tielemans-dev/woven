@@ -161,11 +161,14 @@ impl Shell {
             .holders(row)
             .filter(|&folder| !space.is_open(folder))
             .collect();
-        if self.sidebar_hidden && !self.reveal_shown() {
-            self.toggle_sidebar(cx);
-        }
         for &folder in &shut {
             self.browser.set_folder_open(folder, true, cx);
+        }
+        if self.browser.woven_active() {
+            return self.browser.reveal_woven_tab(tab, cx);
+        }
+        if self.sidebar_hidden && !self.reveal_shown() {
+            self.toggle_sidebar(cx);
         }
         self.revealing = (!shut.is_empty()).then_some(tab);
         self.scroll_to_row(tab);

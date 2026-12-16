@@ -425,6 +425,7 @@ fn closing_the_popup_hides_the_window_and_releases_it(cx: &mut TestAppContext) {
     let mut fixture = Fixture::new(cx);
     fixture.set_open(true);
     fixture.set_open(false);
+    assert_eq!(fixture.lease(), None, "a closing menu must release the next click immediately");
     fixture.settle();
     assert_eq!(fixture.lease(), None);
     assert!(!fixture.adopted());

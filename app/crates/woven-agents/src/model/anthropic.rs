@@ -228,7 +228,7 @@ enum Block {
 #[derive(Default)]
 struct Events {
     block: Option<Block>,
-    input: u32,
+    input: Option<u32>,
     stop: Option<Stop>,
 }
 
@@ -244,8 +244,8 @@ impl Reader for Events {
                 .unwrap_or_default()
                 .to_string()
         };
-        let count =
-            |pointer: &str| event.pointer(pointer).and_then(Value::as_u64).unwrap_or(0) as u32;
+        let count=|pointer:&str|event.pointer(pointer).and_then(Value::as_u64).and_then(|n|u32::try_from(n).ok());
+        let optional=|pointer:&str|event.pointer(pointer).map_or(Some(0),|_|count(pointer));
         match event
             .get("type")
             .and_then(Value::as_str)
@@ -253,8 +253,8 @@ impl Reader for Events {
         {
             "message_start" => {
                 self.input = count("/message/usage/input_tokens")
-                    + count("/message/usage/cache_read_input_tokens")
-                    + count("/message/usage/cache_creation_input_tokens");
+                    .and_then(|n|n.checked_add(optional("/message/usage/cache_read_input_tokens")?))
+                    .and_then(|n|n.checked_add(optional("/message/usage/cache_creation_input_tokens")?));
                 Vec::new()
             }
             "content_block_start" => {
@@ -321,10 +321,7 @@ impl Reader for Events {
                         _ => Stop::Done,
                     });
                 }
-                vec![Delta::Usage {
-                    input: self.input,
-                    output: count("/usage/output_tokens"),
-                }]
+                self.input.zip(count("/usage/output_tokens")).map(|(input,output)|Delta::Usage{input,output}).into_iter().collect()
             }
             "message_stop" => vec![Delta::Ended(self.stop.take().unwrap_or(Stop::Done))],
             "error" => vec![Delta::Failed(match text("/error/type").as_str() {

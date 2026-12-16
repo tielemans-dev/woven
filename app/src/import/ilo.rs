@@ -175,7 +175,7 @@ pub fn navigation(saved: &str) -> Option<(String, String)> {
         .decode(saved)
         .ok()?;
     let mut at = 4;
-    let mut int = |at: &mut usize| -> Option<i32> {
+    let int = |at: &mut usize| -> Option<i32> {
         let read = i32::from_le_bytes(bytes.get(*at..*at + 4)?.try_into().ok()?);
         *at += 4;
         Some(read)

@@ -314,6 +314,7 @@ class Window : public web_modal::WebContentsModalDialogHost,
   base::WeakPtr<content::WebContents> shown_;
   std::vector<bc_id> panes_;
   bool stacked_ = false;
+  std::string split_layout_;
   std::vector<double> shares_;
   bc_id expanded_ = 0;
   uint32_t focus_color_ = 0;

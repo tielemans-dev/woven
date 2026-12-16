@@ -9,6 +9,17 @@
 namespace browser_core::archive_rule {
 namespace {
 
+TEST(ArchiveRule, NeverCloseLiveMediaOrUserWorkOnATimer) {
+  EXPECT_TRUE(CanArchive({}));
+  for (bool Activity::* held :
+       {&Activity::edited, &Activity::asks_before_leaving, &Activity::in_call, &Activity::recording,
+        &Activity::audible, &Activity::picture_in_picture, &Activity::held}) {
+    Activity activity;
+    activity.*held = true;
+    EXPECT_FALSE(CanArchive(activity));
+  }
+}
+
 TEST(ArchiveRule, AProfilesOwnTimeElseTheDefault) {
   EXPECT_EQ(FromPref(3600, base::Hours(12)), base::Hours(1));
   EXPECT_EQ(FromPref(0, base::Hours(12)), base::Hours(12));

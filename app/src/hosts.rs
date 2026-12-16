@@ -315,6 +315,8 @@ impl menu::Host for MenuHost {
         let (left, top) = (f64::from(frame.origin.x), f64::from(frame.origin.y));
         let (width, height) = (f64::from(frame.size.width), f64::from(frame.size.height));
         unsafe { platform::host_show_menu_window(ui_view, in_reveal, left, top, width, height) };
+        #[cfg(target_os = "linux")]
+        crate::menu_outside::exclude_panels(panels);
     }
 
     #[cfg(target_os = "macos")]

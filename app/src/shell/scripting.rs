@@ -5,7 +5,24 @@ use super::{
     commands::{private_runs, space_tabs},
 };
 
+pub struct SpaceLayout<'a> {
+    pub shown: u64,
+    pub pinned: &'a [u64],
+    pub folders: &'a super::Folders,
+    pub splits: &'a [super::Split],
+}
+
 impl Shell {
+    pub fn space_layout(&self, id: u64) -> Option<SpaceLayout<'_>> {
+        let space = self.spaces.iter().find(|space| space.id == id && space.agent.is_empty())?;
+        Some(SpaceLayout {
+            shown: space.shown,
+            pinned: &space.pinned,
+            folders: &space.folders,
+            splits: &space.splits,
+        })
+    }
+
     pub fn script_spaces(&self) -> Vec<u64> {
         (self.spaces.iter())
             .filter(|space| space.agent.is_empty())
@@ -75,6 +92,36 @@ impl Shell {
             .unwrap_or_default()
     }
 
+    pub fn activate_sidebar_tab(&mut self, tab: u64, cx: &mut Context<Self>) {
+        let saved = self.favorites().contains(&tab) || self.pinned().contains(&tab);
+        if !saved && !self.today().contains(&tab) {
+            return;
+        }
+        self.set_new_tab(false, cx);
+        let away = saved && self.page(tab).away_from_pinned_url;
+        self.desktop.focus_after = (self.selected!=tab && self.desktop.active && !away).then_some(tab);
+        self.select(tab, cx);
+        if away {
+            self.back_to_pinned_url(vec![tab], cx);
+        }
+    }
+
+    pub fn close_sidebar_tab(&mut self, tab: u64, cx: &mut Context<Self>) {
+        if self.favorites().contains(&tab) || self.pinned().contains(&tab) || self.today().contains(&tab) {
+            self.close_tab(tab, false, cx);
+        }
+    }
+
+    pub fn toggle_sidebar_favorite(&mut self, tab: u64, cx: &mut Context<Self>) {
+        if self.favorites().contains(&tab) {
+            let before = self.put_back(tab);
+            self.browser.move_tab(tab, false, 0, usize::MAX, cx);
+            self.keep(super::What::REMOVE_FAVORITE, before, cx);
+        } else if self.pinned().contains(&tab) || self.today().contains(&tab) {
+            self.run_on(tab, Command::FavoriteTab, cx);
+        }
+    }
+
     pub fn script_select(&mut self, tab: u64, cx: &mut Context<Self>) -> bool {
         let lead = self.favorite_split(tab).map_or(tab, |split| split.tabs[0]);
         let holds = |space: &super::Space| {
@@ -111,6 +158,13 @@ impl Shell {
         log!("browser: command {} on {tab} via ui2", command.name());
         let (space, selected) = (self.space, self.selected);
         match command {
+            Command::AdjacentTab if self.today().contains(&tab) => {
+                self.run(Command::AdjacentTab,"ui2",cx);
+                self.desktop.after=Some(tab);
+                return;
+            }
+            Command::RenameTab => return self.rename_tab(tab, cx),
+            Command::CopyUrl => return self.copy_url(tab, false, cx),
             Command::DuplicateTab => _ = self.browser.duplicate(tab, cx),
             Command::FavoriteTab => self.favorite_tab(tab, usize::MAX, cx),
             Command::MoveToSpace(to) => self.move_to_space(tab, to, false, cx),
@@ -223,6 +277,38 @@ mod tests {
     }
 
     #[gpui::test]
+    fn background_tab_commands_keep_their_target_and_the_current_selection(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::shell::{Command, Page};
+        let (shell, host) = shell(cx);
+        host.woven.set(true);
+        shell.update(cx, |shell, cx| {
+            shell.set_selected(11, cx);
+            shell.set_page(
+                12,
+                Page {
+                    url: "https://background.example/".into(),
+                    ..Page::default()
+                },
+                cx,
+            );
+            shell.set_title(12, "Research".into(), cx);
+            shell.run_on(12, Command::CopyUrl, cx);
+            shell.run_on(12, Command::RenameTab, cx);
+        });
+        assert_eq!(host.copied.take(), ["https://background.example/"]);
+        assert_eq!(host.told_fields.take(), [("Research".to_owned(), None)]);
+        let rename = host.told_action.take().unwrap();
+        cx.update(|cx| rename(vec!["  Notes  ".into()], cx));
+        assert_eq!(
+            host.names.borrow().get(&12).map(|name| name.as_str()),
+            Some("Notes")
+        );
+        assert_eq!(shell.read_with(cx, |shell, _| shell.selected()), 11);
+    }
+
+    #[gpui::test]
     fn a_background_tab_is_changed_where_it_stands_without_being_selected(cx: &mut TestAppContext) {
         let (shell, host) = shell(cx);
         shell.update(cx, |shell, cx| shell.set_selected(11, cx));
@@ -262,6 +348,39 @@ mod tests {
             "moving a background tab left the user's Space"
         );
         assert_eq!(shell.read_with(cx, |shell, _| shell.selected()), 11);
+    }
+
+    #[gpui::test]
+    fn only_a_direct_pick_restores_a_wandered_pin_or_favorite(cx: &mut TestAppContext) {
+        let (shell, host) = shell(cx);
+        shell.update(cx, |shell, cx| {
+            shell.set_favorites(vec![(40, 1)], cx);
+            for tab in [10, 11, 40] {
+                shell.set_page(tab, crate::shell::Page {
+                    url: "https://example.test/away".into(),
+                    away_from_pinned_url: true,
+                    ..Default::default()
+                }, cx);
+            }
+            shell.set_selected(10, cx);
+            host.take();
+            shell.set_new_tab(true, cx);
+            shell.activate_sidebar_tab(10, cx);
+            assert!(!shell.new_tab_visible());
+            assert!(host.take().contains(&"back to pinned url 10".into()));
+            shell.activate_sidebar_tab(40, cx);
+            let calls = host.take();
+            assert!(calls.contains(&"select 40".into()));
+            assert!(calls.contains(&"back to pinned url 40".into()));
+            shell.activate_sidebar_tab(11, cx);
+            shell.script_select(10, cx);
+            shell.set_page(10, Default::default(), cx);
+            shell.activate_sidebar_tab(10, cx);
+            shell.activate_sidebar_tab(20, cx);
+            let calls = host.take();
+            assert!(!calls.iter().any(|c| c.starts_with("back to pinned url")));
+            assert!(!calls.contains(&"select 20".into()));
+        });
     }
 
     #[gpui::test]

@@ -429,8 +429,12 @@ full=$(sed -n "/^browser: drive $step: /,\$p" "$log" | grep -m1 '^browser: tab [
   sed 's/.*: \([0-9]*x[0-9]*, [0-9]* bytes\)$/\1/')
 height=$(echo "$full" | sed 's/^[0-9]*x\([0-9]*\),.*/\1/')
 [ "$height" -ge 6000 ] || fail "the full page's picture is $full, not the page's 6000 points high"
+expect '^browser: capture review shown full-page ' "Capture Full Page didn't open its review"
+! sed -n "/^browser: drive $step: /,\$p" "$log" | grep -q "$copied" ||
+  fail "capturing copied the PNG before review"
+send key return
 expect "$copied" \
-  "Capture Full Page didn't copy the PNG to the run's pasteboard"
+  "Capture Full Page didn't copy the reviewed PNG to the run's pasteboard"
 expect "^browser: toast shown Screenshot Copied to Clipboard \\[$buttons\\]\$" \
   "Capture Full Page didn't show its toast"
 

@@ -21,7 +21,6 @@ const SYSTEM_KEYS: &[(&str, &str)] = &[
     ("cmd-c", "Copy"),
     ("cmd-v", "Paste"),
     ("cmd-a", "Select All"),
-    ("ctrl-cmd-f", "Enter Full Screen"),
 ];
 
 const SHIFTED: &str = "~!@#$%^&*()_+{}|:\"<>?";
@@ -122,7 +121,7 @@ pub fn reserved(command: Command) -> bool {
 }
 
 const OFF_THE_MAC_ONLY: &[&str] = &["shift-escape", "ctrl-shift-a", "f10"];
-const MAC_ONLY: &[&str] = &["ctrl-cmd-n", "alt-shift-cmd-a"];
+const MAC_ONLY: &[&str] = &["ctrl-cmd-n", "ctrl-cmd-f", "alt-shift-cmd-a"];
 
 fn applies(key: &str, off_the_mac: bool) -> bool {
     match off_the_mac {
@@ -136,6 +135,14 @@ fn defaults(command: Command) -> Vec<String> {
         .filter(|&&(key, each, _)| each == command && applies(key, OFF_THE_MAC))
         .map(|&(key, ..)| key.to_string())
         .collect()
+}
+
+pub(crate) fn binding_commands()->Vec<Command>{
+    let mut list=Vec::new();
+    for cmd in SHORTCUTS.iter().map(|&(_,c,_)|c).chain(BAR_COMMANDS.iter().map(|&(_,c,_)|c)){
+        if !list.contains(&cmd){list.push(cmd);}
+    }
+    list
 }
 
 fn named(name: &str) -> Option<Command> {
@@ -152,7 +159,8 @@ fn valid(key: &str) -> bool {
 fn bindings_of(key: &str, command: Command, action: Box<dyn Action>, cx: &App) -> Vec<KeyBinding> {
     let contexts: &[&str] = match (
         super::commands::moves_pane(command),
-        super::commands::window_level(command),
+        super::commands::window_level(command)
+            || matches!(command, Command::NewTab | Command::NewTask | Command::Settings),
     ) {
         (true, _) => &[KEY_CONTEXT, crate::dialog::KEY_CONTEXT],
         (_, true) => &[KEY_CONTEXT, super::commands::OVERLAY_KEY_CONTEXT],
@@ -570,7 +578,18 @@ impl UserKeys {
     }
 
     fn bindings(&self) -> Vec<(&str, Command)> {
-        self.bindings_on(OFF_THE_MAC)
+        let mut bindings = self.bindings_on(OFF_THE_MAC);
+        if cfg!(target_os = "macos") && !self.is_set(Command::CapturePortion) {
+            let capture = |key| {
+                bindings
+                    .iter()
+                    .position(|&pair| pair == (key, Command::CapturePortion))
+            };
+            if let (Some(digit), Some(symbol)) = (capture("shift-cmd-2"), capture("cmd-@")) {
+                bindings.swap(digit, symbol);
+            }
+        }
+        bindings
     }
 
     fn bindings_on(&self, off_the_mac: bool) -> Vec<(&str, Command)> {
@@ -746,6 +765,7 @@ pub fn change_keys<R>(cx: &mut App, change: impl FnOnce(&mut UserKeys) -> R) -> 
             super::drm_note::escape_binding(),
             super::translate::escape_binding(),
             super::boost::escape_binding(),
+            super::ask::escape_binding(),
         ]);
     }
     for &command in &changed {
@@ -1058,7 +1078,61 @@ mod tests {
     }
 
     #[gpui::test]
-    fn the_window_keys_reach_the_shell_from_the_one_field_overlay_but_the_page_keys_dont(
+    fn escape_reaches_the_focused_ask_field_and_still_stops_the_page_elsewhere(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::shell::ask;
+        use crate::text_input::TextInput;
+        use gpui::Focusable;
+
+        struct Panel(FocusHandle, gpui::Entity<TextInput>, usize);
+        impl Render for Panel {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .key_context(KEY_CONTEXT)
+                    .track_focus(&self.0)
+                    .size_full()
+                    .child(div().key_context(ask::KEY_CONTEXT)
+                        .capture_key_down(cx.listener(|me, e: &gpui::KeyDownEvent, _, cx| {
+                            if e.keystroke.key == "escape" {
+                                me.2 += 1;
+                                cx.stop_propagation();
+                            }
+                        }))
+                        .child(self.1.clone()))
+            }
+        }
+
+        let ran: Rc<RefCell<Vec<Command>>> = Rc::default();
+        let runs = ran.clone();
+        cx.update(|cx| {
+            crate::text_input::bind_keys(cx);
+            cx.bind_keys(key_bindings(cx));
+            cx.bind_keys([ask::escape_binding()]);
+            cx.on_action(move |run: &Run, _| runs.borrow_mut().push(run.0));
+        });
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |window, cx| {
+                cx.new(|cx| {
+                    let input = cx.new(|cx| TextInput::new("", cx));
+                    window.focus(&input.read(cx).focus_handle(cx), cx);
+                    Panel(cx.focus_handle(), input, 0)
+                })
+            })
+        }).unwrap();
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.simulate_keystrokes("escape cmd-t");
+        assert_eq!(ran.take(), [Command::NewTab]);
+        window.update(&mut cx, |panel, window, cx| {
+            assert_eq!(panel.2, 1);
+            window.focus(&panel.0, cx);
+        }).unwrap();
+        cx.simulate_keystrokes("escape");
+        assert_eq!(ran.take(), [Command::Stop]);
+    }
+
+    #[gpui::test]
+    fn window_and_new_tab_keys_reach_the_shell_from_a_focused_overlay_but_page_keys_dont(
         cx: &mut TestAppContext,
     ) {
         use crate::text_input::TextInput;
@@ -1095,9 +1169,19 @@ mod tests {
         cx.simulate_keystrokes("shift-cmd-w");
         cx.simulate_keystrokes("cmd-n");
         cx.simulate_keystrokes("cmd-q");
+        cx.simulate_keystrokes("cmd-t");
+        cx.simulate_keystrokes("shift-cmd-e");
+        cx.simulate_keystrokes("cmd-,");
         assert_eq!(
             ran.take(),
-            [Command::CloseWindow, Command::NewWindow, Command::Quit]
+            [
+                Command::CloseWindow,
+                Command::NewWindow,
+                Command::Quit,
+                Command::NewTab,
+                Command::NewTask,
+                Command::Settings,
+            ]
         );
         cx.simulate_keystrokes("shift-cmd-t");
         assert_eq!(ran.take(), [], "the page's keys stay with the field");
@@ -1497,6 +1581,25 @@ mod tests {
         assert_eq!(window("cmd-0"), [Command::ActualSize]);
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_menu_uses_the_shifted_symbol_for_capture_and_leaves_command_two_for_tabs() {
+        let bindings = DEFAULTS.bindings();
+        let first = bindings
+            .iter()
+            .find(|(_, command)| *command == Command::CapturePortion);
+        assert_eq!(first.unwrap().0, "cmd-@");
+        assert_eq!(
+            DEFAULTS.command_for("cmd-2", false),
+            Some(Command::SelectTab(1))
+        );
+        assert_eq!(
+            DEFAULTS.command_for("shift-cmd-2", false),
+            Some(Command::CapturePortion)
+        );
+        assert_eq!(DEFAULTS.keys(Command::CapturePortion)[0], "shift-cmd-2");
+    }
+
     #[test]
     fn next_and_previous_tab_keys_run_before_the_page_however_the_shift_arrives() {
         use crate::bc::{BC_MODIFIER_META, BC_MODIFIER_SHIFT};
@@ -1551,7 +1654,8 @@ mod tests {
         assert_eq!(written_off_the_mac("ctrl-t"), "cmd-t");
         assert_eq!(written_off_the_mac("alt-2"), "ctrl-2");
         assert_eq!(written_off_the_mac("ctrl-alt-shift-c"), "alt-shift-cmd-c");
-        assert_eq!(written_off_the_mac("ctrl-alt-f"), "ctrl-cmd-f");
+        assert_eq!(written_off_the_mac("ctrl-alt-f"), "alt-cmd-f");
+        assert_eq!(pressed("alt-cmd-f"), ["ctrl-alt-f"]);
         assert_eq!(written_off_the_mac("ctrl-shift-tab"), "ctrl-shift-tab");
         assert_eq!(written_off_the_mac("alt-left"), "cmd-left");
         assert_eq!(written_off_the_mac("cmd-t"), "super-t");
@@ -1760,6 +1864,28 @@ mod tests {
         assert!(!user.holds_keys("cmd-t") && !user.holds_keys("cmd-r") && !user.holds_keys("a"));
         user.set(Command::Find, keys(&["cmd-k"])).unwrap();
         assert!(user.holds_keys("cmd-k") && !user.holds_keys("cmd-f"));
+    }
+
+    #[test]
+    fn sidebar_toggles_before_the_page_even_when_rebound() {
+        let mut user = UserKeys::default();
+        assert_eq!(
+            user.command_for("cmd-s", true),
+            Some(Command::ToggleSidebar)
+        );
+        assert_eq!(user.command_for("cmd-s", false), None);
+        assert_eq!(
+            user.command_for("shift-cmd-s", false),
+            Some(Command::SavePage)
+        );
+
+        user.set(Command::ToggleSidebar, keys(&["cmd-k"])).unwrap();
+        assert_eq!(user.command_for("cmd-s", true), None);
+        assert_eq!(
+            user.command_for("cmd-k", true),
+            Some(Command::ToggleSidebar)
+        );
+        assert_eq!(user.command_for("cmd-k", false), None);
     }
 
     #[test]

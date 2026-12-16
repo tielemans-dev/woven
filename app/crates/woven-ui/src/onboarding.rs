@@ -38,6 +38,7 @@ pub const GRID: f32 = 64.;
 pub const WATERMARK: f32 = 0.045;
 pub const DISPLAY: &str = "Outfit";
 pub const IMPORT_TIME: Duration = Duration::from_millis(1400);
+const WAIT_FOR_IMPORT: f32 = 0.85;
 pub const CLI_LINE: Duration = Duration::from_millis(260);
 pub const REVEAL_SPAN: f32 = 0.3;
 pub const DEFAULT_SPACE: &str = "Studio";
@@ -184,7 +185,7 @@ impl HostOs {
 
     pub fn cli_path(self) -> &'static str {
         match self {
-            HostOs::MacOs => "/usr/local/bin/woven",
+            HostOs::MacOs => "~/.local/bin/woven",
             HostOs::Windows => "%LOCALAPPDATA%\\woven\\bin\\woven.exe",
             HostOs::Linux => "~/.local/bin/woven",
         }
@@ -192,16 +193,9 @@ impl HostOs {
 
     pub fn cli_dir(self) -> &'static str {
         match self {
-            HostOs::MacOs => "/usr/local/bin",
+            HostOs::MacOs => "~/.local/bin",
             HostOs::Windows => "%LOCALAPPDATA%\\woven\\bin",
             HostOs::Linux => "~/.local/bin",
-        }
-    }
-
-    pub fn mcp_socket(self) -> &'static str {
-        match self {
-            HostOs::MacOs | HostOs::Linux => "~/.woven/mcp.sock",
-            HostOs::Windows => "\\\\.\\pipe\\woven-mcp",
         }
     }
 
@@ -243,14 +237,14 @@ impl HostOs {
                 title: "One Field",
                 keys: format!("{t} · {l}"),
                 body: format!(
-                    "Press {t} to open a new tab or Agent Thread; {l} expands from the top pill."
+                    "Press {t} for Search or Ask. Press {l} to edit the current address."
                 ),
             },
             Gesture {
                 title: "Sidebar",
                 keys: s.clone(),
                 body: format!(
-                    "Press {s} or click the sidebar button to widen your Spaces, pins, downloads, and threads."
+                    "Press {s} or click the sidebar button to see Spaces, pins, tabs and Tasks."
                 ),
             },
             Gesture {
@@ -578,6 +572,28 @@ const ANTIGRAVITY_MODELS: [Model; 3] = [
     },
 ];
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ProviderSetup {
+    #[default]
+    SignIn,
+    Install,
+    Unavailable(&'static str),
+}
+
+impl ProviderSetup {
+    fn label(self) -> &'static str {
+        match self {
+            Self::SignIn => "Sign in",
+            Self::Install => "Install and sign in",
+            Self::Unavailable(why) => why,
+        }
+    }
+
+    pub fn available(self) -> bool {
+        !matches!(self, Self::Unavailable(_))
+    }
+}
+
 impl Provider {
     pub const ALL: [Provider; 3] = [Provider::Anthropic, Provider::OpenAi, Provider::Antigravity];
 
@@ -721,13 +737,6 @@ pub enum CliInstallState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum SyncChoice {
-    Email,
-    NoAccount,
-    SelfHosted,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Step {
     Welcome,
     Browser,
@@ -770,7 +779,7 @@ impl Step {
             Step::Welcome => "The web,\nwithout the noise.",
             Step::Browser => "Bring your browser.",
             Step::Material => "Set your material.",
-            Step::Agents => "Connect your AI accounts.",
+            Step::Agents => "Choose your AI provider.",
             Step::Passwords => "Keep your vault sealed.",
             Step::Cli => "Connect your dev tools.",
             Step::Woven => "You’re woven in.",
@@ -789,7 +798,7 @@ impl Step {
                 "Choose translucent Liquid Glass or crisp Solid, and name your first Space."
             }
             Step::Agents => {
-                "Use your own Claude or ChatGPT login — no built-in assistant or extra subscription."
+                "Connect a provider you already use or skip this step. You can add a local model or your own server in Settings → Models."
             }
             Step::Passwords => {
                 "Install your password manager now so sign-ins work from tab one. Agents get sessions, never passwords."
@@ -849,14 +858,6 @@ pub struct Detected {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum Account {
-    #[default]
-    Out,
-    Waiting,
-    In(String),
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Link {
     #[default]
     Out,
@@ -889,9 +890,6 @@ pub struct Favorite {
 #[derive(Clone, Debug, PartialEq)]
 pub enum OnboardingAction {
     Step(Step),
-    SyncSignIn,
-    StartWithoutAccount,
-    SelfHostedSync,
     ChooseBrowser(Browser),
     Import(Browser),
     SkipImport,
@@ -923,13 +921,20 @@ pub enum OnboardingAction {
     },
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum McpConfig {
+    #[default]
+    Prepare,
+    Preparing,
+    Ready,
+    Failed,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct OnboardingState {
     pub config: OnboardingConfig,
     pub os_dark: bool,
     pub step: Step,
-    pub sync: Option<SyncChoice>,
-    pub account: Account,
     pub browser: Browser,
     pub detected: Vec<Detected>,
     pub import: ImportPhase,
@@ -940,6 +945,7 @@ pub struct OnboardingState {
     pub sidebar: SidebarMode,
     pub address: AddressPill,
     pub space: String,
+    pub provider_setup: [ProviderSetup; Provider::ALL.len()],
     pub connected: Vec<Provider>,
     pub signing_in: Vec<Provider>,
     pub failed: Vec<(Provider, String)>,
@@ -950,11 +956,15 @@ pub struct OnboardingState {
     pub vault: Vault,
     pub opened_vaults: Vec<Vault>,
     pub cli: CliInstallState,
+    pub cli_location: Option<String>,
+    pub cli_hint: Option<&'static str>,
     pub mcp: bool,
+    pub mcp_config: McpConfig,
     pub mcp_mode: McpMode,
     pub copied: bool,
     pub telemetry: bool,
     pub made_default: bool,
+    await_results: bool,
     clock: Duration,
 }
 
@@ -965,8 +975,6 @@ impl OnboardingState {
             config,
             os_dark,
             step: Step::Welcome,
-            sync: None,
-            account: Account::Out,
             browser: os.browsers()[0],
             detected: Vec::new(),
             import: ImportPhase::Idle,
@@ -977,6 +985,7 @@ impl OnboardingState {
             sidebar: SidebarMode::Compact,
             address: AddressPill::Smart,
             space: DEFAULT_SPACE.into(),
+            provider_setup: [ProviderSetup::SignIn; Provider::ALL.len()],
             connected: Vec::new(),
             signing_in: Vec::new(),
             failed: Vec::new(),
@@ -987,11 +996,15 @@ impl OnboardingState {
             vault: os.vaults()[0],
             opened_vaults: Vec::new(),
             cli: CliInstallState::Ready,
-            mcp: true,
+            cli_location: None,
+            cli_hint: None,
+            mcp: false,
+            mcp_config: McpConfig::Prepare,
             mcp_mode: McpMode::ReadOnly,
             copied: false,
             telemetry: false,
             made_default: false,
+            await_results: false,
             clock: Duration::ZERO,
         }
     }
@@ -1065,9 +1078,18 @@ impl OnboardingState {
         }
     }
 
+    pub fn setup(&self, provider: Provider) -> ProviderSetup {
+        self.provider_setup[provider as usize]
+    }
+
     pub fn shown_providers(&self) -> Vec<Provider> {
         (Provider::ALL.into_iter())
-            .filter(|provider| self.added.contains(provider) || self.link(*provider) != Link::Out)
+            .filter(|&provider| {
+                matches!(self.link(provider), Link::In | Link::SigningIn)
+                    || self.setup(provider).available()
+                        && (self.added.contains(&provider)
+                            || matches!(self.link(provider), Link::Failed(_)))
+            })
             .collect()
     }
 
@@ -1093,16 +1115,6 @@ impl OnboardingState {
             .filter(|model| self.connected.contains(&model.provider));
         self.model = kept
             .or_else(|| (self.connected.first()).and_then(|first| first.models().first().copied()));
-    }
-
-    pub fn account_changed(&mut self, account: Account) {
-        if let Account::In(_) = account {
-            if self.step == Step::Welcome && self.account != account {
-                self.step = Step::Browser;
-            }
-            self.sync = Some(SyncChoice::Email);
-        }
-        self.account = account;
     }
 
     pub fn browser_cue(&self, browser: Browser) -> String {
@@ -1131,7 +1143,14 @@ impl OnboardingState {
             .collect()
     }
 
+    fn clear_import(&mut self) {
+        self.import = ImportPhase::Idle;
+        self.brought = None;
+        self.favorites.clear();
+    }
+
     pub fn bring(&mut self, brought: Brought) {
+        self.favorites.clear();
         if !brought.favorites.is_empty() {
             self.favorites = (brought.favorites.iter().take(SEED_FAVORITES.len()))
                 .map(|name| Favorite {
@@ -1145,30 +1164,29 @@ impl OnboardingState {
 
     pub fn act(&mut self, action: &OnboardingAction) {
         match action {
-            OnboardingAction::Step(step) => self.step = *step,
-            OnboardingAction::SyncSignIn => {
-                self.sync = Some(SyncChoice::Email);
-                match self.account {
-                    Account::In(_) => self.step = Step::Browser,
-                    Account::Out | Account::Waiting => self.account = Account::Waiting,
+            OnboardingAction::Step(step) => {
+                if *step == Step::Welcome && self.importing() {
+                    self.clear_import();
                 }
+                self.step = *step;
             }
-            OnboardingAction::StartWithoutAccount => self.chose_sync(SyncChoice::NoAccount),
-            OnboardingAction::SelfHostedSync => self.chose_sync(SyncChoice::SelfHosted),
             OnboardingAction::ChooseBrowser(browser) => {
                 if self.browser != *browser && !self.importing() {
                     self.browser = *browser;
-                    self.import = ImportPhase::Idle;
-                    self.brought = None;
+                    self.clear_import();
                 }
             }
             OnboardingAction::Import(browser) => {
                 if !self.importing() && self.here(*browser) {
+                    self.clear_import();
                     self.browser = *browser;
                     self.import = ImportPhase::Importing { progress: 0. };
                 }
             }
-            OnboardingAction::SkipImport => self.step = Step::Material,
+            OnboardingAction::SkipImport => {
+                self.clear_import();
+                self.step = Step::Material;
+            }
             OnboardingAction::KeepFavorite(at, kept) => {
                 if let Some(favorite) = self.favorites.get_mut(*at) {
                     favorite.kept = *kept;
@@ -1180,6 +1198,9 @@ impl OnboardingState {
             OnboardingAction::AddressPill(address) => self.address = *address,
             OnboardingAction::NameSpace(name) => self.space = name.trim().to_string(),
             OnboardingAction::Connect(provider) => {
+                if !self.setup(*provider).available() {
+                    return;
+                }
                 if !self.added.contains(provider) {
                     self.added.push(*provider);
                 }
@@ -1215,7 +1236,10 @@ impl OnboardingState {
                     self.clock = Duration::ZERO;
                 }
             }
-            OnboardingAction::Mcp(on) => self.mcp = *on,
+            OnboardingAction::Mcp(on) => {
+                self.mcp = *on;
+                self.copied = false;
+            }
             OnboardingAction::CopyMcpConfig => {}
             OnboardingAction::McpMode(mode) => self.mcp_mode = *mode,
             OnboardingAction::Telemetry(on) => self.telemetry = *on,
@@ -1224,28 +1248,31 @@ impl OnboardingState {
         }
     }
 
-    fn chose_sync(&mut self, choice: SyncChoice) {
-        self.sync = Some(choice);
-        self.step = Step::Browser;
-    }
-
     pub fn importing(&self) -> bool {
         matches!(self.import, ImportPhase::Importing { .. })
     }
 
     pub fn animating(&self) -> bool {
+        if self.await_results {
+            return matches!(self.import, ImportPhase::Importing { progress } if progress < WAIT_FOR_IMPORT);
+        }
         self.importing() || matches!(self.cli, CliInstallState::Installing { .. })
     }
 
     pub fn advance(&mut self, dt: Duration) {
         if let ImportPhase::Importing { progress } = self.import {
             let progress = progress + dt.as_secs_f32() / IMPORT_TIME.as_secs_f32();
-            self.import = match progress >= 1. {
-                true => ImportPhase::Done,
-                false => ImportPhase::Importing { progress },
+            self.import = if self.await_results {
+                ImportPhase::Importing {
+                    progress: progress.min(WAIT_FOR_IMPORT),
+                }
+            } else if progress >= 1. {
+                ImportPhase::Done
+            } else {
+                ImportPhase::Importing { progress }
             };
         }
-        if let CliInstallState::Installing { .. } = self.cli {
+        if !self.await_results && matches!(self.cli, CliInstallState::Installing { .. }) {
             self.clock += dt;
             let step = (self.clock.as_millis() / CLI_LINE.as_millis()) as usize;
             self.cli = match step >= self.cli_lines().len() {
@@ -1263,33 +1290,21 @@ impl OnboardingState {
         }
     }
 
+    pub fn command_path(&self) -> &str {
+        self.cli_location
+            .as_deref()
+            .unwrap_or_else(|| self.os().cli_path())
+    }
+
     pub fn cli_lines(&self) -> Vec<String> {
-        let os = self.os();
-        let mut lines = vec![
-            format!("Linking woven {} to {}", self.config.version, os.cli_path()),
-            match os {
-                HostOs::Windows => format!("Adding {} to your user PATH", os.cli_dir()),
-                HostOs::MacOs | HostOs::Linux => {
-                    format!("Verifying PATH: {} is on it", os.cli_dir())
-                }
+        vec![
+            format!("Adding the command at {}", self.command_path()),
+            match self.mcp {
+                true => format!("{} · {}", self.mcp_mode.label(), self.mcp_mode.means()),
+                false => "Local MCP stays off until you turn it on".into(),
             },
-        ];
-        match self.mcp {
-            true => {
-                lines.push(format!(
-                    "Starting the local MCP socket in {} mode",
-                    self.mcp_mode.label()
-                ));
-                lines.push(format!(
-                    "MCP listening on {}: {}",
-                    os.mcp_socket(),
-                    self.mcp_mode.means()
-                ));
-            }
-            false => lines.push("Local MCP stays off until you turn it on".into()),
-        }
-        lines.push("Installed. Try: woven open wovenbrowser.com".into());
-        lines
+            "Check the installation in Settings → Developers.".into(),
+        ]
     }
 
     pub fn visible_cli_lines(&self) -> usize {
@@ -1301,21 +1316,21 @@ impl OnboardingState {
     }
 
     pub fn status_lines(&self) -> [(&'static str, String); 3] {
-        let os = self.os();
         [
             (
                 "cli",
                 match self.cli {
                     CliInstallState::Installed => {
-                        format!("{} ({})", os.cli_path(), self.config.version)
+                        format!("{} ({})", self.command_path(), self.config.version)
                     }
-                    _ => "not installed yet".into(),
+                    CliInstallState::Installing { .. } => "installing…".into(),
+                    CliInstallState::Ready => "not installed yet".into(),
                 },
             ),
             (
                 "mcp",
                 match self.mcp {
-                    true => format!("{} · listening", os.mcp_socket()),
+                    true => "external access enabled".into(),
                     false => "off".into(),
                 },
             ),
@@ -1349,23 +1364,28 @@ impl OnboardingState {
                 Some(model) => (model.label.into(), "default".into()),
                 None => ("No model".into(), "yet".into()),
             },
-            (self.vault.short().into(), "hands back".into()),
-            (
-                match self.cli {
-                    CliInstallState::Installed => "CLI & MCP",
-                    _ => "MCP",
+            match self.opened_vaults.last() {
+                Some(vault) => (vault.short().into(), "store opened".into()),
+                None => ("Password manager".into(), "skipped".into()),
+            },
+            match (self.cli, self.mcp) {
+                (CliInstallState::Installed, true) => {
+                    ("CLI & MCP".into(), self.mcp_mode.id().into())
                 }
-                .into(),
-                match self.mcp {
-                    true => self.mcp_mode.id().into(),
-                    false => "off".into(),
-                },
-            ),
+                (CliInstallState::Installed, false) => ("CLI installed".into(), "MCP off".into()),
+                (CliInstallState::Installing { .. }, _) => ("CLI".into(), "installing…".into()),
+                (_, true) => ("MCP".into(), self.mcp_mode.id().into()),
+                (_, false) => ("MCP".into(), "off".into()),
+            },
         ]
     }
 }
 
 pub trait OnboardingHost {
+    fn await_results(&self) -> bool {
+        false
+    }
+
     fn act(&self, action: &OnboardingAction, state: &OnboardingState, cx: &mut App);
 }
 
@@ -1412,7 +1432,8 @@ impl OnboardingView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let state = OnboardingState::new(config, os_dark(window));
+        let mut state = OnboardingState::new(config, os_dark(window));
+        state.await_results = host.await_results();
         let space_input = cx.new(|cx| {
             TextInput::new(DEFAULT_SPACE, cx).with_text(SharedString::from(state.space.clone()))
         });
@@ -1451,6 +1472,12 @@ impl OnboardingView {
     }
 
     pub fn act(&mut self, action: OnboardingAction, cx: &mut Context<Self>) {
+        if let OnboardingAction::Connect(provider) = &action
+            && (!self.state.setup(*provider).available()
+                || matches!(self.state.link(*provider), Link::In | Link::SigningIn))
+        {
+            return;
+        }
         self.state.act(&action);
         self.host.act(&action, &self.state, cx);
         cx.notify();
@@ -1700,7 +1727,7 @@ impl OnboardingView {
                             .disabled(true),
                         )
                     }
-                    ImportPhase::Done => div().child(go_on),
+                    ImportPhase::Done => div().child(skip).child(go_on),
                 }
             }
             Step::Passwords | Step::Cli => {
@@ -1941,9 +1968,14 @@ impl OnboardingView {
                             .font_weight(FontWeight::MEDIUM)
                             .child(self.space_input.clone()),
                     )
-                    .child(div().text_size(px(12.)).text_color(rgba(p.ink3)).child(said(
-                        "You can add as many Spaces as you like later from the sidebar or Stage Overview.",
-                    ))),
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgba(p.ink3))
+                            .child(said(
+                                "You can add as many Spaces as you like later from the sidebar.",
+                            )),
+                    ),
             )
     }
 
@@ -1970,8 +2002,10 @@ impl OnboardingView {
             let sign_in = match link {
                 Link::In => None,
                 Link::SigningIn => Some(said("Cancel")),
-                Link::Out => Some(said("Sign in")),
-                Link::Failed(_) => Some(said("Try again")),
+                Link::Failed(_) if state.setup(provider) == ProviderSetup::SignIn => {
+                    Some(said("Try again"))
+                }
+                Link::Out | Link::Failed(_) => Some(said(state.setup(provider).label())),
             };
             let named = match &sign_in {
                 Some(words) => SharedString::from(format!("{label}, {words}")),
@@ -2058,7 +2092,10 @@ impl OnboardingView {
             let at = provider as usize;
             let (color, mark) = provider.badge();
             let label = said(provider.label());
-            let named = format!("Sign in to {label}");
+            let setup = state.setup(provider);
+            let name = format!("woven-onboarding-add-provider-{at}");
+            let words = setup.label();
+            let named = format!("{label}, {words}");
             skin::button(
                 ("woven-onboarding-add-provider-pick", at),
                 p.ink,
@@ -2072,21 +2109,28 @@ impl OnboardingView {
                                 .flex_1()
                                 .min_w_0()
                                 .font_weight(FontWeight::MEDIUM)
-                                .child(label.clone()),
+                                .child(label.clone())
+                                .when(!setup.available(), |line| {
+                                    line.child(skin::marked(
+                                        sub_text(p, words),
+                                        name.clone(),
+                                        words.to_string(),
+                                    ))
+                                }),
                         )
-                        .child({
-                            let name = format!("woven-onboarding-add-provider-{at}");
-                            skin::marked(
+                        .when(setup.available(), |line| {
+                            line.child(skin::marked(
                                 face(p, Kind::Small, Kind::Small.shape())
                                     .flex_none()
-                                    .child(said("Sign in")),
+                                    .child(said(words)),
                                 name.clone(),
-                                name,
-                            )
+                                words.to_string(),
+                            ))
                         })
                 },
             )
             .aria_label(named)
+            .disabled(!setup.available())
             .on_press(self.click(OnboardingAction::Connect(provider), cx))
         });
         let options: Vec<_> = options.collect();
@@ -2339,7 +2383,7 @@ impl OnboardingView {
     fn cli_controls(&self, p: &'static Palette, cx: &mut Context<Self>) -> Div {
         let state = &self.state;
         let mono = self.mono();
-        let code = |words: &'static str| {
+        let code = |words: String| {
             div()
                 .font_family(mono.clone())
                 .text_size(px(11.5))
@@ -2409,12 +2453,10 @@ impl OnboardingView {
                     .gap_x(px(4.))
                     .text_size(px(12.5))
                     .text_color(rgba(p.ink2))
-                    .child(said("Adds"))
-                    .child(code("woven"))
-                    .child(said("to your PATH at"))
-                    .child(code(state.os().cli_path()))
-                    .child("."),
-            );
+                    .child(said("Command"))
+                    .child(code(state.command_path().to_owned())),
+            )
+            .when_some(state.cli_hint, |card, hint| card.child(sub_text(p, hint)));
         let mcp = card_btn(p, false)
             .child(
                 div()
@@ -2435,15 +2477,18 @@ impl OnboardingView {
                     .text_size(px(12.5))
                     .text_color(rgba(p.ink2))
                     .child(said(
-                        "Exposes woven’s local socket bridge for external coding agents.",
+                        "Allow the CLI and connected apps to use browser tools. Review access in Settings → Developers.",
                     )),
             )
             .child(div().mt(px(4.)).flex().child({
-                let words = said(match state.copied {
-                    true => "Copied",
-                    false => "Copy MCP config",
+                let words = said(match state.mcp_config {
+                    McpConfig::Ready if state.copied => "Copied",
+                    McpConfig::Ready => "Copy MCP config",
+                    McpConfig::Preparing => "Preparing…",
+                    McpConfig::Prepare => "Prepare MCP config",
+                    McpConfig::Failed => "Retry setup",
                 });
-                let live = state.mcp;
+                let live = state.mcp && state.mcp_config != McpConfig::Preparing;
                 button(
                     p,
                     "woven-onboarding-copy-mcp",
@@ -2457,7 +2502,10 @@ impl OnboardingView {
                 )
                 .disabled(!live)
                 .on_press(self.click(OnboardingAction::CopyMcpConfig, cx))
-            }));
+            }))
+            .when(state.mcp && state.mcp_config == McpConfig::Ready, |card| {
+                card.child(sub_text(p, "This config grants access. Paste it only into an app you trust."))
+            });
         div()
             .child(
                 div()
@@ -2493,54 +2541,24 @@ impl OnboardingView {
     fn welcome(&self, p: &'static Palette, room: gpui::Size<f32>, cx: &mut Context<Self>) -> Div {
         let state = &self.state;
         let stage_room = size(room.width - WELCOME_RAIL, room.height);
-        let sync_shape = Shape {
-            height: FIELD,
-            pad: 22.,
-            ..Kind::Primary.shape()
-        };
-        let (sync_words, sync_note, waiting) = match &state.account {
-            Account::Out => (
-                "Sign in to sync",
-                "Email code, Google, or passkey · end-to-end encrypted".to_string(),
-                false,
-            ),
-            Account::Waiting => (
-                "Waiting for sign-in…",
-                "Finish in the sign-in window. You can keep going; sync turns on once it's done."
-                    .to_string(),
-                true,
-            ),
-            Account::In(email) if email.is_empty() => {
-                ("Continue", "Signed in · sync is on".to_string(), false)
-            }
-            Account::In(email) => (
-                "Continue",
-                format!("Signed in as {email} · sync is on"),
-                false,
-            ),
-        };
-        let sync_words = said(sync_words);
-        let sync = shaped(
+        let label = said("Get started");
+        let start = shaped(
             p,
-            "woven-onboarding-sync",
-            sync_words.clone(),
-            match waiting {
-                true => Kind::Plain,
-                false => Kind::Primary,
+            "woven-onboarding-start",
+            label.clone(),
+            Kind::Primary,
+            Shape {
+                height: FIELD,
+                pad: 22.,
+                ..Kind::Primary.shape()
             },
-            sync_shape,
-            move |face| match waiting {
-                true => face.text_color(rgba(p.ink2)).child(sync_words.clone()),
-                false => face.child(sync_words.clone()).child(arrow(
-                    "icons/arrow-right.svg",
-                    14.,
-                    p.button_ink,
-                )),
+            move |face| {
+                face.child(label.clone())
+                    .child(arrow("icons/arrow-right.svg", 14., p.button_ink))
             },
         )
         .flex_1()
-        .disabled(waiting)
-        .on_press(self.click(OnboardingAction::SyncSignIn, cx));
+        .on_press(self.click(OnboardingAction::Step(Step::Browser), cx));
         let rail = div()
             .relative()
             .flex_none()
@@ -2590,46 +2608,8 @@ impl OnboardingView {
                     .flex()
                     .flex_col()
                     .gap(px(12.))
-                    .child(div().flex().child(sync))
-                    .child(sub_text(p, sync_note).mt(px(-4.)))
-                    .child(
-                        div()
-                            .mt(px(2.))
-                            .flex()
-                            .items_center()
-                            .gap(px(10.))
-                            .child({
-                                let words = said(match waiting {
-                                    true => "Keep going while you sign in",
-                                    false => "Start without an account",
-                                });
-                                button(
-                                    p,
-                                    "woven-onboarding-no-account",
-                                    words.clone(),
-                                    Kind::Plain,
-                                    move |face| face.child(words.clone()),
-                                )
-                                .flex()
-                                .flex_1()
-                                .on_press(self.click(OnboardingAction::StartWithoutAccount, cx))
-                            })
-                            .child({
-                                let words = said("Self-hosted sync");
-                                button(
-                                    p,
-                                    "woven-onboarding-self-hosted",
-                                    words.clone(),
-                                    Kind::Plain,
-                                    move |face| {
-                                        face.text_color(rgba(p.ink2))
-                                            .child(arrow("icons/database.svg", 14., p.ink2))
-                                            .child(words.clone())
-                                    },
-                                )
-                                .on_press(self.click(OnboardingAction::SelfHostedSync, cx))
-                            }),
-                    ),
+                    .child(div().flex().child(start))
+                    .child(sub_text(p, "Start locally. You can set up sync later in Settings → Devices.")),
             )
             .child(div().flex_1().min_h(px(24.)))
             .child(
@@ -2644,7 +2624,7 @@ impl OnboardingView {
                     .child(
                         div()
                             .text_size(px(12.))
-                            .child(said("End-to-end encrypted · Open source (GPL-3.0)")),
+                            .child(said("Open source (GPL-3.0)")),
                     )
                     .child(
                         div()
@@ -4599,26 +4579,21 @@ fn terminal_preview(state: &OnboardingState, mono: SharedString, width: f32) -> 
             .text_color(rgba(alpha(ink, a)))
             .child(said(words))
     };
-    let lines = state.cli_lines();
-    let shown = state.visible_cli_lines().min(lines.len());
-    let mut body: Vec<Div> = Vec::new();
-    if state.cli != CliInstallState::Ready {
-        body.push(command("woven install".into()));
-        body.extend(lines.into_iter().take(shown).map(|line| out(line, 0.78)));
-    }
-    if !matches!(state.cli, CliInstallState::Installing { .. }) {
-        body.push(command("woven status".into()).when(!body.is_empty(), |line| line.mt(px(8.))));
+    let mut body = vec![command("Browser access".into())];
+    body.extend(
+        state
+            .status_lines()
+            .into_iter()
+            .map(|(what, value)| out(format!("{what:<10} {value}"), 0.78)),
+    );
+    if !state.await_results && matches!(state.cli, CliInstallState::Installing { .. }) {
         body.extend(
             state
-                .status_lines()
+                .cli_lines()
                 .into_iter()
-                .map(|(what, value)| out(format!("{what:<10} {value}"), 0.78)),
+                .take(state.visible_cli_lines())
+                .map(|line| out(line, 0.78)),
         );
-    }
-    let space = state.space_name().to_string();
-    if state.cli == CliInstallState::Installed {
-        body.push(command(format!("woven open https://{HOME} --space {space}")).mt(px(8.)));
-        body.push(out(format!("opened a tab in {space}"), 0.55));
     }
     div()
         .w(px(width))
@@ -4644,7 +4619,7 @@ fn terminal_preview(state: &OnboardingState, mono: SharedString, width: f32) -> 
                         .justify_between()
                         .text_size(px(11.5))
                         .text_color(rgba(alpha(ink, 0.48)))
-                        .child(said(format!("Terminal · {}", os.shell())))
+                        .child(said("Developer setup"))
                         .child(said(state.mcp_mode.label())),
                 )
                 .child(
@@ -4848,7 +4823,7 @@ mod tests {
 
     #[test]
     fn the_cli_lands_where_each_os_keeps_user_binaries() {
-        assert_eq!(HostOs::MacOs.cli_path(), "/usr/local/bin/woven");
+        assert_eq!(HostOs::MacOs.cli_path(), "~/.local/bin/woven");
         assert_eq!(HostOs::Linux.cli_path(), "~/.local/bin/woven");
         assert_eq!(
             HostOs::Windows.cli_path(),
@@ -4861,7 +4836,7 @@ mod tests {
                 state.install_action(),
                 OnboardingAction::InstallCli {
                     path: os.cli_path(),
-                    mcp: true,
+                    mcp: false,
                     mode: McpMode::ReadOnly
                 }
             );
@@ -4873,6 +4848,12 @@ mod tests {
     fn external_access_starts_read_only() {
         let state = state(HostOs::MacOs);
         assert_eq!(state.mcp_mode, McpMode::ReadOnly);
+        assert!(!state.mcp);
+        assert_eq!(
+            state.summary()[2],
+            ("Password manager".into(), "skipped".into())
+        );
+        assert_eq!(state.summary()[3], ("MCP".into(), "off".into()));
         assert_eq!(
             state.status_lines()[2].1,
             "read-only (activity log enabled)"
@@ -4964,6 +4945,39 @@ mod tests {
     }
 
     #[test]
+    fn live_setup_waits_for_results_and_clears_the_preview_on_skip_or_change() {
+        let mut state = state(HostOs::Linux);
+        state.await_results = true;
+        state.detected = vec![detected(Browser::Chrome, &["Default"])];
+        state.act(&OnboardingAction::Import(Browser::Chrome));
+        state.act(&state.install_action());
+        state.advance(Duration::from_secs(30));
+        assert!(state.importing());
+        assert!(!state.animating());
+        assert!(matches!(state.cli, CliInstallState::Installing { .. }));
+        state.act(&OnboardingAction::SkipImport);
+        assert_eq!(state.import, ImportPhase::Idle);
+        assert_eq!(state.step, Step::Material);
+        for action in [
+            OnboardingAction::SkipImport,
+            OnboardingAction::ChooseBrowser(Browser::Firefox),
+        ] {
+            state.import = ImportPhase::Done;
+            state.bring(Brought {
+                spaces: Vec::new(),
+                tabs: Vec::new(),
+                note: None,
+                favorites: vec!["Seed catalog".into()],
+            });
+            assert_eq!(state.kept_favorites(), ["Seed catalog"]);
+            state.act(&action);
+            assert!(state.brought.is_none());
+            assert!(state.kept_favorites().is_empty());
+            assert_eq!(state.import, ImportPhase::Idle);
+        }
+    }
+
+    #[test]
     fn browser_cards_count_what_this_machine_has_then_what_came_over() {
         let mut state = state(HostOs::MacOs);
         assert_eq!(state.browser_cue(Browser::Safari), "Not on this machine");
@@ -5018,7 +5032,7 @@ mod tests {
         assert_eq!(state.opened_vaults, [Vault::KeePassXc]);
         assert_eq!(
             state.summary()[2],
-            ("KeePassXC".to_string(), "hands back".to_string())
+            ("KeePassXC".to_string(), "store opened".to_string())
         );
     }
 
@@ -5029,13 +5043,14 @@ mod tests {
             (state.cli, state.visible_cli_lines()),
             (CliInstallState::Ready, 0)
         );
+        state.act(&OnboardingAction::Mcp(true));
         state.act(&OnboardingAction::McpMode(McpMode::Guard));
         state.act(&state.install_action());
         assert_eq!(state.cli, CliInstallState::Installing { step: 0 });
         assert_eq!(state.visible_cli_lines(), 1);
         let lines = state.cli_lines();
-        assert!(lines.iter().any(|line| line.contains("Guard mode")));
-        assert!(lines.iter().any(|line| line.contains("~/.woven/mcp.sock")));
+        assert!(lines.iter().any(|line| line.contains("Guard")));
+        assert_eq!(state.status_lines()[1].1, "external access enabled");
         let mut seen = vec![1];
         for _ in 0..lines.len() * 2 {
             run(&mut state, CLI_LINE / 2);
@@ -5052,7 +5067,7 @@ mod tests {
         let mut off = self::state(HostOs::Windows);
         off.act(&OnboardingAction::Mcp(false));
         assert!(off.cli_lines().iter().all(|line| !line.contains("socket")));
-        assert!(off.cli_lines()[1].contains("user PATH"));
+        assert!(off.cli_lines()[0].contains("%LOCALAPPDATA%"));
         assert_eq!(off.status_lines()[1].1, "off");
     }
 
@@ -5080,31 +5095,18 @@ mod tests {
         assert_eq!(Effort::High.next(), Effort::Low);
     }
 
-    #[test]
-    fn sync_sign_in_waits_for_the_account_before_moving_on() {
-        let mut state = state(HostOs::MacOs);
-        state.act(&OnboardingAction::SyncSignIn);
-        assert_eq!(state.step, Step::Welcome, "nothing pretends it's done");
-        assert_eq!(state.account, Account::Waiting);
-        state.account_changed(Account::Waiting);
-        assert_eq!(state.step, Step::Welcome);
-        state.account_changed(Account::In("mara@studio.example".into()));
+    #[gpui::test]
+    fn welcome_opens_import_without_signing_in(cx: &mut TestAppContext) {
+        let (view, host, cx) = driven(cx, HostOs::MacOs, Step::Welcome);
+        let words = drawn(&view, cx);
+        assert!(!has(&words, "Sign in to sync"));
+        assert!(!has(&words, "Start without an account"));
+        click(cx, "woven-onboarding-start");
         assert_eq!(
-            (state.step, state.sync),
-            (Step::Browser, Some(SyncChoice::Email))
+            view.read_with(cx, |view, _| view.state().step),
+            Step::Browser
         );
-        let mut skipped = self::state(HostOs::MacOs);
-        skipped.act(&OnboardingAction::SyncSignIn);
-        skipped.act(&OnboardingAction::StartWithoutAccount);
-        assert_eq!(skipped.step, Step::Browser, "waiting never blocks");
-        skipped.act(&OnboardingAction::Step(Step::Material));
-        skipped.account_changed(Account::In(String::new()));
-        assert_eq!(
-            skipped.step,
-            Step::Material,
-            "a late sign-in doesn't move you"
-        );
-        assert_eq!(skipped.sync, Some(SyncChoice::Email));
+        assert_eq!(host.actions.take(), [OnboardingAction::Step(Step::Browser)]);
     }
 
     #[test]
@@ -5146,6 +5148,22 @@ mod tests {
         assert_eq!(state.addable_providers(), [Provider::OpenAi]);
         state.linked(Provider::Antigravity, Link::In);
         assert_eq!(state.models()[3].label, "Gemini 4 Neon");
+    }
+
+    #[test]
+    fn unavailable_providers_cannot_start_a_login_or_select_a_model() {
+        let mut state = state(HostOs::Linux);
+        state.provider_setup[Provider::Anthropic as usize] =
+            ProviderSetup::Unavailable("Needs a sandbox");
+        state.act(&OnboardingAction::AddProvider);
+        state.act(&OnboardingAction::Connect(Provider::Anthropic));
+        assert!(state.adding);
+        assert!(state.shown_providers().is_empty());
+        assert_eq!(state.link(Provider::Anthropic), Link::Out);
+        assert!(state.model.is_none());
+        state.provider_setup[Provider::Anthropic as usize] = ProviderSetup::Install;
+        state.act(&OnboardingAction::Connect(Provider::Anthropic));
+        assert_eq!(state.link(Provider::Anthropic), Link::SigningIn);
     }
 
     #[test]
@@ -5202,17 +5220,10 @@ mod tests {
     }
 
     #[test]
-    fn welcome_choices_all_move_on_and_telemetry_starts_off() {
-        for (action, sync) in [
-            (OnboardingAction::StartWithoutAccount, SyncChoice::NoAccount),
-            (OnboardingAction::SelfHostedSync, SyncChoice::SelfHosted),
-        ] {
-            let mut state = state(HostOs::Linux);
-            assert!(!state.telemetry, "telemetry is opt-in");
-            state.act(&action);
-            assert_eq!((state.step, state.sync), (Step::Browser, Some(sync)));
-        }
+    fn onboarding_keeps_telemetry_off_until_chosen() {
         let mut state = state(HostOs::Linux);
+        state.act(&OnboardingAction::Step(Step::Browser));
+        assert!(!state.telemetry, "telemetry is opt-in");
         state.act(&OnboardingAction::Telemetry(true));
         assert!(state.telemetry);
     }
@@ -5343,7 +5354,7 @@ mod tests {
         );
         cx.simulate_keystrokes("tab");
         cx.run_until_parked();
-        assert_eq!(focused(cx), Some((Role::Button, "Sign in to sync".into())));
+        assert_eq!(focused(cx), Some((Role::Button, "Get started".into())));
     }
 
     #[gpui::test]
@@ -5351,11 +5362,9 @@ mod tests {
         let (view, host, cx) = open(cx, HostOs::MacOs);
         let words = drawn(&view, cx);
         for expected in [
-            "Sign in to sync",
-            "Email code, Google, or passkey · end-to-end encrypted",
-            "Start without an account",
-            "Self-hosted sync",
-            "End-to-end encrypted · Open source (GPL-3.0)",
+            "Get started",
+            "Start locally. You can set up sync later in Settings → Devices.",
+            "Open source (GPL-3.0)",
             "woven 0.4.1",
             "woven",
             "01 / 07",
@@ -5498,11 +5507,11 @@ mod tests {
         });
         let words = drawn(&view, cx);
         for expected in [
-            "Copy MCP config",
+            "Prepare MCP config",
             "External access default",
             "Every external action is logged",
-            "Terminal · zsh",
-            "woven status",
+            "Developer setup",
+            "Browser access",
         ] {
             assert!(has(&words, expected), "{expected}");
         }

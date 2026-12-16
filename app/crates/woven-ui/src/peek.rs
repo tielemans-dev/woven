@@ -289,7 +289,7 @@ impl Focusable for PeekView {
 
 impl Render for PeekView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = theme_of(window);
+        let theme = theme_of(window, cx);
         let viewport = window.viewport_size();
         let height = match self.page_height > 0. {
             true => self.page_height,

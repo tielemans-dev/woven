@@ -114,6 +114,9 @@ impl AgentTool for PageLog {
         } = called;
         let tab = self.tab;
         let Err(refused) = agents.may_act(agent, tab, "read_page", cx) else {
+            let mut act = act_of(agent, *connection, called.id, tab, reply.clone());
+            act.action = tools::PAGE_LOG_FAILED;
+            agents.read_or_stop(act, cx)?;
             return Some(self);
         };
         let site = site(&agents.browser.tab(tab, cx).url);
@@ -319,7 +322,16 @@ impl AgentTool for RunSteps {
         Some(RunSteps { tab, steps, show })
     }
 
-    fn check(self, _: &mut Agents, _: &Called, _: &mut Context<Agents>) -> Option<Self> {
+    fn check(self, agents: &mut Agents, called: &Called,cx: &mut Context<Agents>) -> Option<Self> {
+        for step in &self.steps {
+            let action=step["action"].as_str()?;
+            if let Some(reason)=agents.block_batch(action){
+                agents.note_on(&called.agent,called.connection,"Tool policy","",action,reason);
+                let _=called.reply.send(ToolResult::error(reason));
+                cx.notify();
+                return None;
+            }
+        }
         Some(self)
     }
 
@@ -373,6 +385,10 @@ impl AgentTool for Upload {
         let tab = self.tab;
         let host = site(&agents.browser.tab(tab, cx).url);
         let Err(refused) = agents.may_act(agent, tab, "upload", cx) else {
+            let mut act = act_of(agent, *connection, called.id, tab, reply.clone());
+            act.action = "upload";
+            act.what = format!("choose files on {host}");
+            agents.read_or_stop(act, cx)?;
             return Some(self);
         };
         let logged = agents.log_words(tab, &refused.why, cx);
@@ -382,7 +398,7 @@ impl AgentTool for Upload {
         None
     }
 
-    fn run(self, agents: &mut Agents, called: Called, _: &mut Context<Agents>) {
+    fn run(self, agents: &mut Agents, called: Called, cx: &mut Context<Agents>) {
         let Called {
             id: call,
             agent,
@@ -420,6 +436,9 @@ impl AgentTool for Upload {
         let mut act = act_of(agent, connection, call, tab, reply);
         (act.action, act.page, act.element) = ("upload", PageAction::FileField, node);
         act.give = give;
+        let space = agents.browser.space_of(tab, cx);
+        act.upload_scope = Some((space, agents.browser.space_profile(space)));
+        act.url = agents.browser.tab(tab, cx).url.to_string();
         agents.in_flight.describing.insert(request, act);
         agents.act_in_page(agent, tab, request, PageAction::FileField, node, "");
     }
@@ -447,6 +466,10 @@ impl AgentTool for ReadFile {
             reply,
             ..
         } = called;
+        if called.tool != "read_file" {
+            let _ = reply.send(ToolResult::error("Open the folder review in Ask before editing a file."));
+            return;
+        }
         agents.read_file(&agent, connection, id, &arguments, reply, cx)
     }
 }
@@ -599,7 +622,7 @@ impl Agents {
         let host = site(&self.browser.tab(tab, cx).url);
         if at.is_none() && tools::POSITION.contains(&tool) {
             let by = (agent, connection, call, tool, tab);
-            return self.point(by, arguments, show, reply);
+            return self.point(by, arguments, show, reply, cx);
         }
         let string = |name: &str| {
             arguments
@@ -640,6 +663,7 @@ impl Agents {
         };
         let mut risk = None;
         let mut sends = false;
+        let edited = self.unkept.edits(tab).any();
         let sensitive = self.sensitive_why(&act, &host, cx).is_some();
         match tool {
             "navigate" => {
@@ -802,10 +826,13 @@ impl Agents {
                         });
                         Some(pressing.why)
                     }
-                    None => (enter.then(|| page::risk(&host, "send", false, sensitive))).flatten(),
+                    None if enter => page::risk(&host, "submit", false, sensitive)
+                        .or_else(|| outline.is_none_or(|o| o.unclear_key("Enter", element.as_ref(), true))
+                            .then_some(page::UNVERIFIED_FORM)),
+                    None => None,
                 };
                 match &element {
-                    Some(element) => self.unshown(&mut act, element, tab),
+                    Some(element) => self.unshown(&mut act, element, tab, cx),
                     None => {
                         self.unkept.mark(tab);
                         act.asks.clear();
@@ -841,7 +868,7 @@ impl Agents {
                 risk = page::risk(&host, &element.name, message, sensitive)
                     .or_else(|| page::risk(&host, &option, message, sensitive));
                 self.unkept.entered(tab, &act.field);
-                self.unshown(&mut act, element, tab);
+                self.unshown(&mut act, element, tab, cx);
                 act.text = option;
             }
             "press_key" => {
@@ -872,8 +899,14 @@ impl Agents {
                         Some(pressing.why)
                     }
                     None => (key == "Enter")
-                        .then(|| page::risk(&host, "send", false, sensitive))
-                        .flatten(),
+                        .then(|| page::risk(&host, "submit", false, sensitive))
+                        .flatten().or_else(|| {
+                            let uncertain = outline.map_or(
+                                key == "Enter" && edited,
+                                |o| o.unclear_key(&key, None, edited),
+                            );
+                            uncertain.then_some(page::UNVERIFIED_FORM)
+                        }),
                 };
                 act.text = key;
             }
@@ -897,6 +930,15 @@ impl Agents {
                 };
             }
         }
+        if risk.is_none() && let Some(at) = at.as_ref()
+            && at.found.iter().any(|hit| hit.as_ref().is_none_or(|e| e.name.trim().is_empty()))
+            && (tool == "type_at" || edited || sensitive || self.outlines.get(&tab).is_none_or(|o| o.needs_named_target(&host)))
+            && self.sensitive_page(&act, cx).is_none()
+            && (self.entry_tier(agent, connection, tab).allows(crate::agents::tier::Why::Act)
+                || self.said_always(agent,&host,crate::agents::tier::Why::Act))
+        {
+            return self.refuse(act,&host,Refused::new("This control could not be identified safely. Use a named control or hand the tab to the user."),cx);
+        }
         if sends
             && risk != Some(page::ORDER)
             && self
@@ -905,7 +947,7 @@ impl Agents {
         {
             risk = Some(FENCED);
         }
-        if matches!(act.action, "snapshot" | "screenshot" | "scroll") {
+        if matches!(act.action, "snapshot" | "screenshot" | "scroll" | "back" | "forward") {
             let Some(looked) = self.read_or_stop(act, cx) else {
                 return;
             };
@@ -925,6 +967,7 @@ impl Agents {
                 act.fenced = Fenced::Open(entry);
                 Some(FENCED)
             }
+            None if self.said_never(&act.agent, site) => Some(page::SENSITIVE),
             None => (self.sensitive_why(act, site, cx)).map(|_| page::SENSITIVE),
         }
     }

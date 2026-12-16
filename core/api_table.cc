@@ -40,6 +40,13 @@ const bc_api* bc_get_api(uint32_t* size) {
       .agent_use_page_tool = &browser_core::api::AgentUsePageTool,
       .restore_pinned_urls = &browser_core::api::RestorePinnedUrls,
       .set_restore_pinned_urls = &browser_core::api::SetRestorePinnedUrls,
+      .tab_split_layout = &browser_core::api::TabSplitLayout,
+      .tab_set_split_layout = &browser_core::api::TabSetSplitLayout,
+      .tab_split_beside = &browser_core::api::TabSplitBeside,
+      .tab_menu_selection = &browser_core::api::TabMenuSelection,
+      .page_protections = []() -> uint32_t {
+        return BC_PAGE_SIGN_IN_DOCUMENT | BC_PAGE_ARCHIVE_KEEPS_EDITS;
+      },
   };
   if (size) {
     *size = sizeof(kApi);

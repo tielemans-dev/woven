@@ -185,19 +185,21 @@ void Wipe(Logins& logins) {
   }
 }
 
-void FillWhenReady(base::WeakPtr<content::WebContents> contents,
+void FillWhenReady(content::WeakDocumentPtr document,
                    GURL url,
                    int64_t password_field,
                    std::optional<std::pair<std::u16string, std::u16string>> given,
                    SignInFilled filled) {
-  content::RenderFrameHost* frame = contents ? contents->GetPrimaryMainFrame() : nullptr;
-  Profile* profile = contents ? Profile::FromBrowserContext(contents->GetBrowserContext()) : nullptr;
+  content::RenderFrameHost* frame = document.AsRenderFrameHostIfValid();
+  Profile* profile = frame && frame->IsInPrimaryMainFrame()
+                         ? Profile::FromBrowserContext(frame->GetBrowserContext())
+                         : nullptr;
   Passwords* passwords = profile ? Passwords::Of(profile) : nullptr;
   auto* driver =
       frame ? password_manager::ContentPasswordManagerDriver::GetForRenderFrameHost(frame) : nullptr;
-  const std::optional<SignInForm> form =
-      driver && frame->GetLastCommittedURL() == url ? SignInFormOf(frame, password_field)
-                                                    : std::nullopt;
+  const std::optional<SignInForm> form = profile && driver && frame->GetLastCommittedURL() == url
+                                             ? SignInFormOf(frame, password_field)
+                                             : std::nullopt;
   Logins logins;
   if (form && given) {
     logins.push_back(std::move(*given));
@@ -228,31 +230,27 @@ void FillWhenReady(base::WeakPtr<content::WebContents> contents,
     fields.push_back(static_cast<int64_t>(field.value()));
   }
   const auto each = base::BarrierCallback<bool>(
-      fills.size(),
-      base::BindOnce(
-          [](base::WeakPtr<content::WebContents> contents, std::vector<int64_t> fields,
-             SignInFilled filled, std::vector<bool> done) {
-            if (contents && std::ranges::all_of(done, std::identity())) {
-              std::move(filled).Run(std::move(fields), false);
-              return;
-            }
-            if (!contents) {
-              std::move(filled).Run({}, false);
-              return;
-            }
-            EmptySignIn(contents.get(), std::move(fields),
-                        base::BindOnce(
-                            [](SignInFilled filled, bool) { std::move(filled).Run({}, false); },
-                            std::move(filled)));
-          },
-          contents, std::move(fields), std::move(filled)));
+      fills.size(), base::BindOnce(
+                        [](content::WeakDocumentPtr document, std::vector<int64_t> fields,
+                           SignInFilled filled, std::vector<bool> done) {
+                          auto* frame = document.AsRenderFrameHostIfValid();
+                          if (frame && frame->IsInPrimaryMainFrame() &&
+                              std::ranges::all_of(done, std::identity())) {
+                            std::move(filled).Run(std::move(fields), false);
+                            return;
+                          }
+                          EmptySignIn(document, std::move(fields),
+                                      base::BindOnce([](SignInFilled filled,
+                                                        bool) { std::move(filled).Run({}, false); },
+                                                     std::move(filled)));
+                        },
+                        document, std::move(fields), std::move(filled)));
   for (auto& [field, value] : fills) {
     driver->FillField(field, value, autofill::FieldPropertiesFlags::kAutofilledOnUserTrigger,
                       mojo::WrapCallbackWithDefaultInvokeIfNotRun(base::OnceCallback<void(bool)>(each), false));
     std::fill(value.begin(), value.end(), u'\0');
   }
 }
-
 }
 
 bool IsAgentTab(content::WebContents* contents) {
@@ -324,16 +322,17 @@ void FillSignIn(content::WebContents* contents,
     std::move(once).Run({}, false);
     return;
   }
-  passwords->WhenReady(base::BindOnce(&FillWhenReady, contents->GetWeakPtr(), url, password_field,
-                                      std::move(login), std::move(once)));
+  passwords->WhenReady(base::BindOnce(&FillWhenReady, frame->GetWeakDocumentPtr(), url,
+                                      password_field, std::move(login), std::move(once)));
 }
 
-void EmptySignIn(content::WebContents* contents,
+void EmptySignIn(content::WeakDocumentPtr document,
                  std::vector<int64_t> fields,
                  base::OnceCallback<void(bool left)> emptied) {
-  auto* driver = contents ? password_manager::ContentPasswordManagerDriver::GetForRenderFrameHost(
-                                contents->GetPrimaryMainFrame())
-                          : nullptr;
+  auto* frame = document.AsRenderFrameHostIfValid();
+  auto* driver = frame && frame->IsInPrimaryMainFrame()
+                     ? password_manager::ContentPasswordManagerDriver::GetForRenderFrameHost(frame)
+                     : nullptr;
   if (!driver || fields.empty()) {
     std::move(emptied).Run(false);
     return;

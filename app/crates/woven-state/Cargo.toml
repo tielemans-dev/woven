@@ -6,6 +6,7 @@ publish = false
 license.workspace = true
 
 [dependencies]
+url = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [dev-dependencies]

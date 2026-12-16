@@ -58,6 +58,7 @@ incremental = false
 opt-level = 1
 
 [features]
+codex-fixture = ["woven-agents/codex-fixture"]
 prod = ["woven-core-ffi/prod", "woven-agents/prod"]
 rework = ["prod", "woven-core-ffi/rework", "woven-agents/rework"]
 
@@ -77,10 +78,13 @@ unicode-properties = { version = "0.1", default-features = false, features = ["g
 unicode-security = "0.1"
 unicode-normalization = "0.1"
 emojis = "0.9"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 futures = "0.3"
 getrandom = "0.3"
+ring = "0.17"
 sha2 = "0.10"
+notify = "9"
 plist = { version = "1", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 fancy-regex = "0.14"
@@ -92,6 +96,8 @@ lyon = "1.0"
 tiny-skia = "0.11"
 rusqlite = { version = "0.41", features = ["bundled"] }
 pulldown-cmark = { version = "0.13", default-features = false }
+roxmltree = "0.21"
+zip = { version = "9.1", default-features = false, features = ["deflate-flate2"] }
 ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 
 [target.'cfg(unix)'.dependencies]
@@ -122,6 +128,7 @@ gpui_wgpu = { path = ".deps/zed/crates/gpui_wgpu" }
 zbus = { version = "5.13", default-features = false, features = ["async-io"] }
 futures-lite = "2"
 async-io = "2"
+async-process = "2"
 x11rb = { version = "0.13", features = ["xkb", "randr", "xtest", "shape"] }
 wayland-client = "0.31"
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }

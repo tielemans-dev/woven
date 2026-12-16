@@ -6,6 +6,10 @@ page='data:text/html,<title>loading</title>
 requestAnimationFrame(() => setTimeout(() => document.title = "ready"));
 text.oninput = () => document.title = "value " + text.value;
 addEventListener("keydown", e => {
+  if ((e.metaKey || e.ctrlKey) && e.key == "s") {
+    e.preventDefault();
+    document.title = "page saw save";
+  }
   if (e.key == "Escape") document.title = "page saw escape";
 });
 </script>'
@@ -21,6 +25,40 @@ for _ in $(seq 3000); do
   kill -0 "$pid" 2>/dev/null || fail "the app exited"
   sleep 0.005
 done
+if [ "$(uname)" = Darwin ] && [ -n "${HEADLESS_STAGE_DISPLAY:-}" ]; then
+  await_load
+  await '^browser: title [0-9]* ready$' || fail "the staged page didn't draw"
+  send pagekey on
+  send click $page_point
+  [ "$active" = 0 ] || fail "the staged window stole desktop focus"
+  [ "$focus" = RenderWidgetHostViewCocoa ] || fail "the staged page lost focus to $focus"
+  send ime on
+  send type nihongo
+  expect '^browser: title [0-9]* value nihongo$' "the page didn't compose"
+  send key space
+  expect '^browser: title [0-9]* value 日本語$' "the page didn't convert"
+  send key return
+  send type ab
+  expect '^browser: title [0-9]* value 日本語ab$' "return didn't commit the composition"
+  send key escape
+  expect '^browser: title [0-9]* value 日本語$' "escape didn't cancel just the second composition"
+  send ime off
+  send insert שלום
+  expect '^browser: title [0-9]* value 日本語שלום$' "the page didn't receive Hebrew after composing"
+  send pagekey off
+  send keydown t once cmd
+  expect '^browser: ui2 field shown ' "⌘T didn't open One Field from the staged page"
+  send keydown t repeat cmd
+  send keyup t once cmd
+  send key escape
+  expect '^browser: ui2 modal hidden$' "escape didn't close One Field"
+  [ "$(grep -c '^browser: ui2 field shown ' "$log")" = 1 ] || fail "a repeated ⌘T opened One Field twice"
+  [ "$active" = 0 ] || fail "the stage took desktop focus"
+  post quit
+  exited
+  echo "ok: Japanese commit and cancel, Hebrew input and ⌘T repeat on a hidden Mac display."
+  exit 0
+fi
 send key t cmd
 if [ "$active" = 1 ]; then
   expect '^browser: ui2 field shown ' "⌘T as the window came on screen didn't open One Field"
@@ -46,6 +84,16 @@ fi
 send type abc
 expect '^browser: title [0-9]* value abc$' "typing didn't reach the focused page"
 
+# Editors often claim Save. The sidebar must respond to the first press and leave typing here.
+for mode in expanded collapsed; do
+  send key s cmd
+  expect '^browser: command toggle-sidebar via \(page\|ui\)$' "⌘S didn't toggle the sidebar"
+  send state
+  expect "\"rail_mode\":\"$mode\"" "⌘S didn't leave the sidebar $mode"
+  [ "$focus" = RenderWidgetHostViewCocoa ] || fail "⌘S moved focus from the editor to $focus"
+done
+! grep -q '^browser: title [0-9]* page saw save$' "$log" || fail "⌘S reached the editor"
+
 send key t cmd
 expect '^browser: command new-tab via \(page\|ui\)$' "⌘T with the page focused didn't run New Tab"
 field_keyboard "⌘T with the page focused didn't give One Field the keyboard"
@@ -60,6 +108,40 @@ expect '^browser: title [0-9]* value abcd$' \
   "the page didn't take the keyboard back after escape, or One Field's text reached it: $(grep '^browser: title [0-9]* value ' "$log" | tail -1)"
 ! grep -q '^browser: title [0-9]* page saw escape$' "$log" ||
   fail "escape in One Field reached the page"
+
+if [ "$(uname)" = Darwin ]; then
+  # A click in the separate rail panel sends subsequent shortcuts through GPUI.
+  send clickid woven-sheet-pin
+  send key t cmd
+  field_keyboard "⌘T after clicking the sidebar didn't open One Field"
+  send state
+  expect '"key_window":"modal"' "the sidebar kept the keyboard after ⌘T"
+  send key escape
+  expect '^browser: ui2 modal hidden$' "One Field stayed open over the sidebar"
+  send key s cmd
+  send state
+  expect '"rail_mode":"collapsed"' "⌘S didn't collapse the sidebar again"
+
+  send run Site Controls
+  expect '^browser: ui2 site controls ' "Site Controls didn't open"
+  send key escape
+  send state
+  expect '"key_window":"browser"' "Site Controls kept the keyboard after Escape"
+  send type e
+  expect '^browser: title [0-9]* value abcde$' "typing didn't resume in the page after Site Controls"
+
+  send clickid woven-space-chip
+  await '^browser: menu window at ' || fail "the Space picker didn't appear"
+  send state
+  expect '"key_window":"menu"' "the Space picker didn't take focus"
+  send key t cmd
+  field_keyboard "the Space picker swallowed ⌘T"
+  expect '^browser: menu window hidden$' "the Space picker stayed open after ⌘T"
+  send state
+  expect '"key_window":"modal"' "the closing Space picker took the keyboard back"
+  send key escape
+  expect '^browser: ui2 modal hidden$' "One Field stayed open after Escape"
+fi
 
 send key l cmd
 expect '^browser: command edit-url via \(page\|ui\)$' "⌘L with the page focused didn't run Edit URL"

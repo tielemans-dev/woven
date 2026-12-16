@@ -11,6 +11,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/single_thread_task_runner.h"
 #include "browser_core/agent_space_page.h"
+#include "browser_core/api_internal.h"
 #include "browser_core/host.h"
 #include "browser_core/tab.h"
 #include "browser_core/tile.h"
@@ -19,6 +20,7 @@
 #include "build/build_config.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "components/renderer_context_menu/render_view_context_menu_base.h"
+#include "content/public/browser/browser_context.h"
 #include "content/public/browser/context_menu_params.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
@@ -163,6 +165,31 @@ void PageMenu::Report(bc_id window, double x, double y) {
     items.push_back({row.command, row.title.c_str(), row.parent, row.enabled, row.checked});
   }
   Host().tab_page_menu(Host().context, window, tab_, x, y, items.data(), items.size());
+}
+
+size_t PageMenu::Selection(bc_id tab, char* out, size_t capacity) {
+  const PageMenu* menu = Current().get();
+  if (!menu || !menu->open_ || menu->tab_ != tab) {
+    return 0;
+  }
+  const auto& params = menu->menu_->params();
+  auto* contents = menu->web_contents();
+  if (!contents || contents->GetBrowserContext()->IsOffTheRecord() || params.is_editable ||
+      !params.page_url.SchemeIsHTTPOrHTTPS() || params.page_url != contents->GetLastCommittedURL() ||
+      params.frame_url != params.page_url ||
+      contents->GetFocusedFrame() != contents->GetPrimaryMainFrame() ||
+      params.selection_text.empty() || params.selection_text.size() > 65536) {
+    return 0;
+  }
+  std::string text = base::UTF16ToUTF8(params.selection_text);
+  if (text.size() > 65536 || text.find('\0') != std::string::npos) {
+    return 0;
+  }
+  return api::CopyString(text, out, capacity);
+}
+
+size_t api::TabMenuSelection(bc_id tab, char* out, size_t capacity) {
+  return PageMenu::Selection(tab, out, capacity);
 }
 
 void PageMenu::Close(bc_id tab, int command) {

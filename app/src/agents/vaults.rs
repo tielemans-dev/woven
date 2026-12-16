@@ -117,10 +117,11 @@ pub fn look_up(vaults: &[Vault], profile: &str, page: &str) -> Option<Login> {
     let page = Url::parse(page)
         .ok()
         .filter(|page| page.scheme() == "https")?;
-    vaults.iter().find_map(|vault| match vault {
-        Vault::OnePassword => one_password(&page),
-        Vault::Bitwarden => bitwarden(profile, &page),
-    })
+    match vaults {
+        [Vault::OnePassword] => one_password(&page),
+        [Vault::Bitwarden] => bitwarden(profile, &page),
+        _ => None,
+    }
 }
 
 fn one_password(page: &Url) -> Option<Login> {
@@ -387,9 +388,10 @@ mod tests {
     }
 
     #[test]
-    fn only_https_pages_are_looked_up() {
+    fn only_https_pages_with_one_chosen_manager_are_looked_up() {
         assert!(look_up(&[Vault::Bitwarden], "Default", "http://app.example.com/").is_none());
         assert!(look_up(&[], "Default", "https://app.example.com/").is_none());
+        assert!(look_up(&Vault::ALL, "Default", "https://app.example.com/").is_none());
     }
 
     #[test]

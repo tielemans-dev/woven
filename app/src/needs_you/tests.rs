@@ -96,7 +96,9 @@ fn follow_cards(cards: &[Card], cx: &mut TestAppContext) {
 }
 
 fn follow_as(cards: &[Card], when: Notify, cx: &mut TestAppContext) {
-    cx.update(|cx| follow(cards, when, cx));
+    let mut delivery=Delivery::default();
+    delivery.preferences.titles=true;
+    cx.update(|cx| deliver(cards,when,&delivery,cx));
 }
 
 fn posted(host: &Recorder) -> Vec<(String, String)> {
@@ -401,4 +403,55 @@ fn a_task_gone_from_the_cards_is_forgotten(cx: &mut TestAppContext) {
 fn a_click_on_a_notification_of_another_run_opens_nothing(cx: &mut TestAppContext) {
     opened(cx);
     assert_eq!(cx.update(|cx| clicked(1, cx)), None);
+}
+
+#[gpui::test]
+fn filters_routines_manual_tasks_and_attention_without_replaying_muted_messages(cx:&mut TestAppContext){
+    let host=opened(cx);
+    let list=|dot|vec![card("task-1","Chat",dot),card("task-2","Chat",dot),card("task-3","Chat",dot)];
+    let mut delivery=Delivery::default();
+    delivery.routines.insert("task-2".into());
+    delivery.private.insert("task-3".into());
+    delivery.preferences.routines=false;
+    cx.update(|cx|deliver(&list(Dot::Working),Notify::Always,&delivery,cx));
+    cx.update(|cx|deliver(&list(Dot::Done),Notify::Always,&delivery,cx));
+    let notices=host.notified.take();
+    assert_eq!(notices.len(),1);
+    let (id,heading,body)=&notices[0];
+    assert_eq!(heading,"Task finished");
+    assert!(body.is_empty());
+    assert_eq!(cx.update(|cx|clicked(*id,cx)).as_deref(),Some("task-1"));
+    delivery.preferences.routines=true;
+    delivery.preferences.tasks=false;
+    cx.update(|cx|deliver(&list(Dot::Done),Notify::Always,&delivery,cx));
+    assert!(posted(&host).is_empty());
+    cx.update(|cx|deliver(&list(Dot::Working),Notify::Always,&delivery,cx));
+    cx.update(|cx|deliver(&list(Dot::Done),Notify::Always,&delivery,cx));
+    assert_eq!(posted(&host),[("Routine finished".into(),String::new())]);
+    delivery.preferences.attention=false;
+    cx.update(|cx|deliver(&list(Dot::Waiting),Notify::Always,&delivery,cx));
+    assert!(posted(&host).is_empty());
+    delivery.preferences.attention=true;
+    cx.update(|cx|deliver(&list(Dot::Working),Notify::Always,&delivery,cx));
+    cx.update(|cx|deliver(&list(Dot::Waiting),Notify::Always,&delivery,cx));
+    assert_eq!(posted(&host),[("Task needs you".into(),String::new()),("Routine needs you".into(),String::new())]);
+    cx.update(|cx|deliver(&[],Notify::Always,&delivery,cx));
+    assert_eq!(cx.update(|cx|clicked(*id,cx)),None);
+}
+
+#[gpui::test]
+fn missing_prefs_do_not_reveal_titles_and_private_tasks_leave_no_badge_or_click(cx:&mut TestAppContext){
+    let host=opened(cx);
+    let list=[card("task-1","Chat",Dot::Waiting)];
+    cx.update(|cx|follow(&list,Notify::Always,cx));
+    let notices=host.notified.take();
+    assert_eq!(notices.len(),1);
+    let (id,heading,body)=&notices[0];
+    assert_eq!(heading,"Task needs you");
+    assert!(body.is_empty());
+    let mut private=Delivery::default();
+    private.private.insert("task-1".into());
+    cx.update(|cx|deliver(&list,Notify::Always,&private,cx));
+    assert_eq!(host.badges.take(),vec![1,0]);
+    assert!(cx.update(|cx|clicked(*id,cx)).is_none());
 }

@@ -58,17 +58,25 @@ bool host_set_glass(void* ui_view,
     [drawn getValue:&was size:sizeof(was)];
   }
   if (!drawn || !SameShape(was, shape)) {
-    NSImage* mask = [NSImage imageWithSize:size
-                                   flipped:YES
-                            drawingHandler:^BOOL(NSRect) {
-                              [NSColor.blackColor setFill];
-                              [[NSBezierPath bezierPathWithRoundedRect:plate
-                                                               xRadius:radius
-                                                               yRadius:radius] fill];
-                              return YES;
-                            }];
-    mask.resizingMode = NSImageResizingModeStretch;
-    glass.maskImage = mask;
+    if (radius == 0.0 && left == 0.0 && top == 0.0 && height == size.height && width > 0) {
+      glass.autoresizingMask = NSViewHeightSizable;
+      glass.maskImage = nil;
+      glass.frame = NSMakeRect(view.frame.origin.x, view.frame.origin.y, width, height);
+    } else {
+      glass.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+      glass.frame = view.frame;
+      NSImage* mask = [NSImage imageWithSize:size
+                                     flipped:YES
+                              drawingHandler:^BOOL(NSRect) {
+                                [NSColor.blackColor setFill];
+                                [[NSBezierPath bezierPathWithRoundedRect:plate
+                                                                 xRadius:radius
+                                                                 yRadius:radius] fill];
+                                return YES;
+                              }];
+      mask.resizingMode = NSImageResizingModeStretch;
+      glass.maskImage = mask;
+    }
     objc_setAssociatedObject(view, &g_shape_key,
                              [NSValue valueWithBytes:&shape objCType:@encode(Shape)],
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);

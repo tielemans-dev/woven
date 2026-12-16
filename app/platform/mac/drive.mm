@@ -18,6 +18,7 @@
 #include "menu_window.h"
 
 NSStatusBarButton* HostLittleStatusButton();
+void HostCheckStage(NSWindow* window);
 
 @interface DriveDrag : NSObject
 @property(nonatomic) NSPasteboard* draggingPasteboard;
@@ -108,6 +109,7 @@ NSWindow* MiniPlayer() {
   for (NSWindow* window in NSApp.windows) {
     if (window.visible && !window.parentWindow && window.level >= NSFloatingWindowLevel &&
         [NSStringFromClass(window.class) hasPrefix:@"NativeWidgetMac"]) {
+      HostCheckStage(window);
       return window;
     }
   }
@@ -115,6 +117,7 @@ NSWindow* MiniPlayer() {
 }
 
 void LogPip(NSWindow* window) {
+  HostCheckStage(window);
   const NSRect frame = window.frame;
   fprintf(stderr, "browser: pip at %.0f %.0f %.0f %.0f\n", NSMinX(frame),
           NSHeight(NSScreen.screens.firstObject.frame) - NSMaxY(frame), NSWidth(frame),
@@ -132,7 +135,7 @@ const std::map<std::string, unsigned short> kKeyCodes = {
     {"left", 123}, {"right", 124}, {"backspace", 51}, {",", 43}, {"delete", 117},
     {"pageup", 116}, {"pagedown", 121}, {"/", 44}, {"?", 44}, {"=", 24}, {"&", 26}, {"_", 27},
     {":", 41}, {"@", 19}, {"!", 18}, {"(", 25}, {")", 29}, {"%", 23}, {"#", 20}, {"f12", 111},
-    {"f10", 109}, {"f6", 97},
+    {"f10", 109}, {"f6", 97}, {"{", 33}, {"}", 30}, {"$", 21},
     {"\"", 19}, {"'", 39},
 };
 const std::map<std::string, std::string> kCharacters = {
@@ -549,21 +552,30 @@ bool SwipeBetweenPages(NSWindow* window, NSPoint in_window, bool back);
 namespace {
 
 DriveDrag* g_drag;
-NSView* g_drag_view;
+id<NSDraggingDestination> g_drag_view;
+NSPasteboardType const kFileList = @"NSFilenamesPboardType";
 
-NSView* DragDestination(NSWindow* window, NSPoint location, NSPasteboard* pasteboard) {
+id<NSDraggingDestination> DragDestination(NSWindow* window,
+                                          NSPoint location,
+                                          NSPasteboard* pasteboard) {
   NSView* view = [window.contentView.superview hitTest:location];
   NSSet* carried = [NSSet setWithArray:pasteboard.types];
   for (; view; view = view.superview) {
     if ([carried intersectsSet:[NSSet setWithArray:view.registeredDraggedTypes]]) {
-      return view;
+      return (id<NSDraggingDestination>)view;
     }
+  }
+  if ([carried containsObject:kFileList] &&
+      ([window isKindOfClass:NSClassFromString(@"GPUIWindow")] ||
+       [window isKindOfClass:NSClassFromString(@"GPUIPanel")]) &&
+      [window respondsToSelector:@selector(draggingEntered:)]) {
+    return (id<NSDraggingDestination>)window;
   }
   return nil;
 }
 
 void EndDrag() {
-  id<NSDraggingDestination> view = (id<NSDraggingDestination>)g_drag_view;
+  id<NSDraggingDestination> view = g_drag_view;
   if ([view respondsToSelector:@selector(draggingEnded:)]) {
     [view draggingEnded:(id<NSDraggingInfo>)g_drag];
   }
@@ -582,6 +594,10 @@ bool DragOver(NSWindow* window, double x, double y, std::istringstream& words) {
     if (kind == "url" || kind == "file") {
       NSURL* url = kind == "url" ? [NSURL URLWithString:value] : [NSURL fileURLWithPath:value];
       [pasteboard writeObjects:@[ url ]];
+      if (kind == "file") {
+        [pasteboard addTypes:@[ kFileList ] owner:nil];
+        [pasteboard setPropertyList:@[ value ] forType:kFileList];
+      }
     } else if (kind == "text") {
       [pasteboard setString:value forType:NSPasteboardTypeString];
     } else if (kind == "tab") {
@@ -595,20 +611,21 @@ bool DragOver(NSWindow* window, double x, double y, std::istringstream& words) {
     g_drag.draggingPasteboard = pasteboard;
   }
   g_drag.draggingLocation = NSMakePoint(x, NSHeight(window.frame) - y);
-  NSView* view = DragDestination(window, g_drag.draggingLocation, g_drag.draggingPasteboard);
+  id<NSDraggingDestination> view =
+      DragDestination(window, g_drag.draggingLocation, g_drag.draggingPasteboard);
   id<NSDraggingInfo> info = (id<NSDraggingInfo>)g_drag;
   NSDragOperation operation = NSDragOperationNone;
   if (view != g_drag_view) {
-    id<NSDraggingDestination> left = (id<NSDraggingDestination>)g_drag_view;
+    id<NSDraggingDestination> left = g_drag_view;
     if ([left respondsToSelector:@selector(draggingExited:)]) {
       [left draggingExited:info];
     }
     g_drag_view = view;
     if ([view respondsToSelector:@selector(draggingEntered:)]) {
-      operation = [(id<NSDraggingDestination>)view draggingEntered:info];
+      operation = [view draggingEntered:info];
     }
   } else if ([view respondsToSelector:@selector(draggingUpdated:)]) {
-    operation = [(id<NSDraggingDestination>)view draggingUpdated:info];
+    operation = [view draggingUpdated:info];
   }
   fprintf(stderr, "browser: drag over %s %s\n", view ? object_getClassName(view) : "nothing",
           operation ? "taken" : "refused");
@@ -637,7 +654,7 @@ void Scroll(NSWindow* window, double x, double y, double dy, int count, void (^d
 }
 
 void Swipe(NSWindow* window, double x, double y, double dx, double dy, int count, int rest_ms,
-           void (^done)(void)) {
+           bool cancel, void (^done)(void)) {
   long window_number = window.windowNumber;
   void (^post)(double, double, int64_t) = ^(double across, double along, int64_t phase) {
     CGEventRef event = CGEventCreateScrollWheelEvent2(nullptr, kCGScrollEventUnitPixel, 2,
@@ -660,7 +677,7 @@ void Swipe(NSWindow* window, double x, double y, double dx, double dy, int count
     dispatch_source_cancel(timer);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)rest_ms * NSEC_PER_MSEC),
                    dispatch_get_main_queue(), ^{
-                     post(0, 0, kCGScrollPhaseEnded);
+                     post(0, 0, cancel ? kCGScrollPhaseCancelled : kCGScrollPhaseEnded);
                      done();
                    });
   });
@@ -916,13 +933,16 @@ IMP g_open_begin_sheet;
 IMP g_open_urls;
 
 void AnswerOpenPanel(NSOpenPanel* panel, void (^done)(NSModalResponse)) {
-  NSURL* url = [NSURL fileURLWithPath:g_open_panel_path isDirectory:NO];
+  NSURL* url = g_open_panel_path.length
+                   ? [NSURL fileURLWithPath:g_open_panel_path
+                                isDirectory:panel.canChooseDirectories && !panel.canChooseFiles]
+                   : nil;
   g_open_panel_path = nil;
   dispatch_async(dispatch_get_main_queue(), ^{
     g_open_panel = panel;
     g_open_panel_url = url;
-    fprintf(stderr, "browser: open panel answered\n");
-    done(NSModalResponseOK);
+    fprintf(stderr, "browser: open panel %s\n", url ? "answered" : "cancelled");
+    done(url ? NSModalResponseOK : NSModalResponseCancel);
     g_open_panel = nil;
     g_open_panel_url = nil;
   });
@@ -1289,6 +1309,35 @@ void MakeKeyFront(NSWindow* self, SEL selector, id sender) {
   ((void (*)(id, SEL, id))g_make_key_front)(self, selector, sender);
 }
 
+class DrivenMenuFocus {
+ public:
+  explicit DrivenMenuFocus(NSWindow* window) {
+    if (!getenv("HEADLESS_STAGE_DISPLAY") || !getenv("BROWSER_DRIVE_MENU_FOCUS") ||
+        NSApp.active || NSApp.keyWindow) {
+      return;
+    }
+    NSWindow* key = g_asked_key.visible ? g_asked_key : window;
+    if (!key || !key.visible) {
+      return;
+    }
+    HostCheckStage(key);
+    method_ = class_getInstanceMethod(NSApp.class, @selector(keyWindow));
+    requested_ = imp_implementationWithBlock(^NSWindow*(id) { return key; });
+    original_ = method_setImplementation(method_, requested_);
+  }
+  ~DrivenMenuFocus() {
+    if (method_) {
+      method_setImplementation(method_, original_);
+      imp_removeBlock(requested_);
+    }
+  }
+
+ private:
+  Method method_ = nullptr;
+  IMP requested_ = nullptr;
+  IMP original_ = nullptr;
+};
+
 long g_running = 0;
 
 bool ProbedInput(const std::string& action, const std::string& id, bool last) {
@@ -1317,6 +1366,8 @@ bool ProbedInput(const std::string& action, const std::string& id, bool last) {
     if (last) {
       fprintf(stderr, "browser: %s %s occluded by %s\n", action.c_str(), id.c_str(),
               front ? NSStringFromClass(front.class).UTF8String : "none");
+      fprintf(stderr, "browser: wanted window %ld at level %ld, got %ld at level %ld\n",
+              (long)target.windowNumber, (long)target.level, (long)front.windowNumber, (long)front.level);
     }
     return false;
   }
@@ -1788,7 +1839,7 @@ bool Run(const std::string& line, void (^done)(void)) {
   if (action == "scroll" || action == "scrollkey") {
     double x, y, dy;
     int count;
-    NSWindow* in = action == "scrollkey" ? NSApp.keyWindow : window;
+    NSWindow* in = action == "scrollkey" ? (NSApp.keyWindow ?: g_asked_key) : window;
     if (!in || !(words >> x >> y >> dy >> count) || count < 1) {
       return false;
     }
@@ -1801,8 +1852,14 @@ bool Run(const std::string& line, void (^done)(void)) {
     if (!(words >> x >> y >> dx >> dy >> count) || count < 1) {
       return false;
     }
-    words >> rest;
-    Swipe(window, x, y, dx, dy, count, rest, done);
+    std::string finish;
+    words >> rest >> finish;
+    if (!finish.empty() && finish != "cancel") {
+      return false;
+    }
+    NSWindow* target = WindowAt(window, x, y);
+    Convert(window, target, &x, &y);
+    Swipe(target, x, y, dx, dy, count, rest, finish == "cancel", done);
     return true;
   }
   if (action == "pageswipe") {
@@ -1821,14 +1878,19 @@ bool Run(const std::string& line, void (^done)(void)) {
     if (!(words >> x >> y)) {
       return false;
     }
-    bool taken = DragOver(window, x, y, words);
+    NSWindow* target = WindowAt(window, x, y);
+    Convert(window, target, &x, &y);
+    bool taken = DragOver(target, x, y, words);
     if (!g_drag) {
       return false;
     }
     if (action == "dragdrop") {
-      id<NSDraggingDestination> view = (id<NSDraggingDestination>)g_drag_view;
+      id<NSDraggingDestination> view = g_drag_view;
       bool dropped = taken && [view respondsToSelector:@selector(performDragOperation:)] &&
                      [view performDragOperation:(id<NSDraggingInfo>)g_drag];
+      if (dropped && [view respondsToSelector:@selector(concludeDragOperation:)]) {
+        [view concludeDragOperation:(id<NSDraggingInfo>)g_drag];
+      }
       fprintf(stderr, "browser: drag %s\n", dropped ? "dropped" : "refused");
       EndDrag();
     }
@@ -1836,7 +1898,7 @@ bool Run(const std::string& line, void (^done)(void)) {
     return true;
   }
   if (action == "dragleave") {
-    id<NSDraggingDestination> view = (id<NSDraggingDestination>)g_drag_view;
+    id<NSDraggingDestination> view = g_drag_view;
     if ([view respondsToSelector:@selector(draggingExited:)]) {
       [view draggingExited:(id<NSDraggingInfo>)g_drag];
     }
@@ -2190,6 +2252,43 @@ bool Run(const std::string& line, void (^done)(void)) {
     AwaitAlive(std::stoul(what), 100, done);
     return true;
   }
+  if (action == "pagekey" && getenv("HEADLESS_STAGE_DISPLAY") && !NSApp.active &&
+      !NSApp.keyWindow && window.visible) {
+    std::string state;
+    if (!(words >> state) || (state != "on" && state != "off")) {
+      return false;
+    }
+    HostCheckStage(window);
+    NSNotificationName name = state == "on" ? NSWindowDidBecomeKeyNotification
+                                            : NSWindowDidResignKeyNotification;
+    Method query = class_getInstanceMethod(window.class, @selector(isKeyWindow));
+    IMP original = method_getImplementation(query);
+    BOOL key = state == "on";
+    IMP requested = imp_implementationWithBlock(^BOOL(NSWindow* candidate) {
+      if (candidate == window) {
+        return key;
+      }
+      return ((BOOL (*)(id, SEL))original)(candidate, @selector(isKeyWindow));
+    });
+    method_setImplementation(query, requested);
+    [NSNotificationCenter.defaultCenter postNotificationName:name object:window];
+    method_setImplementation(query, original);
+    imp_removeBlock(requested);
+    done();
+    return true;
+  }
+  if (action == "menukeytransfer" && getenv("HEADLESS_STAGE_DISPLAY") && !NSApp.active) {
+    NSWindow* owner = (__bridge NSWindow*)host_browser_window(g_driven);
+    for (NSWindow* menu in NSApp.windows) {
+      if (HostIsMenuWindow(menu) && menu.visible && menu.parentWindow && owner) {
+        [NSNotificationCenter.defaultCenter postNotificationName:NSWindowDidResignKeyNotification
+                                                          object:menu.parentWindow];
+        done();
+        return true;
+      }
+    }
+    return false;
+  }
   if (action == "menuback") {
     for (NSWindow* window in NSApp.windows) {
       if (HostIsMenuWindow(window) && !window.visible) {
@@ -2222,9 +2321,25 @@ bool Run(const std::string& line, void (^done)(void)) {
     AnswerSavePanel(nil, 50, done);
     return true;
   }
-  if (action == "openpanel") {
-    g_open_panel_path = @(line.substr(std::min(line.size(), action.size() + 1)).c_str());
+  if (action == "openpanel" || action == "opencancel") {
+    g_open_panel_path = action == "opencancel"
+                            ? @""
+                            : @(line.substr(std::min(line.size(), action.size() + 1)).c_str());
     fprintf(stderr, "browser: open panel armed\n");
+    done();
+    return true;
+  }
+  if (action == "copyfile" && g_pasteboard) {
+    std::string path;
+    std::getline(words >> std::ws, path);
+    NSString* file = @(path.c_str());
+    if (!file.absolutePath) {
+      return false;
+    }
+    [g_pasteboard clearContents];
+    if (![g_pasteboard writeObjects:@[ [NSURL fileURLWithPath:file] ]]) {
+      return false;
+    }
     done();
     return true;
   }
@@ -2269,7 +2384,19 @@ bool Run(const std::string& line, void (^done)(void)) {
     return true;
   }
   if (action == "menu") {
+    DrivenMenuFocus focus(window);
     NSString* title = @(line.substr(std::min(line.size(), action.size() + 1)).c_str());
+    NSRange split = [title rangeOfString:@" › "];
+    if (split.location != NSNotFound) {
+      NSMenu* top = [NSApp.mainMenu itemWithTitle:[title substringToIndex:split.location]].submenu;
+      if (top) {
+        if (!ChooseMenuItem(top, [title substringFromIndex:NSMaxRange(split)])) {
+          return false;
+        }
+        done();
+        return true;
+      }
+    }
     for (NSMenuItem* top in NSApp.mainMenu.itemArray) {
       if (top.submenu && ChooseMenuItem(top.submenu, title)) {
         done();
@@ -2350,6 +2477,7 @@ bool Run(const std::string& line, void (^done)(void)) {
     return true;
   }
   if (action == "menubar") {
+    DrivenMenuFocus focus(window);
     NSString* title = @(line.substr(std::min(line.size(), action.size() + 1)).c_str());
     NSMenu* menu = [NSApp.mainMenu itemWithTitle:title].submenu;
     if (!menu) {
@@ -2363,11 +2491,17 @@ bool Run(const std::string& line, void (^done)(void)) {
       [titles addObject:item.enabled ? name : [name stringByAppendingString:@" (disabled)"]];
     };
     [menu update];
+    NSMenuItem* services = [menu itemWithTitle:@"Services"];
+    if (services) {
+      fprintf(stderr, "browser: services attached %d hidden %d enabled %d available %d\n",
+              services.submenu && services.submenu == NSApp.servicesMenu,
+              services.hidden, services.enabled, NSApp.servicesMenu != nil);
+    }
     for (NSMenuItem* item in menu.itemArray) {
       if (item.separatorItem || item.hidden) {
         continue;
       }
-      if (!item.submenu) {
+      if (!item.submenu || item == services || item.submenu == NSApp.servicesMenu) {
         add(item, item.title);
         continue;
       }
@@ -2425,7 +2559,14 @@ bool Run(const std::string& line, void (^done)(void)) {
     done();
     return true;
   }
-  NSWindow* key_window = NSApp.keyWindow ?: window;
+  NSWindow* key_window = NSApp.keyWindow;
+  if (!key_window && getenv("HEADLESS_STAGE_DISPLAY")) {
+    NSWindow* requested = g_asked_key;
+    if (requested.visible && requested.parentWindow == window) {
+      key_window = requested;
+    }
+  }
+  key_window = key_window ?: window;
   if (action == "resizekey") {
     double width, height;
     if (!(words >> width >> height)) {
@@ -2443,7 +2584,7 @@ bool Run(const std::string& line, void (^done)(void)) {
     std::string key, repeat;
     words >> key >> repeat;
     const NSEventType type = action == "keydown" ? NSEventTypeKeyDown : NSEventTypeKeyUp;
-    if (!Key(key_window, key, 0, {type}, repeat == "repeat")) {
+    if (!Key(key_window, key, Modifiers(words), {type}, repeat == "repeat")) {
       return false;
     }
     done();
@@ -2777,10 +2918,13 @@ void drive_start(void) {
       line.erase(line.find_last_not_of("\r\n") + 1);
       long n = ++number;
       CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
-        fprintf(stderr, "browser: drive %ld: %s\n", n, line.c_str());
+        const bool input = line.starts_with("type ") || line.starts_with("insert ") ||
+                           line.starts_with("ime ");
+        const char* shown = input ? "(text input)" : line.c_str();
+        fprintf(stderr, "browser: drive %ld: %s\n", n, shown);
         g_running = n;
         ui_drive_step(n);
-        StepEvent(n, "step.begin", {"cmd", line.c_str()});
+        StepEvent(n, "step.begin", {"cmd", shown});
         if (!Run(line, ^{
               PostDone(n);
             })) {

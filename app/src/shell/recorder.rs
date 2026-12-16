@@ -62,6 +62,7 @@ impl Core {
 
 #[derive(Default)]
 pub(crate) struct Recorder {
+    pub(super) woven: Cell<bool>,
     pub(super) core: Rc<Core>,
     pub(super) keeps: RefCell<HashSet<u64>>,
     pub(super) card_pictures: RefCell<Vec<(SharedString, u64, bool)>>,
@@ -72,6 +73,7 @@ pub(crate) struct Recorder {
     pub(super) moves: Cell<usize>,
     pub(super) drags_tabs: Cell<bool>,
     pub(super) tab_windows: RefCell<HashMap<u64, u64>>,
+    pub(super) moving_tabs: RefCell<HashSet<u64>>,
     pub(super) open_windows: RefCell<Vec<super::OpenWindow>>,
     pub(super) default_browser: Cell<bool>,
     pub(super) os: Cell<Option<crate::default_browser::Os>>,
@@ -80,6 +82,7 @@ pub(crate) struct Recorder {
     pub(super) broom: Cell<Option<super::Broom>>,
     pub(super) today_folders_from: Cell<u64>,
     pub(super) over_page_opaque: Cell<bool>,
+    pub(super) mixed_splits: Cell<bool>,
     pub(super) safe_start: Cell<bool>,
     pub(super) ad_blocking: Cell<bool>,
     pub(super) picks_ad_filters: Cell<bool>,
@@ -328,8 +331,6 @@ impl Browser for Recorder {
         self.warn_profiles.get()
     }
 
-    fn set_warn_moving_profiles(&self, _: bool, _: &mut App) {}
-
     fn set_pinned(&self, tab: u64, pinned: bool, _: &mut App) {
         self.edit(format!("pinned {tab} {pinned}"));
     }
@@ -447,7 +448,15 @@ impl Browser for Recorder {
         self.edit(format!("separate {tab}"));
     }
 
-    fn move_in_split(&self, _: u64, _: usize, _: &mut App) {}
+    fn move_in_split(&self, tab: u64, index: usize, _: &mut App) {
+        self.record(format!("split move {tab} {index}"));
+    }
+
+    fn supports_mixed_splits(&self)->bool { self.mixed_splits.get() }
+
+    fn set_split_layout(&self,tab:u64,layout:&str,_:&mut App){
+        self.record(format!("split layout {tab} {layout}"));
+    }
 
     fn set_split_stacked(&self, tab: u64, stacked: bool, _: &mut App) {
         self.record(format!("split stacked {tab} {stacked}"))
@@ -787,9 +796,11 @@ impl Browser for Recorder {
         !self.history_unloaded.get()
     }
 
-    fn remove_history(&self, profile: u64, url: &str, begin: i64, end: i64, _: &mut App) -> bool {
-        self.record(format!("remove history {profile} {url} {begin} {end}"));
-        !self.history_unloaded.get()
+    fn remove_history(&self, profile: u64, url: &str, begin: i64, end: i64, _: &mut App) -> u64 {
+        if self.history_unloaded.get() { return 0; }
+        let id=self.core.ticket();
+        self.edit(format!("remove history {profile} {url} {begin} {end} as {id}"));
+        id
     }
 
     fn clear_history(&self, profile: u64, begin: i64, end: i64, _: &mut App) -> u64 {
@@ -891,7 +902,10 @@ impl Browser for Recorder {
         ))
     }
 
-    fn clear_site(&self, _: u64, _: bool, _: &mut App) {}
+    fn clear_site(&self, tab: u64, cookies: bool, _: &mut App) {
+        let kind=if cookies{"cookies"}else{"cache"};
+        self.record(format!("clear site {kind} {tab}"))
+    }
 
     fn clear_site_data(&self, tab: u64, _: &mut App) {
         self.record(format!("clear site data {tab}"))
@@ -1657,6 +1671,10 @@ impl Browser for Recorder {
         self.record(format!("share {url} with {service}"))
     }
 
+    fn woven_active(&self) -> bool {
+        self.woven.get()
+    }
+
     fn has_share_sheet(&self) -> bool {
         self.share_sheet.get()
     }
@@ -1773,6 +1791,14 @@ impl Browser for Recorder {
             }
             None => self.record("link target none".into()),
         }
+    }
+
+    fn ask_field(&self, _: &mut App) {
+        self.record("home ask".into());
+    }
+
+    fn compose_task(&self, _: gpui::Entity<super::ask::Composer>, _: &mut App) {
+        self.record("task editor".into());
     }
 
     fn command_bar(
@@ -1911,7 +1937,7 @@ impl Browser for Recorder {
         tab: u64,
         frame: Bounds<Pixels>,
         _: f32,
-        full_page: bool,
+        whole: Option<crate::capture::Whole>,
         press: Option<Point<Pixels>>,
         _: bool,
         look: crate::menu::Look,
@@ -1919,7 +1945,11 @@ impl Browser for Recorder {
     ) {
         let (x, y) = (f32::from(frame.origin.x), f32::from(frame.origin.y));
         let (width, height) = (f32::from(frame.size.width), f32::from(frame.size.height));
-        let what = if full_page { "full page" } else { "portion" };
+        let what = match whole {
+            None => "portion",
+            Some(crate::capture::Whole::Visible) => "visible",
+            Some(crate::capture::Whole::FullPage) => "full page",
+        };
         let tone = if look.light { "light" } else { "dark" };
         let from = press.map(|at| format!(" from {} {}", f32::from(at.x), f32::from(at.y)));
         let from = from.unwrap_or_default();
@@ -1968,6 +1998,10 @@ impl Browser for Recorder {
     }
 
     fn shortcuts(&self, _: &mut App) {}
+
+    fn diagnostics(&self, _: &mut App) {
+        self.app_asks.borrow_mut().push("diagnostics");
+    }
 
     fn about(&self, _: &mut App) {
         self.app_asks.borrow_mut().push("about");
@@ -2164,6 +2198,10 @@ impl Browser for Recorder {
         self.tab_windows.borrow().get(&tab).copied().unwrap_or(0)
     }
 
+    fn tab_exists(&self, tab: u64) -> bool {
+        self.moving_tabs.borrow().contains(&tab)
+    }
+
     fn new_private_window(&self, _: &mut App) {}
 
     fn new_blank_window(&self, _: &mut App) {
@@ -2192,8 +2230,8 @@ impl Browser for Recorder {
 }
 
 #[derive(Default)]
-pub(super) struct Account {
-    pub(super) calls: RefCell<Vec<String>>,
+pub(crate) struct Account {
+    pub(crate) calls: RefCell<Vec<String>>,
 }
 
 impl crate::account::Host for Account {

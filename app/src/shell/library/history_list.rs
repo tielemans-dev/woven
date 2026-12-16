@@ -274,7 +274,9 @@ impl Shell {
         let shell = cx.weak_entity();
         let cleared = Box::new(move |_: Vec<String>, cx: &mut gpui::App| {
             if let Some(begin) = clear_since(chosen.get(), Local::now()) {
-                (shell.update(cx, |shell, cx| shell.clear_history(profile, begin, cx))).ok();
+                _=shell.update(cx, |shell, cx| {
+                    if shell.learning_profile()==Some(profile){shell.clear_history(profile,begin,cx);}
+                });
             }
         });
         self.browser.tell(question, cleared, cx);

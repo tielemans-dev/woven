@@ -9,6 +9,8 @@ use gpui::{
 use woven_agents::hooks::Event as HookEvent;
 use woven_agents::tier::Tier;
 use woven_primitives as wp;
+use woven_state::routing::{FRONT, LITTLE};
+pub use woven_state::routing::Rule as LinkRule;
 use woven_primitives::prelude::{Key, Primitive};
 use woven_primitives::text::{TextEvent, TextInput};
 
@@ -17,9 +19,12 @@ use crate::edge_sense::Slimming;
 use crate::field::{Effort, ModelChoice};
 use crate::glass;
 use crate::icon::{Icon, icon};
-use crate::model::{ActivityEntry, SiteGrant, SpaceSummary as Space, SurfaceStyle};
+use crate::model::{SiteGrant, SpaceSummary as Space, SurfaceStyle};
 use crate::tokens::Theme;
 use crate::view::theme_of;
+
+mod controls;
+pub use controls::{action, callout_surface, choice_bar, disclosure, group_surface, heading, list_surface, primary_action};
 
 pub const WIDTH: f32 = 1040.;
 pub const HEIGHT: f32 = 740.;
@@ -27,25 +32,25 @@ pub const CORNER: f32 = 24.;
 pub const RAIL_WIDTH: f32 = 244.;
 pub const RAIL_PAD_X: f32 = 12.;
 pub const RAIL_PAD_Y: f32 = 16.;
-pub const RAIL_GAP: f32 = 3.;
+pub const RAIL_GAP: f32 = 1.;
 pub const TRAFFIC_ROOM: f32 = 34.;
-pub const NAV_ITEM: f32 = 32.;
+pub const NAV_ITEM: f32 = 28.;
 pub const NAV_TEXT: f32 = 12.8;
 pub const CATEGORY_TEXT: f32 = 10.5;
 pub const PANE_PAD_X: f32 = 40.;
 pub const PANE_PAD_Y: f32 = 30.;
-pub const PANE_GAP: f32 = 18.;
-pub const TITLE: f32 = 21.;
-pub const GROUP_TEXT: f32 = 11.;
-pub const GROUP_GAP: f32 = 7.;
-pub const CARD_RADIUS: f32 = 15.;
-pub const CARD_PAD_X: f32 = 14.;
-pub const CARD_PAD_Y: f32 = 4.;
-pub const ROW: f32 = 46.;
-pub const ROW_PAD: f32 = 10.;
+pub const PANE_GAP: f32 = 12.;
+pub const SECTION_TOP: f32 = 16.;
+pub const HEADING: f32 = 15.;
+pub const HEADING_LINE: f32 = 20.;
+pub const TITLE: f32 = 22.;
+pub const GROUP_GAP: f32 = 4.;
+pub const CARD_RADIUS: f32 = 12.;
+pub const ROW: f32 = 44.;
+pub const ROW_PAD: f32 = 8.;
 pub const ROW_GAP: f32 = 16.;
-pub const ROW_TITLE: f32 = 13.2;
-pub const ROW_CUE: f32 = 11.8;
+pub const ROW_TITLE: f32 = 13.5;
+pub const ROW_CUE: f32 = 12.;
 pub const HAIR: f32 = 0.5;
 pub const CONTROL: f32 = 30.;
 pub const CONTROL_TEXT: f32 = 12.;
@@ -79,7 +84,7 @@ impl Category {
     pub fn name(self) -> &'static str {
         match self {
             Category::General => "General",
-            Category::Agents => "Agents",
+            Category::Agents => "Agent",
             Category::Features => "Features",
         }
     }
@@ -88,115 +93,264 @@ impl Category {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SettingsRoom {
     General,
-    SpacesProfiles,
-    PrivacyPasswords,
-    Shortcuts,
+    Usage,
     SyncAccount,
+    Notifications,
+    PrivacyPasswords,
     Providers,
+    Capabilities,
+    Memories,
+    Permissions,
+    BrowsingDev,
+    Vault,
+    Context,
+    Routines,
+    Channels,
+    Projects,
+    Mini,
+    Lasso,
+    About,
+    SpacesProfiles,
+    Shortcuts,
     Threads,
     ActivityLog,
-    BrowsingDev,
     LinkRouting,
-    About,
+    Integration,
+    Mcps,
+    Languages,
+    Blocker,
+    Diagnostics,
 }
 
 impl SettingsRoom {
-    pub const ALL: [SettingsRoom; 11] = [
-        SettingsRoom::General,
-        SettingsRoom::SpacesProfiles,
-        SettingsRoom::PrivacyPasswords,
-        SettingsRoom::Shortcuts,
-        SettingsRoom::SyncAccount,
-        SettingsRoom::Providers,
-        SettingsRoom::Threads,
-        SettingsRoom::ActivityLog,
-        SettingsRoom::BrowsingDev,
-        SettingsRoom::LinkRouting,
-        SettingsRoom::About,
+    pub const ALL:[SettingsRoom; 28]=[
+        Self::General,
+        Self::Usage,
+        Self::SyncAccount,
+        Self::Notifications,
+        Self::PrivacyPasswords,
+        Self::Providers,
+        Self::Capabilities,
+        Self::Memories,
+        Self::Permissions,
+        Self::BrowsingDev,
+        Self::Vault,
+        Self::Context,
+        Self::Routines,
+        Self::Channels,
+        Self::Projects,
+        Self::Mini,
+        Self::Lasso,
+        Self::About,
+        Self::SpacesProfiles,
+        Self::Shortcuts,
+        Self::Threads,
+        Self::ActivityLog,
+        Self::LinkRouting,
+        Self::Integration,
+        Self::Mcps,
+        Self::Languages,
+        Self::Blocker,
+        Self::Diagnostics,
     ];
 
-    pub fn slug(self) -> &'static str {
+    pub fn slug(self)->&'static str {
         match self {
-            SettingsRoom::General => "general",
-            SettingsRoom::SpacesProfiles => "spaces-profiles",
-            SettingsRoom::PrivacyPasswords => "privacy-passwords",
-            SettingsRoom::Shortcuts => "shortcuts",
-            SettingsRoom::SyncAccount => "sync-account",
-            SettingsRoom::Providers => "providers",
-            SettingsRoom::Threads => "threads",
-            SettingsRoom::ActivityLog => "activity-log",
-            SettingsRoom::BrowsingDev => "browsing-dev",
-            SettingsRoom::LinkRouting => "link-routing",
-            SettingsRoom::About => "about",
+            Self::General => "general",
+            Self::Usage => "usage",
+            Self::SyncAccount => "sync-account",
+            Self::Notifications => "notifications",
+            Self::PrivacyPasswords => "privacy-passwords",
+            Self::Providers => "providers",
+            Self::Capabilities => "capabilities",
+            Self::Integration=>"integration",Self::Mcps=>"mcps",
+            Self::Memories => "memories",
+            Self::Permissions => "permissions",
+            Self::BrowsingDev => "browsing-dev",
+            Self::Vault => "vault",
+            Self::Context => "context-awareness",
+            Self::Routines => "routines",
+            Self::Channels => "channels",
+            Self::Projects => "projects",
+            Self::Mini => "mini-popup",
+            Self::Lasso => "lasso",
+            Self::About => "about",
+            Self::SpacesProfiles => "spaces-profiles",
+            Self::Shortcuts => "shortcuts",
+            Self::Threads => "threads",
+            Self::ActivityLog => "activity-log",
+            Self::LinkRouting => "link-routing",
+            Self::Languages => "languages",
+            Self::Blocker => "content-blocker",
+            Self::Diagnostics => "diagnostics",
         }
     }
 
+    pub fn name(self)->&'static str {
+        match self {
+            Self::General => "General",
+            Self::Usage => "Usage",
+            Self::SyncAccount => "Devices",
+            Self::Notifications => "Notifications",
+            Self::PrivacyPasswords => "Privacy",
+            Self::Providers => "Models",
+            Self::Capabilities => "Capabilities",
+            Self::Integration=>"Integration",Self::Mcps=>"MCPs",
+            Self::Memories => "Memories",
+            Self::Permissions => "Permissions",
+            Self::BrowsingDev => "Developers",
+            Self::Vault => "Woven Vault",
+            Self::Context => "Context Awareness",
+            Self::Routines => "Routines",
+            Self::Channels => "Channels",
+            Self::Projects => "Projects",
+            Self::Mini => "Mini popup",
+            Self::Lasso => "Lasso",
+            Self::About => "About Woven",
+            Self::SpacesProfiles => "Spaces & Profiles",
+            Self::Shortcuts => "Shortcuts",
+            Self::Threads => "Task defaults",
+            Self::ActivityLog => "Activity Log",
+            Self::LinkRouting => "Link Routing",
+            Self::Languages => "Languages",
+            Self::Blocker => "Content blocker",
+            Self::Diagnostics => "Diagnostics",
+        }
+    }
+
+    pub fn category(self)->Option<Category> {
+        match self {
+            Self::General => Some(Category::General),
+            Self::Usage => Some(Category::General),
+            Self::SyncAccount => Some(Category::General),
+            Self::Notifications => Some(Category::General),
+            Self::PrivacyPasswords => Some(Category::General),
+            Self::Providers => Some(Category::Agents),
+            Self::Capabilities => Some(Category::Agents),
+            Self::Integration|Self::Mcps=>None,
+            Self::Memories => Some(Category::Agents),
+            Self::Permissions => Some(Category::Agents),
+            Self::BrowsingDev => Some(Category::Agents),
+            Self::Vault => Some(Category::Features),
+            Self::Context => Some(Category::Features),
+            Self::Routines => Some(Category::Features),
+            Self::Channels => Some(Category::Features),
+            Self::Projects => Some(Category::Features),
+            Self::Mini => Some(Category::Features),
+            Self::Lasso => Some(Category::Features),
+            Self::About => None,
+            Self::SpacesProfiles => None,
+            Self::Shortcuts => None,
+            Self::Threads => None,
+            Self::ActivityLog => None,
+            Self::LinkRouting => None,
+            Self::Languages => None,
+            Self::Blocker => None,
+            Self::Diagnostics => None,
+        }
+    }
+
+    pub fn parent(self)->Option<SettingsRoom> {
+        match self {
+            Self::General => None,
+            Self::Usage => None,
+            Self::SyncAccount => None,
+            Self::Notifications => None,
+            Self::PrivacyPasswords => None,
+            Self::Providers => None,
+            Self::Capabilities => None,
+            Self::Integration|Self::Mcps=>Some(Self::Capabilities),
+            Self::Memories => None,
+            Self::Permissions => None,
+            Self::BrowsingDev => None,
+            Self::Vault => None,
+            Self::Context => None,
+            Self::Routines => None,
+            Self::Channels => None,
+            Self::Projects => None,
+            Self::Mini => None,
+            Self::Lasso => None,
+            Self::About => None,
+            Self::SpacesProfiles => Some(Self::General),
+            Self::Shortcuts => Some(Self::General),
+            Self::Threads => Some(Self::Providers),
+            Self::ActivityLog => Some(Self::Permissions),
+            Self::LinkRouting => Some(Self::General),
+            Self::Languages => Some(Self::General),
+            Self::Blocker => Some(Self::PrivacyPasswords),
+            Self::Diagnostics => Some(Self::General),
+        }
+    }
+
+    pub fn icon(self)->Icon {
+        match self {
+            Self::General => Icon::Settings,
+            Self::Usage => Icon::Log,
+            Self::SyncAccount => Icon::Sync,
+            Self::Notifications => Icon::Bell,
+            Self::PrivacyPasswords => Icon::Shield,
+            Self::Providers => Icon::Agent,
+            Self::Capabilities|Self::Integration|Self::Mcps => Icon::Puzzle,
+            Self::Memories => Icon::History,
+            Self::Permissions => Icon::Tune,
+            Self::BrowsingDev => Icon::Keyboard,
+            Self::Vault => Icon::Lock,
+            Self::Context => Icon::EyeOff,
+            Self::Routines => Icon::Reload,
+            Self::Channels => Icon::Globe,
+            Self::Projects => Icon::Folder,
+            Self::Mini => Icon::Expand,
+            Self::Lasso => Icon::Camera,
+            Self::About => Icon::Info,
+            Self::SpacesProfiles => Icon::Folder,
+            Self::Shortcuts => Icon::Keyboard,
+            Self::Threads => Icon::Agent,
+            Self::ActivityLog => Icon::Log,
+            Self::LinkRouting => Icon::Link,
+            Self::Languages => Icon::Globe,
+            Self::Blocker => Icon::Shield,
+            Self::Diagnostics => Icon::Info,
+        }
+    }
+
+    pub fn groups(self)->&'static [&'static str] {
+        match self {
+            Self::General => &["Appearance","Browsing","Tabs and sidebar","Toolbar","Default browser","Downloads"],
+            Self::Usage => &[],
+            Self::SyncAccount => &["Encrypted sync"],
+            Self::Notifications => &["Tasks and websites"],
+            Self::PrivacyPasswords => &["Privacy","Site data"],
+            Self::Providers => &["Connected accounts","Default model & external tools",STARTS],
+            Self::Capabilities|Self::Integration|Self::Mcps => &[],
+            Self::Memories => &[],
+            Self::Permissions => &["Defaults","Guardrails"],
+            Self::BrowsingDev => &["Chrome & Navigation","Developer Mode",HOOKS],
+            Self::Vault => &["Passwords & Agents"],
+            Self::Context => &[],
+            Self::Routines => &[],
+            Self::Channels => &[],
+            Self::Projects => &[],
+            Self::Mini => &[],
+            Self::Lasso => &[],
+            Self::About => &["Updates","Links"],
+            Self::SpacesProfiles => &[PROFILES,"Spaces","Bring in, take out"],
+            Self::Shortcuts => &["Navigation & One Field","Spaces & Tabs","Peek & Splits","Keys"],
+            Self::Threads => &["Defaults"],
+            Self::ActivityLog => &["Activity"],
+            Self::LinkRouting => &["Rules","Links"],
+            Self::Languages => &[],
+            Self::Blocker => &[],
+            Self::Diagnostics => &[],
+        }
+    }
     pub fn from_slug(slug: &str) -> Option<SettingsRoom> {
-        SettingsRoom::ALL
-            .into_iter()
-            .find(|room| room.slug() == slug)
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            SettingsRoom::General => "General",
-            SettingsRoom::SpacesProfiles => "Spaces & Profiles",
-            SettingsRoom::PrivacyPasswords => "Privacy & Passwords",
-            SettingsRoom::Shortcuts => "Shortcuts",
-            SettingsRoom::SyncAccount => "Sync & Account",
-            SettingsRoom::Providers => "Providers",
-            SettingsRoom::Threads => "Threads",
-            SettingsRoom::ActivityLog => "Activity Log",
-            SettingsRoom::BrowsingDev => "Browsing & Dev Mode",
-            SettingsRoom::LinkRouting => "Link Routing",
-            SettingsRoom::About => "About Woven",
-        }
-    }
-
-    pub fn category(self) -> Option<Category> {
-        match self {
-            SettingsRoom::General
-            | SettingsRoom::SpacesProfiles
-            | SettingsRoom::PrivacyPasswords
-            | SettingsRoom::Shortcuts
-            | SettingsRoom::SyncAccount => Some(Category::General),
-            SettingsRoom::Providers | SettingsRoom::Threads | SettingsRoom::ActivityLog => {
-                Some(Category::Agents)
-            }
-            SettingsRoom::BrowsingDev | SettingsRoom::LinkRouting => Some(Category::Features),
-            SettingsRoom::About => None,
-        }
-    }
-
-    pub fn groups(self) -> &'static [&'static str] {
-        match self {
-            SettingsRoom::General => &["Appearance", "Default browser", "Browsing", "Downloads"],
-            SettingsRoom::SpacesProfiles => &[PROFILES, "Spaces", "Bring in, take out"],
-            SettingsRoom::PrivacyPasswords => &["Privacy", "Site data", "Passwords & Agents"],
-            SettingsRoom::Shortcuts => &[
-                "Navigation & One Field",
-                "Spaces & Tabs",
-                "Peek & Splits",
-                "Keys",
-            ],
-            SettingsRoom::SyncAccount => &["Woven Account"],
-            SettingsRoom::Providers => &[
-                "Connected accounts",
-                "Default model & external tools",
-                STARTS,
-            ],
-            SettingsRoom::Threads => &["Defaults", "Guardrails", HOOKS],
-            SettingsRoom::ActivityLog => &["Activity"],
-            SettingsRoom::BrowsingDev => &["Chrome & Navigation", "Developer Mode"],
-            SettingsRoom::LinkRouting => &["Rules", "Links"],
-            SettingsRoom::About => &["Updates", "Links"],
-        }
+        Self::ALL.into_iter().find(|room| room.slug() == slug)
     }
 
     pub fn labels(self, group: &str) -> bool {
         !matches!(
             (self, group),
-            (SettingsRoom::LinkRouting, "Rules") | (SettingsRoom::ActivityLog, _)
+            (SettingsRoom::LinkRouting, "Rules") | (SettingsRoom::ActivityLog, _) | (SettingsRoom::SpacesProfiles, PROFILES)
         )
     }
 }
@@ -240,7 +394,7 @@ pub const LINK_ROUTING_INTRO: &str = "Route links clicked in other apps (Slack, 
 
 pub const NOT_RUN: &str = "Hasn't run yet";
 
-pub const SELF_HOST_NOTE: &str = "Sign out to switch to a self-hosted sync server.";
+pub const SELF_HOST_NOTE: &str = "Disconnect this device before changing servers. Keep your recovery words and server address somewhere safe.";
 
 pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("Navigation & One Field", "New Tab / One Field", "⌘ T"),
@@ -305,14 +459,27 @@ macro_rules! labels {
 
 choice!(Startup { Restore => "Bring back my windows", Fresh => "Start fresh" });
 choice!(Appearance { System => "System", Light => "Light", Dark => "Dark" });
-choice!(SearchEngine {
-    DuckDuckGo => "DuckDuckGo",
-    Startpage => "Startpage",
-    Brave => "Brave Search",
-    Ecosia => "Ecosia",
-    Kagi => "Kagi",
-    Bing => "Bing",
-    Google => "Google",
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SearchEngines {
+    pub profile: u64,
+    pub selected: Option<usize>,
+    pub choices: Vec<(Arc<str>, Arc<str>)>,
+}
+
+impl SearchEngines {
+    pub fn keyword(&self) -> Option<&Arc<str>> {
+        self.choices.get(self.selected?).map(|(key, _)| key)
+    }
+}
+
+choice!(CloseAgentTabs {
+    M5 => "After 5 minutes",
+    M10 => "After 10 minutes",
+    M15 => "After 15 minutes",
+    M30 => "After 30 minutes",
+    H1 => "After 1 hour",
+    H2 => "After 2 hours",
+    Never => "Never",
 });
 choice!(ArchiveAfter {
     Hours12 => "After 12 hours",
@@ -322,6 +489,8 @@ choice!(ArchiveAfter {
     Never => "Never",
 });
 choice!(PageZoom {
+    P25 => "25%",
+    P33 => "33%",
     P50 => "50%",
     P67 => "67%",
     P75 => "75%",
@@ -333,16 +502,44 @@ choice!(PageZoom {
     P150 => "150%",
     P175 => "175%",
     P200 => "200%",
+    P250 => "250%",
+    P300 => "300%",
+    P400 => "400%",
+    P500 => "500%",
 });
 choice!(ReleaseTrack { Official => "Official", Nightly => "Nightly" });
+choice!(TaskOrder { Recent => "Recent activity", Created => "Date created", Unread => "Unread first" });
+choice!(TaskDensity { Compact => "Compact", Standard => "Standard", Preview => "Two lines" });
+impl Default for TaskOrder {fn default()->Self{Self::Recent}}
+impl Default for TaskDensity {fn default()->Self{Self::Standard}}
+choice!(TabLayout { Vertical => "Vertical", Horizontal => "Horizontal" });
+choice!(TabEdge { First => "Top", Last => "Bottom" });
+choice!(TabCycle { Recent => "Recently used", Order => "Tab order" });
+choice!(StartMode { Search => "Search", Ask => "Ask" });
+choice!(SectionOrder {
+    PinsFirst => "Pins, Tasks, Tabs",
+    TabsLast => "Tasks, Pins, Tabs",
+    TasksLast => "Pins, Tabs, Tasks",
+    TabsFirst => "Tabs, Pins, Tasks",
+    PinsLast => "Tasks, Tabs, Pins",
+    TasksMiddle => "Tabs, Tasks, Pins",
+});
+impl Default for SectionOrder {
+    fn default() -> Self { Self::PinsFirst }
+}
 choice!(Sidebar { AutoHide => "Auto-hide", Pinned => "Pinned" });
 choice!(AddressPill { Smart => "Smart", Minimal => "Minimal" });
-choice!(Notify { Always => "Always", NeedsMe => "When it needs me", Never => "Never" });
-choice!(ActivityFilter { All => "All events", Actions => "Actions", Refused => "Refused" });
+choice!(Notify { Always => "Always", NeedsMe => "When I’m away from the task", Never => "Never" });
+choice!(ActivityFilter { All => "All events", Actions => "Allowed", Refused => "Refused" });
 
 labels!(SurfaceStyle { SurfaceStyle::Glass => "Glass", SurfaceStyle::Solid => "Solid" });
 labels!(Tier { Tier::Look => "Look", Tier::Work => "Work", Tier::Full => "Full" });
-labels!(Effort { Effort::Low => "Low", Effort::Medium => "Medium", Effort::High => "High" });
+impl Choice for Effort {
+    const ALL: &'static [Self] = &Self::PREFERENCES;
+    fn label(self) -> &'static str {
+        Effort::label(self)
+    }
+}
 
 impl Sidebar {
     pub fn slimming(self) -> Slimming {
@@ -354,18 +551,184 @@ impl Sidebar {
 }
 
 impl ActivityFilter {
-    pub fn keeps(self, entry: &ActivityEntry) -> bool {
+    pub fn keeps(self, row: &ActivityRow) -> bool {
         match self {
             ActivityFilter::All => true,
-            ActivityFilter::Actions => !entry.refused(),
-            ActivityFilter::Refused => entry.refused(),
+            ActivityFilter::Actions => !row.refused,
+            ActivityFilter::Refused => row.refused,
         }
     }
+}
+
+pub const ACTIVITY_PAGE: usize = 50;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActivityRow {
+    pub id: u64,
+    pub task: Option<Arc<str>>,
+    pub agent: Arc<str>,
+    pub origin: Arc<str>,
+    pub action: Arc<str>,
+    pub refused: bool,
+    pub failed: bool,
+    pub tier: Option<Tier>,
+    pub grant: Option<(Arc<str>, bool)>,
+    pub held: bool,
+    pub when: Arc<str>,
+    pub time: Arc<str>,
+}
+
+impl ActivityRow {
+    pub fn decision(&self) -> &'static str {
+        match self.refused {
+            true => "Refused",
+            false => "Allowed",
+        }
+    }
+
+    pub fn result(&self) -> &'static str {
+        match (self.refused, self.failed) {
+            (true, _) => "Not done",
+            (false, true) => "Failed",
+            (false, false) => "Done",
+        }
+    }
+
+    pub fn access(&self) -> &'static str {
+        self.tier.map_or("Not recorded", Tier::label)
+    }
+
+    pub fn site_rule(&self) -> &'static str {
+        match (self.origin.is_empty(), &self.grant) {
+            (true, _) => "No site",
+            (false, Some((_, true))) => "Always allowed on this site",
+            (false, Some((_, false))) => "Never on this site",
+            (false, None) => "Asks as usual",
+        }
+    }
+
+    pub fn site(&self) -> &str {
+        match self.origin.is_empty() {
+            true => "No site",
+            false => &self.origin,
+        }
+    }
+
+    pub fn title(&self) -> String {
+        match self.origin.is_empty() {
+            true => self.action.to_string(),
+            false => format!("{} · {}", self.origin, self.action),
+        }
+    }
+
+    pub fn cue(&self) -> String {
+        match (self.refused, self.failed) {
+            (false, true) => format!("{} · Allowed · Failed", self.agent),
+            _ => format!("{} · {}", self.agent, self.decision()),
+        }
+    }
+
+    pub fn details(&self) -> [(&'static str, String); 8] {
+        [
+            ("Time", self.time.to_string()),
+            ("Agent", self.agent.to_string()),
+            ("Site", self.site().to_string()),
+            ("Action", self.action.to_string()),
+            ("Decision", self.decision().to_string()),
+            ("Result", self.result().to_string()),
+            ("Access level", self.access().to_string()),
+            ("Site permission", self.site_rule().to_string()),
+        ]
+    }
+
+    pub fn matches(&self, query: &str) -> bool {
+        let haystack = format!(
+            "{} {} {} {} {} {}",
+            self.agent,
+            self.origin,
+            self.action,
+            self.decision(),
+            self.result(),
+            self.access()
+        )
+        .to_lowercase();
+        let query = query.to_lowercase();
+        query.split_whitespace().all(|word| haystack.contains(word))
+    }
+
+    pub fn line(&self) -> String {
+        let mut line = format!("{} | {}", self.time, self.agent);
+        for (_, value) in &self.details()[2..] {
+            line.push_str(" | ");
+            line.push_str(value);
+        }
+        line
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ActivityLog {
+    pub profile_id: u64,
+    pub profile: Arc<str>,
+    pub rows: Vec<ActivityRow>,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct ActivityExport {
+    pub profile_id: u64,
+    pub profile: Arc<str>,
+    pub scope: String,
+    pub rows: Vec<ActivityRow>,
+}
+
+impl std::fmt::Debug for ActivityExport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ActivityExport({} rows)", self.rows.len())
+    }
+}
+
+impl ActivityExport {
+    pub fn text(&self, exported: &str) -> String {
+        let mut text = format!(
+            "Woven activity\nProfile: {}\nScope: {}\nEntries: {}\nExported: {exported}\n\n",
+            self.profile,
+            self.scope,
+            self.rows.len()
+        );
+        text.push_str("Time | Agent | Site | Action | Decision | Result | Access level | Site permission\n");
+        for row in &self.rows {
+            text.push_str(&row.line());
+            text.push('\n');
+        }
+        text
+    }
+}
+
+#[derive(Clone, PartialEq)]
+pub struct ActivityClear {
+    pub profile_id: u64,
+    pub profile: Arc<str>,
+    pub scope: String,
+    pub ids: Vec<u64>,
+    pub kept: usize,
+}
+
+impl std::fmt::Debug for ActivityClear {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ActivityClear({} rows, {} kept)", self.ids.len(), self.kept)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ActivityConfirm {
+    Clear(ActivityClear),
+    Export(ActivityExport),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Control {
     Switch(bool),
+    Unavailable,
     Choice(Vec<Arc<str>>, usize),
     Value(Arc<str>),
     Button(&'static str),
@@ -393,20 +756,42 @@ macro_rules! prefs {
 }
 
 prefs! {
+    TabLayout => (General, "Tabs and sidebar", "Tab layout", "Show open tabs in the sidebar or across the top of the window.", "horizontal vertical strip"),
+    SectionOrder => (General, "Tabs and sidebar", "Sidebar order", "Arrange the sections under Favorites.", "tasks tabs pins reorder"),
+    ShowFavorites => (General, "Tabs and sidebar", "Show Favorites", "Sites you keep across all Spaces in this profile.", "favorites sidebar"),
+    ShowTasks => (General, "Tabs and sidebar", "Show tasks", "Recent work in the sidebar.", "threads chats sidebar"),
+    StartMode => (General, "Tabs and sidebar", "New tab", "Choose what opens in a new tab. Private windows always start in Search.", "ask default new tab"),
+    SharedAsk => (General, "Tabs and sidebar", "Share one Ask thread across tabs", "Keep a separate conversation for each profile. Choose the pages to include in each message.", "ask chat conversation per tab"),
+    ShrinkTabs => (General, "Tabs and sidebar", "Shrink tabs to fit", "Keep more tabs visible across the top. Scroll when only the icons fit.", "overflow horizontal"),
+    TabPreview => (General, "Tabs and sidebar", "Show the tab switcher", "Hold Control as you press Tab to preview the list.", "ctrl tab switcher preview"),
+    ToolbarPasswords => (General, "Toolbar", "Vault", "Open passwords and saved items from the toolbar.", "passwords vault credential"),
+    ToolbarExtensions => (General, "Toolbar", "Extensions", "Show the extensions shortcut next to the address.", "chrome addons shortcuts"),
+    ToolbarDownloads => (General, "Toolbar", "Downloads", "Keep a shortcut to your downloads in the toolbar.", "files downloads"),
+    ToolbarAsk => (General, "Toolbar", "Ask Woven", "Ask about the page from the toolbar.", "chat composer"),
+    ResetToolbar => (General, "Toolbar", "Restore toolbar defaults", "Restore the four optional shortcuts across all windows.", "restore reset shortcuts downloads extensions vault ask"),
+    TabCycle => (General, "Tabs and sidebar", "Cycle tabs by", "Choose the order for Control-Tab and Control-Shift-Tab.", "ctrl tab order recently used switcher"),
+    TabEdge => (General, "Tabs and sidebar", "Open new tabs on", "Choose where a new tab appears in this Space.", "position start end top bottom left right"),
+    ShowPins => (General, "Tabs and sidebar", "Show pinned tabs", "Keep pins and folders for the current Space in the sidebar.", "pin tabs folders"),
+    TaskOrder => (General, "Tabs and sidebar", "Order tasks by", "Tasks that need you come first. Pinned tasks stay together.", "activity created recent sorting tasks"),
+    TaskDensity => (General, "Tabs and sidebar", "Task rows", "Show a single title, a compact list, or two lines with the latest activity.", "task density two lines preview"),
     Surface => (General, "Appearance", "Surface style", "Neutral Liquid Glass or crisp solid surfaces across all chrome.", "glass solid translucent material look"),
-    Theme => (General, "Appearance", "Theme", "Match macOS appearance or pin Light or Dark.", "appearance dark light mode look"),
+    Theme => (General, "Appearance", "Theme", "Match the system appearance or choose Light or Dark.", "appearance dark light mode look"),
+    PageTint => (General, "Appearance", "Match tab bar color to the page", "Use a hint of the active page’s background in the sidebar and horizontal tabs. Private windows keep their own colors.", "tint theme site colour"),
     DefaultBrowser => (General, "Default browser", "Default browser", "External links open in your active Space or via Link Routing rules.", "make default"),
+    ManageSearchEngines => (General, "Default browser", "Manage search engines", "Edit custom engines and site shortcuts for this profile.", "engine site search custom keyword"),
     SearchEngine => (General, "Default browser", "Search engine", "What the One Field searches with when you type words.", "search with"),
     Startup => (General, "Browsing", "When Woven opens", "Bring back your windows and tabs, or start with one clean window.", "startup restore windows launch"),
     RestorePinnedUrls => (General, "Browsing", "Always restore pinned tabs", "Pinned tabs only: on a launch each one returns to the page it was pinned at. Favorites stay where you left them.", "pinned home launch startup reset url restore"),
-    AskBeforeQuitting => (General, "Browsing", "Ask before quitting", "Confirm ⌘Q so a stray press doesn't close every window.", "quit"),
+    AskBeforeQuitting => (General, "Browsing", "Ask before quitting", "Confirm before the quit shortcut closes every window.", "quit"),
     PageZoom => (General, "Browsing", "Page zoom", "Default size for every page; sites you zoom keep their own.", "size scale"),
     ZoomedSites => (General, "Browsing", "Zoomed sites", "", "zoom size scale reset grants"),
+    AutoPictureInPicture => (General, "Browsing", "Picture in Picture when you switch tabs", "A playing video or call can float over your work when you leave its tab. Off keeps it in its tab; Picture in Picture buttons still work.", "pip mini player video call float automatic auto picture-in-picture"),
     UnloadIdleTabs => (General, "Browsing", "Unload tabs you haven't looked at", "Frees memory and battery; a tab reloads when you come back to it.", "memory battery sleep"),
     Downloads => (General, "Downloads", "Save downloads to", "Where finished downloads land.", "folder"),
     AskWhereToSave => (General, "Downloads", "Ask where to save each file", "Pick a folder every time instead of saving straight away.", "download"),
-    NewProfile => (SpacesProfiles, PROFILES, "New profile", "Separate cookies, logins and extensions for another part of your life.", "create add logins cookies"),
-    AskBeforeProfileMove => (SpacesProfiles, PROFILES, "Ask before moving a tab to another profile", "A moved tab leaves the old profile's sign-ins behind.", "logins cookies"),
+    NewProfile => (SpacesProfiles, PROFILES, "New profile", "Create a separate profile and move this Space to it.", "create add logins cookies"),
+    AskBeforeProfileMove => (SpacesProfiles, PROFILES, "Ask before moving a tab or Space to another profile", "Pages reload without the original cookies or sign-ins.", "logins cookies"),
+    CloseAgentTabs => (General, "Tabs and sidebar", "Close idle agent tabs", "Only background tabs created by agents. Working, visible, handed and pinned tabs stay open.", "auto cleanup inactive task browser"),
     ArchiveAfter => (SpacesProfiles, "Spaces", "Archive inactive tabs", "Automatically archive open tabs after inactivity; pinned tabs stay forever.", "close history today"),
     NewSpace => (SpacesProfiles, "Spaces", "New Space", "Its own tabs, pinned tabs and theme colour, on any profile.", "create add"),
     Import => (SpacesProfiles, "Bring in, take out", "Import from another browser", "Bookmarks, history and passwords from Chrome, Safari or Firefox.", "chrome safari firefox bookmarks"),
@@ -416,34 +801,35 @@ prefs! {
     HideCookieNotices => (PrivacyPasswords, "Privacy", "Hide cookie notices", "uBlock Origin's own cookie-notice lists. Sites that show ads show their notices too.", "cookie banners consent gdpr annoyances"),
     ShieldExceptions => (PrivacyPasswords, "Privacy", "Sites that show ads", "Sites where blocking is off.", "allow exceptions"),
     MyFilters => (PrivacyPasswords, "Privacy", "My filters", "Your own blocking rules.", "lists rules"),
-    WebRtcPublicOnly => (PrivacyPasswords, "Privacy", "Keep your local address out of calls", "WebRTC uses your public interface only, or a relay behind a proxy.", "webrtc relay ip leak"),
+    RelayCalls => (PrivacyPasswords, "Privacy", "Block direct UDP for WebRTC calls", "WebRTC uses only the public interface by default. Woven already blocks direct UDP behind a proxy. Some calls may fail with this on.", "webrtc relay ip leak local address"),
     CleanLinks => (PrivacyPasswords, "Privacy", "Copy links without tracking", "Strips tracking parameters when you copy a link.", "utm clean url"),
     CrashReports => (PrivacyPasswords, "Privacy", "Send anonymous crash reports", "Opt-in EU diagnostics. Off by default.", "sentry eu telemetry diagnostics"),
     DailyCounts => (PrivacyPasswords, "Privacy", "Send an anonymous daily ping", "One count a day and nothing you browse. Off by default.", "usage count telemetry analytics"),
     PrivacyPolicy => (PrivacyPasswords, "Privacy", "Privacy policy", "What Woven's services keep, and for how long.", "services"),
-    SiteNotifications => (PrivacyPasswords, "Site data", "Let sites ask to send notifications", "Off quiets every prompt; sites you already allowed keep working.", "push"),
+    SiteNotifications => (Notifications, "Tasks and websites", "Let sites ask to send notifications", "Off quiets every prompt; sites you already allowed keep working.", "push"),
     SitePermissions => (PrivacyPasswords, "Site data", "What sites may do", "Camera, microphone, location and more, site by site.", "camera microphone location permissions"),
     AppOpens => (PrivacyPasswords, "Site data", "Apps sites may open", "", "external protocol launch always allow grants"),
-    ClearData => (PrivacyPasswords, "Site data", "Browsing data", "Clear history, cookies and cached files.", "clear history cookies cache"),
-    ProfileScope => (PrivacyPasswords, "Passwords & Agents", "Settings below are for", "Passwords and autofill belong to a profile.", "profile scope"),
-    ManagePasswords => (PrivacyPasswords, "Passwords & Agents", "Password manager", "Saved logins for this profile.", "logins vault"),
-    AgentAutofill => (PrivacyPasswords, "Passwords & Agents", "Let agents sign in with saved passwords", "Off by default. Woven fills and submits the sign-in itself; an agent never sees the password, the account or a code.", "agent sign in fill autofill vault logins"),
-    SignInOnePassword => (PrivacyPasswords, "Passwords & Agents", "Let agents sign in with 1Password", "Off by default. With no saved password, Woven asks the 1Password app's op tool for the site's one login; 1Password may ask for Touch ID.", "agent sign in 1password op vault password manager"),
-    SignInBitwarden => (PrivacyPasswords, "Passwords & Agents", "Let agents sign in with Bitwarden", "Off by default. With no saved password, Woven asks Bitwarden's bw tool for the site's one login.", "agent sign in bitwarden bw vaultwarden vault password manager"),
-    BitwardenUnlock => (PrivacyPasswords, "Passwords & Agents", "Bitwarden master password", "Kept in your Keychain so Woven can unlock Bitwarden for a sign-in. Agents never see it.", "agent sign in bitwarden unlock master password keychain"),
-    SavePasswords => (PrivacyPasswords, "Passwords & Agents", "Offer to save passwords", "Ask after you sign in to a site.", "logins keychain"),
-    ManagePasskeys => (PrivacyPasswords, "Passwords & Agents", "Passkeys", "Sign in with Touch ID instead of a password.", "webauthn"),
-    SaveAddresses => (PrivacyPasswords, "Passwords & Agents", "Save and fill addresses", "Fill shipping and contact forms for you.", "autofill"),
-    SavePayments => (PrivacyPasswords, "Passwords & Agents", "Save and fill payment methods", "Fill card forms for you. Off by default.", "autofill cards"),
-    PinnedInNumberKeys => (Shortcuts, "Keys", "Include Favorites in ⌘1–⌘8", "Number keys count your Favorites first.", "favorites number keys"),
-    LastTabOnNine => (Shortcuts, "Keys", "⌘9 goes to the last tab", "Otherwise ⌘9 picks the ninth tab.", "ninth"),
+    SiteStorage => (PrivacyPasswords, "Site data", "Storage by site", "Review each site’s cookies and disk usage on this device before deleting data.", "clear delete usage storage domain"),
+    ClearData => (PrivacyPasswords, "Site data", "Browsing data", "Review local history, cookies and cache by time range. Your Woven memories and vault are separate.", "clear history cookies cache"),
+    ProfileScope => (Vault, "Passwords & Agents", "Settings below are for", "Passwords and autofill belong to a profile.", "profile scope"),
+    ManagePasswords => (Vault, "Passwords & Agents", "Password manager", "Saved logins for this profile.", "logins vault"),
+    AgentAutofill => (Vault, "Passwords & Agents", "Let agents sign in with saved passwords", "Off by default. Woven fills and submits the sign-in itself; an agent never sees the password, the account or a code.", "agent sign in fill autofill vault logins"),
+    SignInOnePassword => (Vault, "Passwords & Agents", "Let agents sign in with 1Password", "Off by default. With no saved password, Woven asks the 1Password app's op tool for the site's one login; 1Password may ask for Touch ID.", "agent sign in 1password op vault password manager"),
+    SignInBitwarden => (Vault, "Passwords & Agents", "Let agents sign in with Bitwarden", "Off by default. With no saved password, Woven asks Bitwarden's bw tool for the site's one login.", "agent sign in bitwarden bw vaultwarden vault password manager"),
+    BitwardenUnlock => (Vault, "Passwords & Agents", "Bitwarden master password", "Kept in your Keychain so Woven can unlock Bitwarden for a sign-in. Agents never see it.", "agent sign in bitwarden unlock master password keychain"),
+    SavePasswords => (Vault, "Passwords & Agents", "Offer to save passwords", "Ask after you sign in to a site.", "logins keychain"),
+    ManagePasskeys => (Vault, "Passwords & Agents", "Passkeys", "Sign in with Touch ID instead of a password.", "webauthn"),
+    SaveAddresses => (Vault, "Passwords & Agents", "Save and fill addresses", "Fill shipping and contact forms for you.", "autofill"),
+    SavePayments => (Vault, "Passwords & Agents", "Save and fill payment methods", "Fill card forms for you. Off by default.", "autofill cards"),
+    PinnedInNumberKeys => (Shortcuts, "Keys", "Include Favorites in tab shortcuts 1–8", "Number keys count your Favorites first.", "favorites number keys"),
+    LastTabOnNine => (Shortcuts, "Keys", "Use 9 for the last tab", "Otherwise the shortcut selects the ninth tab.", "ninth"),
     ResetShortcuts => (Shortcuts, "Keys", "Reset all shortcuts", "Put every key back to Woven's defaults.", "keys hotkeys keyboard defaults"),
-    Account => (SyncAccount, "Woven Account", "Woven account", "Sync Spaces, tabs and passwords across your devices.", "sign in out email"),
-    Sync => (SyncAccount, "Woven Account", "Sync this device", "Spaces, tabs and passwords, end-to-end encrypted.", "end to end encrypted"),
-    SyncServer => (SyncAccount, "Woven Account", "Server", "Use your own self-hosted sync server.", "self-host"),
-    Devices => (SyncAccount, "Woven Account", "Devices", "Pair another device.", "pair"),
-    RecoveryWords => (SyncAccount, "Woven Account", "Recovery words", "The only way back into your synced data on a new device.", "key"),
-    DeleteAccount => (SyncAccount, "Woven Account", "Delete account", "Removes synced data and devices; this browser keeps everything.", "remove"),
+    Account => (SyncAccount, "Encrypted sync", "Sync identity", "Disconnect this device and keep your local data.", "sign out email"),
+    Sync => (SyncAccount, "Encrypted sync", "Sync this device", "Spaces, tabs and passwords, end-to-end encrypted.", "end to end encrypted"),
+    SyncServer => (SyncAccount, "Encrypted sync", "Server", "Use your own self-hosted sync server.", "self-host"),
+    Devices => (SyncAccount, "Encrypted sync", "Devices", "Pair another device.", "pair"),
+    RecoveryWords => (SyncAccount, "Encrypted sync", "Recovery words", "The only way back into your synced data on a new device.", "key"),
+    DeleteAccount => (SyncAccount, "Encrypted sync", "Delete account", "Removes synced data and devices; this browser keeps everything.", "remove"),
     AddProvider => (Providers, "Connected accounts", "Add provider…", "", "connect claude codex model"),
     DefaultModel => (Providers, "Default model & external tools", "Default model", "Pick any model across connected providers.", "provider model"),
     Mcp => (Providers, "Default model & external tools", "Let apps connect over MCP", "Outside MCP clients can work in your Agent Spaces.", "server other apps"),
@@ -454,22 +840,23 @@ prefs! {
     CodexStarts => (Providers, STARTS, "Codex", "Over MCP. A task's chip changes only that task.", "mcp app level tier access start session"),
     OtherAppStarts => (Providers, STARTS, "Another MCP app", "Over MCP. A task's chip changes only that task.", "mcp app level tier access start session"),
     CommandStarts => (Providers, STARTS, "Woven command", "Shared by every program that runs it in a terminal.", "cli terminal command level tier access start session"),
-    Threads => (Threads, "Defaults", "Let your threads use Woven", "Your own claude or agy CLI works in an Agent Space.", "assistant tasks"),
-    ThreadAccess => (Threads, "Defaults", "Default access mode", "How much a new thread may do before it asks you.", "look work full tier level"),
-    ReasoningEffort => (Threads, "Defaults", "Reasoning effort", "How long threads think before they act.", "thinking"),
-    PrivateThreads => (Threads, "Defaults", "Allow starting threads in Private windows", "Off by default. Ephemeral logged-out thread; normal agents never see Private tabs.", "incognito"),
-    SeeTabs => (Threads, "Defaults", "Let threads see your open tabs", "Titles and addresses only, so a thread can pick the right tab.", "titles"),
-    NotifyMe => (Threads, "Defaults", "Notify me", "When a thread finishes or needs you.", "notifications alert"),
-    PageTools => (Threads, "Guardrails", "Use the tools a page offers", "Some sites describe their own actions to agents. Your access level still decides each one, and Look only uses none.", "webmcp model context site page tools"),
-    Blocked => (Threads, "Guardrails", "Blocked sites", "", "fence bank off limits"),
-    AddBlocked => (Threads, "Guardrails", "Block a site…", "", "fence bank off limits add"),
-    Grants => (Threads, "Guardrails", "Remembered site permissions", "", "grants revoke allowed"),
-    Hooks => (Threads, HOOKS, "Run a command on agent events", "Gets WOVEN_EVENT, WOVEN_AGENT and WOVEN_TITLE, and the same as JSON on stdin; never a page's address. Agents can't see or change hooks.", "hooks command script shell notify event"),
-    AddHook => (Threads, HOOKS, "Add hook…", "", "hooks command script shell add"),
+    Threads => (Threads, "Defaults", "Enable tasks", "Use Ask with a model or command you connect in Models. Access for external apps stays separate.", "assistant threads tasks"),
+    ThreadAccess => (Permissions, "Defaults", "Default access mode", "How much a new thread may do before it asks you.", "look work full tier level"),
+    ReasoningEffort => (Threads, "Defaults", "Reasoning effort", "Used when a model supports this level. Otherwise it uses its own default.", "thinking"),
+    PrivateThreads => (Threads, "Defaults", "Allow Private Ask", "Confirm each conversation before typing. No tabs, tools or memories are shared. Turning this off clears open private conversations.", "incognito private windows private threads"),
+    SeeTabs => (Permissions, "Defaults", "Let threads see your open tabs", "Titles and addresses only, so a thread can pick the right tab.", "titles"),
+    NotifyMe => (Notifications, "Tasks and websites", "Notify me", "Away keeps alerts quiet in the focused task or its Space.", "notifications alert"),
+    PageTools => (Permissions, "Guardrails", "Use the tools a page offers", "Some sites describe their own actions to agents. Your access level still decides each one, and Look only uses none.", "webmcp model context site page tools"),
+    Blocked => (Permissions, "Guardrails", "Blocked sites", "", "fence bank off limits"),
+    AddBlocked => (Permissions, "Guardrails", "Block a site…", "", "fence bank off limits add"),
+    Grants => (Permissions, "Guardrails", "Remembered site permissions", "", "grants revoke allowed"),
+    Hooks => (BrowsingDev, HOOKS, "Run a command on agent events", "Gets WOVEN_EVENT, WOVEN_AGENT and WOVEN_TITLE, and the same as JSON on stdin; never a page's address. Agents can't see or change hooks.", "hooks command script shell notify event"),
+    AddHook => (BrowsingDev, HOOKS, "Add hook…", "", "hooks command script shell add"),
     LinkPeek => (BrowsingDev, "Chrome & Navigation", "Link Peek (⇧Click)", "Preview links in an overlay card without losing your place.", "preview shift click"),
     DragToSplit => (BrowsingDev, "Chrome & Navigation", "Split View", "Drag a tab past the sidebar to open it side by side.", "side by side"),
-    AddressPill => (BrowsingDev, "Chrome & Navigation", "Address pill", "Smart tucks the top URL pill into a notch when a site's navbar sits under it.", "url smart minimal top tuck notch"),
-    ShowFullUrl => (BrowsingDev, "Chrome & Navigation", "Show full URL", "Shows the full path in the address pill instead of just the site's domain.", "address path link host domain"),
+    AddressPill => (BrowsingDev, "Chrome & Navigation", "Toolbar details", "Smart shows the page title next to the domain. Minimal shows the domain alone.", "url smart minimal top tuck notch"),
+    ShowCaptureMenu => (General, "Browsing", "Show capture commands in File", "Hide these menu items and keep using shortcuts to capture a page or a selection.", "capture screenshot save image copy full page visible portion"),
+    ShowFullUrl => (BrowsingDev, "Chrome & Navigation", "Show full URL", "Show the complete address in the toolbar.", "address path link host domain"),
     HoverVideoPreview => (BrowsingDev, "Chrome & Navigation", "Hover video preview", "Shows a live video preview when hovering the sidebar media player.", "media player mini video card playing"),
     HideWindowButtons => (BrowsingDev, "Chrome & Navigation", "Hide window buttons", "Removes close, minimize and maximize from the sidebar.", "window decorations close minimize maximize tiling"),
     Sidebar => (BrowsingDev, "Chrome & Navigation", "Sidebar", "Auto-hide slims the floating rail on busy pages; Pinned keeps it open.", "auto hide pinned rail slim"),
@@ -477,7 +864,7 @@ prefs! {
     DeveloperMode => (BrowsingDev, "Developer Mode", "Show localhost toolbar actions", "Quick DevTools, clear cache, and copy URL on localhost.", "dev tools local"),
     DeveloperSites => (BrowsingDev, "Developer Mode", "Developer Mode sites", "", "dev tools localhost grants"),
     AddLinkRule => (LinkRouting, "Rules", "Add routing rule…", "", "route site space profile"),
-    LinksFromApps => (LinkRouting, "Links", "Links from other apps open in", "Unless a rule above sends them somewhere else.", "default space"),
+    LinksFromApps => (LinkRouting, "Links", "Links from other apps open in", "The first matching rule above takes precedence.", "default space little window"),
     SignInPeek => (LinkRouting, "Links", "Open sign-in pop-ups in Peek", "They close themselves once you're signed in.", "oauth login"),
     ReleaseTrack => (About, "Updates", "Release channel", "Switch between stable Official releases and daily Nightly builds.", "nightly official release track"),
     AutoUpdate => (About, "Updates", "Automatic updates", "Download and install updates in the background.", "check background"),
@@ -519,8 +906,13 @@ impl Pref {
     pub fn segmented(self) -> bool {
         matches!(
             self,
-            Pref::Theme | Pref::Surface | Pref::ReleaseTrack | Pref::Sidebar | Pref::AddressPill
+            Pref::Theme | Pref::Surface | Pref::ReleaseTrack | Pref::Sidebar | Pref::AddressPill | Pref::TabLayout | Pref::StartMode
         )
+    }
+
+    fn in_panel(self) -> bool {
+        self.room() == SettingsRoom::SyncAccount
+            || matches!(self, Pref::AddProvider | Pref::DefaultModel | Pref::ResetShortcuts)
     }
 
     pub fn matches(self, query: &str) -> bool {
@@ -536,13 +928,15 @@ impl Pref {
 pub struct Preferences {
     pub theme: Appearance,
     pub surface: SurfaceStyle,
-    pub search_engine: SearchEngine,
+    pub search: SearchEngines,
     pub startup: Startup,
     pub ask_before_quitting: bool,
     pub downloads: Arc<str>,
     pub ask_where_to_save: bool,
     pub archive_after: ArchiveAfter,
+    pub close_agent_tabs: CloseAgentTabs,
     pub unload_idle_tabs: bool,
+    pub auto_picture_in_picture: bool,
     pub restore_pinned_urls: Option<bool>,
     pub page_zoom: PageZoom,
     pub ask_before_profile_move: bool,
@@ -550,7 +944,7 @@ pub struct Preferences {
     pub hide_cookie_notices: Option<bool>,
     pub clean_links: bool,
     pub site_notifications: bool,
-    pub webrtc_public_interface_only: bool,
+    pub relay_calls: bool,
     pub crash_reports: bool,
     pub daily_counts: bool,
     pub pinned_in_number_keys: bool,
@@ -573,10 +967,30 @@ pub struct Preferences {
     pub link_peek: bool,
     pub drag_to_split: bool,
     pub show_full_url: bool,
+    pub show_capture_menu: bool,
+    pub task_order: TaskOrder,
+    pub task_density: TaskDensity,
+    pub show_pins: bool,
+    pub shrink_tabs: bool,
+    pub tab_preview: bool,
+    pub toolbar_passwords: bool,
+    pub toolbar_extensions: bool,
+    pub toolbar_downloads: bool,
+    pub toolbar_ask: bool,
+    pub tab_cycle: TabCycle,
+    pub tab_edge: TabEdge,
+    pub shared_ask: bool,
+    pub tab_layout: TabLayout,
+    pub sections: SectionOrder,
+    pub show_favorites: bool,
+    pub show_tasks: bool,
+    pub start_mode: StartMode,
     pub hide_window_buttons: bool,
+    pub page_tint: bool,
     pub hover_video_preview: bool,
     pub developer_mode: bool,
-    pub links_from_apps: Arc<str>,
+    pub links_from_apps: u64,
+    pub little_windows: bool,
     pub sign_in_peek: bool,
     pub auto_update: bool,
     pub release_track: ReleaseTrack,
@@ -587,13 +1001,15 @@ impl Default for Preferences {
         Self {
             theme: Appearance::System,
             surface: SurfaceStyle::Glass,
-            search_engine: SearchEngine::DuckDuckGo,
+            search: SearchEngines::default(),
             startup: Startup::Restore,
             ask_before_quitting: false,
             downloads: "Downloads".into(),
             ask_where_to_save: false,
             archive_after: ArchiveAfter::Hours12,
+            close_agent_tabs:CloseAgentTabs::M15,
             unload_idle_tabs: true,
+            auto_picture_in_picture: true,
             restore_pinned_urls: Some(false),
             page_zoom: PageZoom::P100,
             ask_before_profile_move: true,
@@ -601,7 +1017,7 @@ impl Default for Preferences {
             hide_cookie_notices: Some(true),
             clean_links: true,
             site_notifications: true,
-            webrtc_public_interface_only: true,
+            relay_calls: false,
             crash_reports: false,
             daily_counts: false,
             pinned_in_number_keys: true,
@@ -619,15 +1035,35 @@ impl Default for Preferences {
             page_tools: true,
             notify: Notify::NeedsMe,
             private_threads: false,
-            sidebar: Sidebar::AutoHide,
+            sidebar: Sidebar::Pinned,
             address_pill: AddressPill::Smart,
             link_peek: true,
             drag_to_split: true,
             show_full_url: false,
+            show_capture_menu: true,
+            task_order: TaskOrder::Recent,
+            task_density: TaskDensity::Standard,
+            show_pins: true,
+            shrink_tabs: true,
+            tab_preview: true,
+            toolbar_passwords: true,
+            toolbar_extensions: true,
+            toolbar_downloads: false,
+            toolbar_ask: true,
+            tab_cycle: TabCycle::Recent,
+            tab_edge: TabEdge::First,
+            shared_ask: false,
+            tab_layout: TabLayout::Vertical,
+            sections: SectionOrder::PinsFirst,
+            show_favorites: true,
+            show_tasks: true,
+            start_mode: StartMode::Search,
             hide_window_buttons: false,
+            page_tint: false,
             hover_video_preview: true,
             developer_mode: false,
-            links_from_apps: "The Space in front".into(),
+            links_from_apps: FRONT,
+            little_windows: false,
             sign_in_peek: true,
             auto_update: true,
             release_track: ReleaseTrack::Official,
@@ -825,16 +1261,25 @@ impl HookRow {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct LinkRule {
-    pub site: Arc<str>,
-    pub space: u64,
-}
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AboutInfo {
     pub version: Arc<str>,
     pub engine: Arc<str>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateAction {
+    Check,
+    Show,
+    Restart,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UpdateInfo {
+    pub status: Option<SharedString>,
+    pub action: Option<(UpdateAction, &'static str)>,
+    pub can_choose_track: bool,
+    pub can_set_automatic: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -906,9 +1351,11 @@ impl Drop for Secret {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
     Pref(Pref),
+    Update(UpdateAction),
     Provider(Arc<str>),
     DeleteProfile(Arc<str>),
-    Stage,
+    ExportActivity(ActivityExport),
+    ClearActivity(ActivityClear),
     Close,
 }
 
@@ -931,9 +1378,13 @@ pub struct SettingsState {
     pub providers: Vec<Provider>,
     pub models: Vec<ModelChoice>,
     pub grants: Vec<SiteGrant>,
-    pub activity: Vec<ActivityEntry>,
+    pub activity: ActivityLog,
     activity_query: String,
     pub activity_filter: ActivityFilter,
+    activity_task: Option<Arc<str>>,
+    activity_page: usize,
+    activity_open: Option<u64>,
+    activity_confirm: Option<ActivityConfirm>,
     draft: Option<(Pref, String)>,
     managing: Option<Pref>,
     pub is_default: bool,
@@ -943,7 +1394,9 @@ pub struct SettingsState {
     hook_event: HookEvent,
     pub about: AboutInfo,
     pub window_buttons_optional: bool,
-    pub updates_by_system: bool,
+    pub updates: UpdateInfo,
+    pub archive_keeps_edits: bool,
+    pub document_bound_sign_in: bool,
 }
 
 impl SettingsState {
@@ -978,9 +1431,13 @@ impl SettingsState {
             providers: Vec::new(),
             models: Vec::new(),
             grants: Vec::new(),
-            activity: Vec::new(),
+            activity: ActivityLog::default(),
             activity_query: String::new(),
             activity_filter: ActivityFilter::All,
+            activity_task: None,
+            activity_page: 0,
+            activity_open: None,
+            activity_confirm: None,
             draft: None,
             managing: None,
             is_default: false,
@@ -990,7 +1447,9 @@ impl SettingsState {
             hook_event: HookEvent::default(),
             about,
             window_buttons_optional: cfg!(target_os = "linux"),
-            updates_by_system: cfg!(target_os = "linux"),
+            updates: UpdateInfo::default(),
+            archive_keeps_edits: true,
+            document_bound_sign_in: true,
         }
     }
 
@@ -1031,6 +1490,7 @@ impl SettingsState {
         self.query.clear();
         self.draft = None;
         self.managing = None;
+        self.activity_confirm = None;
     }
 
     pub fn search(&mut self, query: &str) {
@@ -1066,16 +1526,28 @@ impl SettingsState {
         let into = self.typing_into();
         let changed = *into != text;
         *into = text;
+        if changed {
+            self.refiltered();
+        }
         changed
     }
 
     pub fn type_text(&mut self, typed: &str) {
         let into = self.typing_into();
         into.extend(typed.chars().filter(|c| !c.is_control()));
+        self.refiltered();
     }
 
     pub fn backspace(&mut self) {
         self.typing_into().pop();
+        self.refiltered();
+    }
+
+    fn refiltered(&mut self) {
+        if self.typing() == Typing::Filter {
+            self.activity_page = 0;
+            self.activity_confirm = None;
+        }
     }
 
     pub fn results(&self) -> Option<Vec<Pref>> {
@@ -1094,9 +1566,17 @@ impl SettingsState {
         if self.draft.take().is_some() {
             return None;
         }
+        let log = self.room == SettingsRoom::ActivityLog;
+        if log && self.activity_confirm.take().is_some() {
+            return None;
+        }
         match (self.query.is_empty(), self.activity_query.is_empty()) {
             (false, _) => self.query.clear(),
-            (true, false) if self.room == SettingsRoom::ActivityLog => self.activity_query.clear(),
+            (true, false) if log => {
+                self.activity_query.clear();
+                self.activity_page = 0;
+            }
+            _ if log && self.activity_task.is_some() => self.show_every_task(),
             _ => return Some(Request::Close),
         }
         None
@@ -1105,23 +1585,22 @@ impl SettingsState {
     pub fn shown(&self, pref: Pref) -> bool {
         let signed_in = self.account.is_some();
         match pref {
-            Pref::RecoveryWords | Pref::DeleteAccount => signed_in,
+            Pref::RecoveryWords | Pref::DeleteAccount | Pref::Account | Pref::Sync => signed_in,
             Pref::SyncServer => !signed_in,
+            Pref::ShrinkTabs => self.prefs.tab_layout == TabLayout::Horizontal,
             Pref::Devices | Pref::ShieldExceptions | Pref::DeveloperMode | Pref::InstallCli => {
                 false
             }
-            Pref::ThreadAccess
-            | Pref::ReasoningEffort
-            | Pref::SeeTabs
-            | Pref::NotifyMe
-            | Pref::PrivateThreads => self.prefs.threads,
+            Pref::SeeTabs | Pref::NotifyMe => self.prefs.threads,
             Pref::McpAccess => self.prefs.mcp,
             Pref::ClaudeCodeStarts
             | Pref::CodexStarts
             | Pref::OtherAppStarts
             | Pref::CommandStarts => self.prefs.mcp && self.prefs.starts.of(pref).is_some(),
             Pref::HideWindowButtons => self.window_buttons_optional,
-            Pref::AutoUpdate => !self.updates_by_system,
+            Pref::ReleaseTrack => self.updates.can_choose_track,
+            Pref::AutoUpdate => self.updates.can_set_automatic,
+            Pref::CheckNow => matches!(self.updates.action, Some((UpdateAction::Check, _))),
             Pref::BitwardenUnlock => {
                 let prefs = &self.scope().prefs;
                 prefs.sign_in_bitwarden && prefs.bitwarden_unlock.is_some()
@@ -1156,13 +1635,14 @@ impl SettingsState {
             Pref::AskBeforeQuitting => p.ask_before_quitting,
             Pref::AskWhereToSave => p.ask_where_to_save,
             Pref::UnloadIdleTabs => p.unload_idle_tabs,
+            Pref::AutoPictureInPicture => p.auto_picture_in_picture,
             Pref::RestorePinnedUrls => p.restore_pinned_urls?,
             Pref::AskBeforeProfileMove => p.ask_before_profile_move,
             Pref::Shield => p.shield,
             Pref::HideCookieNotices => p.hide_cookie_notices?,
             Pref::CleanLinks => p.clean_links,
             Pref::SiteNotifications => p.site_notifications,
-            Pref::WebRtcPublicOnly => p.webrtc_public_interface_only,
+            Pref::RelayCalls => p.relay_calls,
             Pref::CrashReports => p.crash_reports,
             Pref::DailyCounts => p.daily_counts,
             Pref::PinnedInNumberKeys => p.pinned_in_number_keys,
@@ -1176,6 +1656,18 @@ impl SettingsState {
             Pref::LinkPeek => p.link_peek,
             Pref::DragToSplit => p.drag_to_split,
             Pref::ShowFullUrl => p.show_full_url,
+            Pref::ShowCaptureMenu => p.show_capture_menu,
+            Pref::ShowPins => p.show_pins,
+            Pref::ShrinkTabs => p.shrink_tabs,
+            Pref::TabPreview => p.tab_preview,
+            Pref::ToolbarPasswords => p.toolbar_passwords,
+            Pref::ToolbarExtensions => p.toolbar_extensions,
+            Pref::ToolbarDownloads => p.toolbar_downloads,
+            Pref::ToolbarAsk => p.toolbar_ask,
+            Pref::SharedAsk => p.shared_ask,
+            Pref::ShowFavorites => p.show_favorites,
+            Pref::ShowTasks => p.show_tasks,
+            Pref::PageTint => p.page_tint,
             Pref::HoverVideoPreview => p.hover_video_preview,
             Pref::HideWindowButtons => p.hide_window_buttons,
             Pref::DeveloperMode => p.developer_mode,
@@ -1199,13 +1691,14 @@ impl SettingsState {
             Pref::AskBeforeQuitting => &mut p.ask_before_quitting,
             Pref::AskWhereToSave => &mut p.ask_where_to_save,
             Pref::UnloadIdleTabs => &mut p.unload_idle_tabs,
+            Pref::AutoPictureInPicture => &mut p.auto_picture_in_picture,
             Pref::RestorePinnedUrls => p.restore_pinned_urls.as_mut()?,
             Pref::AskBeforeProfileMove => &mut p.ask_before_profile_move,
             Pref::Shield => &mut p.shield,
             Pref::HideCookieNotices => p.hide_cookie_notices.as_mut()?,
             Pref::CleanLinks => &mut p.clean_links,
             Pref::SiteNotifications => &mut p.site_notifications,
-            Pref::WebRtcPublicOnly => &mut p.webrtc_public_interface_only,
+            Pref::RelayCalls => &mut p.relay_calls,
             Pref::CrashReports => &mut p.crash_reports,
             Pref::DailyCounts => &mut p.daily_counts,
             Pref::PinnedInNumberKeys => &mut p.pinned_in_number_keys,
@@ -1219,6 +1712,18 @@ impl SettingsState {
             Pref::LinkPeek => &mut p.link_peek,
             Pref::DragToSplit => &mut p.drag_to_split,
             Pref::ShowFullUrl => &mut p.show_full_url,
+            Pref::ShowCaptureMenu => &mut p.show_capture_menu,
+            Pref::ShowPins => &mut p.show_pins,
+            Pref::ShrinkTabs => &mut p.shrink_tabs,
+            Pref::TabPreview => &mut p.tab_preview,
+            Pref::ToolbarPasswords => &mut p.toolbar_passwords,
+            Pref::ToolbarExtensions => &mut p.toolbar_extensions,
+            Pref::ToolbarDownloads => &mut p.toolbar_downloads,
+            Pref::ToolbarAsk => &mut p.toolbar_ask,
+            Pref::SharedAsk => &mut p.shared_ask,
+            Pref::ShowFavorites => &mut p.show_favorites,
+            Pref::ShowTasks => &mut p.show_tasks,
+            Pref::PageTint => &mut p.page_tint,
             Pref::HoverVideoPreview => &mut p.hover_video_preview,
             Pref::HideWindowButtons => &mut p.hide_window_buttons,
             Pref::DeveloperMode => &mut p.developer_mode,
@@ -1242,9 +1747,13 @@ impl SettingsState {
         match pref {
             Pref::Theme => of(p.theme),
             Pref::Surface => of(p.surface),
-            Pref::SearchEngine => of(p.search_engine),
+            Pref::SearchEngine => {
+                p.search.keyword()?;
+                Some((p.search.choices.iter().map(|(_, label)| label.clone()).collect(), p.search.selected?))
+            }
             Pref::Startup => of(p.startup),
             Pref::ArchiveAfter => of(p.archive_after),
+            Pref::CloseAgentTabs=>of(p.close_agent_tabs),
             Pref::PageZoom => of(p.page_zoom),
             Pref::McpAccess => of(p.mcp_access),
             Pref::ClaudeCodeStarts
@@ -1255,6 +1764,19 @@ impl SettingsState {
             Pref::ReasoningEffort => of(p.effort),
             Pref::NotifyMe => of(p.notify),
             Pref::Sidebar => of(p.sidebar),
+            Pref::TaskOrder => of(p.task_order),
+            Pref::TaskDensity => of(p.task_density),
+            Pref::LinksFromApps => {
+                let targets = self.link_destinations();
+                let at = targets.iter().position(|(id, _)| *id == p.links_from_apps).unwrap_or(0);
+                Some((targets.into_iter().map(|(_, label)| label).collect(), at))
+            }
+            Pref::TabCycle => of(p.tab_cycle),
+            Pref::TabEdge if p.tab_layout==TabLayout::Horizontal=>Some((vec!["Left".into(),"Right".into()],p.tab_edge.index())),
+            Pref::TabEdge => of(p.tab_edge),
+            Pref::TabLayout => of(p.tab_layout),
+            Pref::SectionOrder => of(p.sections),
+            Pref::StartMode => of(p.start_mode),
             Pref::AddressPill => of(p.address_pill),
             Pref::ReleaseTrack => of(p.release_track),
             Pref::DefaultModel if !self.models.is_empty() => Some((
@@ -1275,8 +1797,16 @@ impl SettingsState {
         }
     }
 
+    fn sign_in_paused(&self, pref: Pref) -> bool {
+        !self.document_bound_sign_in
+            && matches!(pref, Pref::AgentAutofill | Pref::SignInOnePassword | Pref::SignInBitwarden)
+    }
+
     pub fn get(&self, pref: Pref) -> Control {
         if let Some(on) = self.switch(pref) {
+            if !on && self.sign_in_paused(pref) {
+                return Control::Unavailable;
+            }
             return Control::Switch(on);
         }
         if let Some((options, at)) = self.choice(pref) {
@@ -1285,25 +1815,30 @@ impl SettingsState {
         let p = &self.prefs;
         match pref {
             Pref::DefaultBrowser => match self.is_default {
-                true => Control::Button("Default"),
+                true => Control::Value("Default".into()),
                 false => Control::Button("Make Default"),
             },
             Pref::Downloads | Pref::Import | Pref::RestoreBackup => Control::Button("Choose…"),
-            Pref::LinksFromApps => Control::Value(p.links_from_apps.clone()),
             Pref::SyncServer => Control::Value(p.sync_server.clone()),
             Pref::DefaultModel => Control::Button("Add provider…"),
             Pref::Account => match &self.account {
                 Some(_) => Control::Button("Sign out"),
                 None => Control::Button("Sign in…"),
             },
+            Pref::SearchEngine | Pref::ManageSearchEngines => Control::Button("Manage ›"),
             Pref::ManagePasswords => Control::Button("Passwords ›"),
             Pref::ResetShortcuts => Control::Button("Reset"),
-            Pref::CheckNow => Control::Button("Check for updates"),
+            Pref::ResetToolbar => Control::Button("Restore defaults"),
+            Pref::CheckNow => match self.updates.action {
+                Some((UpdateAction::Check, label)) => Control::Button(label),
+                _ => Control::Unavailable,
+            },
             Pref::ClearData => Control::Button("Clear…"),
             Pref::RecoveryWords => Control::Button("Copy…"),
             Pref::DeleteAccount => Control::Button("Delete…"),
             Pref::NewSpace | Pref::NewProfile => Control::Button("New…"),
             Pref::Export => Control::Button("Export…"),
+            Pref::Grants if self.grants.is_empty() => Control::Value("None".into()),
             Pref::Blocked
             | Pref::Grants
             | Pref::ZoomedSites
@@ -1324,9 +1859,9 @@ impl SettingsState {
             }
             Pref::CopyConfig => Control::Buttons(vec![
                 ("Copy MCP config", Pref::CopyConfig),
-                ("Install CLI", Pref::InstallCli),
+                ("Manage CLI…", Pref::InstallCli),
             ]),
-            Pref::InstallCli => Control::Button("Install CLI"),
+            Pref::InstallCli => Control::Button("Manage CLI…"),
             _ => Control::Button("Open ›"),
         }
     }
@@ -1363,6 +1898,31 @@ impl SettingsState {
             });
         }
         match pref {
+            Pref::LinksFromApps if self.prefs.links_from_apps == LITTLE && !self.prefs.little_windows =>
+                Some("Little Window is off. Unmatched links open in the front Space.".into()),
+            Pref::LinksFromApps if self.prefs.links_from_apps != FRONT
+                && self.prefs.links_from_apps != LITTLE && self.space_name(self.prefs.links_from_apps).is_none() =>
+                Some("The saved Space is unavailable. Unmatched links open in the front Space.".into()),
+            Pref::Threads if !self.prefs.threads => Some(
+                "Choose your defaults below. They take effect when you enable tasks.".into(),
+            ),
+            Pref::ArchiveAfter if !self.archive_keeps_edits => Some(
+                "This engine can close tabs with unsaved form edits. Choose Never to keep them open.".into(),
+            ),
+            _ if self.sign_in_paused(pref) => Some(if self.switch(pref) == Some(true) {
+                "Paused on this engine. Turn off to remove the saved permission.".into()
+            } else if pref == Pref::SignInOnePassword {
+                "The 1Password app won’t be asked for a login on this engine.".into()
+            } else if pref == Pref::SignInBitwarden {
+                "Bitwarden won’t be asked for a login on this engine.".into()
+            } else {
+                "This engine can’t tie a login to the approved page. Sign in yourself when asked.".into()
+            }),
+            Pref::SignInOnePassword | Pref::SignInBitwarden
+                if self.scope().prefs.sign_in_one_password && self.scope().prefs.sign_in_bitwarden =>
+            {
+                Some("Both managers are selected. Turn one off to use the other for agent sign-in.".into())
+            }
             Pref::Downloads => Some(format!("Saving to {}", self.prefs.downloads)),
             Pref::Account if self.account.is_some() => Some("End-to-end encrypted".into()),
             Pref::Website => Some(WEBSITE.into()),
@@ -1415,6 +1975,9 @@ impl SettingsState {
     }
 
     pub fn toggle(&mut self, pref: Pref) -> Option<Change> {
+        if self.sign_in_paused(pref) && self.switch(pref) != Some(true) {
+            return None;
+        }
         let on = self.switch_mut(pref)?;
         *on = !*on;
         Some(self.changed(pref))
@@ -1432,14 +1995,22 @@ impl SettingsState {
             *slot = *C::ALL.get(at)?;
             Some(())
         }
+        if pref == Pref::LinksFromApps {
+            self.prefs.links_from_apps = self.link_destinations().get(at)?.0;
+            return Some(Change::Pref(pref));
+        }
         let models = self.models.len();
         let p = &mut self.prefs;
         match pref {
             Pref::Theme => set(&mut p.theme, at)?,
             Pref::Surface => set(&mut p.surface, at)?,
-            Pref::SearchEngine => set(&mut p.search_engine, at)?,
+            Pref::SearchEngine => {
+                p.search.choices.get(at)?;
+                p.search.selected = Some(at);
+            }
             Pref::Startup => set(&mut p.startup, at)?,
             Pref::ArchiveAfter => set(&mut p.archive_after, at)?,
+            Pref::CloseAgentTabs=>set(&mut p.close_agent_tabs,at)?,
             Pref::PageZoom => set(&mut p.page_zoom, at)?,
             Pref::McpAccess => set(&mut p.mcp_access, at)?,
             Pref::ClaudeCodeStarts
@@ -1453,6 +2024,13 @@ impl SettingsState {
             Pref::ReasoningEffort => set(&mut p.effort, at)?,
             Pref::NotifyMe => set(&mut p.notify, at)?,
             Pref::Sidebar => set(&mut p.sidebar, at)?,
+            Pref::TaskOrder => set(&mut p.task_order, at)?,
+            Pref::TaskDensity => set(&mut p.task_density, at)?,
+            Pref::TabCycle => set(&mut p.tab_cycle, at)?,
+            Pref::TabEdge => set(&mut p.tab_edge, at)?,
+            Pref::TabLayout => set(&mut p.tab_layout, at)?,
+            Pref::SectionOrder => set(&mut p.sections, at)?,
+            Pref::StartMode => set(&mut p.start_mode, at)?,
             Pref::AddressPill => set(&mut p.address_pill, at)?,
             Pref::ReleaseTrack => set(&mut p.release_track, at)?,
             Pref::DefaultModel => {
@@ -1577,16 +2155,19 @@ impl SettingsState {
         &self.scope().prefs.sensitive
     }
 
+    fn new_block(&self, site: &str) -> Result<String, &'static str> {
+        let host = woven_agents::fence::host_of(site).ok_or("Enter a site such as example.org.")?;
+        if self.blocked().iter().any(|entry| entry.as_ref() == host) {
+            return Err("This site is already off limits.");
+        }
+        Ok(host)
+    }
+
     pub fn block(&mut self, site: &str) -> Option<Change> {
-        let site = site.trim().to_lowercase();
+        let site: Arc<str> = self.new_block(site).ok()?.into();
         let profile = self.scope().name.clone();
-        let blocked = &mut self.profiles[self.scope].prefs.blocked;
-        let fresh = !site.is_empty() && !blocked.iter().any(|it| **it == *site);
-        fresh.then(|| {
-            let site: Arc<str> = site.into();
-            blocked.push(site.clone());
-            Change::Block { profile, site }
-        })
+        self.profiles[self.scope].prefs.blocked.push(site.clone());
+        Some(Change::Block { profile, site })
     }
 
     pub fn unblock(&mut self, at: usize) -> Option<Change> {
@@ -1612,25 +2193,58 @@ impl SettingsState {
             .map(|space| &*space.name)
     }
 
+    fn link_destinations(&self) -> Vec<(u64, Arc<str>)> {
+        let mut targets: Vec<(u64, Arc<str>)> = vec![(FRONT, "The Space in front".into())];
+        if self.prefs.little_windows {
+            targets.push((LITTLE, "Little Window".into()));
+        }
+        for space in &self.spaces {
+            let name = if space.name.trim().is_empty() { "Untitled Space" } else { &space.name };
+            let mut label = name.to_string();
+            if targets.iter().any(|(_, existing)| **existing == *name)
+                || self.spaces.iter().any(|s| s.id != space.id && s.name == space.name) {
+                label = format!("{name} · {}", space.profile);
+            }
+            if targets.iter().any(|(_, existing)| **existing == label) {
+                label.push_str(&format!(" · {}", space.id));
+            }
+            targets.push((space.id, label.into()));
+        }
+        targets
+    }
+
+    fn new_rule(&self, site: &str, space: u64) -> Result<LinkRule, &'static str> {
+        self.space_name(space).ok_or("Open a regular Space to add a rule.")?;
+        let rule = LinkRule::site(site, space)
+            .ok_or("Enter just the site, such as example.org. Leave out the scheme, port and path.")?;
+        if self.link_rules.iter().any(|old| old.condition == rule.condition && old.text == rule.text) {
+            return Err("This site already has a rule. Change its destination above.");
+        }
+        Ok(rule)
+    }
+
+    fn draft_issue(&self) -> Option<&'static str> {
+        let (pref, text) = self.draft()?;
+        match pref {
+            Pref::AddLinkRule => self.new_rule(text, self.front).err(),
+            Pref::AddBlocked => self.new_block(text).err(),
+            _ => None,
+        }
+    }
+
     pub fn add_rule(&mut self, site: &str, space: u64) -> Option<Change> {
-        let site = site.trim().to_lowercase();
-        let known = self.spaces.iter().any(|entry| entry.id == space);
-        let taken = self.link_rules.iter().any(|rule| *rule.site == *site);
-        (known && !site.is_empty() && !taken).then_some(())?;
-        self.link_rules.push(LinkRule {
-            site: site.into(),
-            space,
-        });
+        let rule = self.new_rule(site, space).ok()?;
+        self.link_rules.push(rule);
         Some(Change::LinkRules)
     }
 
-    pub fn next_rule_space(&mut self, at: usize) -> Option<Change> {
-        let rule = self.link_rules.get(at)?;
-        let ids: Vec<u64> = self.spaces.iter().map(|space| space.id).collect();
-        let now = ids.iter().position(|id| *id == rule.space).unwrap_or(0);
-        let next = *ids.get((now + 1) % ids.len().max(1))?;
-        (next != rule.space).then_some(())?;
-        self.link_rules[at].space = next;
+    fn set_rule_space(&mut self, at: usize, rule: &LinkRule, space: u64) -> Option<Change> {
+        if space == rule.space || !self.link_destinations().iter().any(|(id, _)| *id == space) {
+            return None;
+        }
+        let current = self.link_rules.get_mut(at)?;
+        if *current != *rule { return None; }
+        current.space = space;
         Some(Change::LinkRules)
     }
 
@@ -1641,28 +2255,185 @@ impl SettingsState {
         })
     }
 
-    pub fn route(&self, host: &str) -> Option<&Space> {
-        let host = host.to_lowercase();
-        let rule = self.link_rules.iter().find(|rule| {
-            host == *rule.site
-                || host
-                    .strip_suffix(&*rule.site)
-                    .is_some_and(|rest| rest.ends_with('.'))
-        })?;
+    #[cfg(test)]
+    fn route(&self, host: &str) -> Option<&Space> {
+        let rule = self.link_rules.iter().find(|rule| rule.matches_site(host))?;
         self.spaces.iter().find(|space| space.id == rule.space)
     }
 
-    pub fn activity_shown(&self) -> Vec<(usize, &ActivityEntry)> {
+    pub fn activity_shown(&self) -> Vec<&ActivityRow> {
         let query = self.activity_query.trim();
-        (self.activity.iter().enumerate())
-            .filter(|(_, entry)| self.activity_filter.keeps(entry))
-            .filter(|(_, entry)| query.is_empty() || entry.matches(query))
+        let task = self.activity_task.as_deref();
+        (self.activity.rows.iter())
+            .filter(|row| task.is_none() || row.task.as_deref() == task)
+            .filter(|row| self.activity_filter.keeps(row))
+            .filter(|row| query.is_empty() || row.matches(query))
             .collect()
     }
 
     pub fn cycle_filter(&mut self) {
         let at = self.activity_filter.index();
-        self.activity_filter = ActivityFilter::ALL[(at + 1) % ActivityFilter::ALL.len()];
+        self.filter_activity(ActivityFilter::ALL[(at + 1) % ActivityFilter::ALL.len()]);
+    }
+
+    pub fn filter_activity(&mut self, filter: ActivityFilter) {
+        self.activity_filter = filter;
+        self.activity_page = 0;
+        self.activity_confirm = None;
+    }
+
+    pub fn activity_task(&self) -> Option<&str> {
+        self.activity_task.as_deref()
+    }
+
+    pub fn inspect_task(&mut self, task: &str) {
+        self.open(SettingsRoom::ActivityLog);
+        self.activity_task = Some(task.into());
+        self.activity_query.clear();
+        self.activity_filter = ActivityFilter::All;
+        self.activity_page = 0;
+        self.activity_open = None;
+    }
+
+    pub fn show_every_task(&mut self) {
+        self.activity_task = None;
+        self.activity_page = 0;
+        self.activity_confirm = None;
+    }
+
+    pub fn activity_pages(&self) -> usize {
+        self.activity_shown().len().div_ceil(ACTIVITY_PAGE).max(1)
+    }
+
+    pub fn activity_page(&self) -> usize {
+        self.activity_page.min(self.activity_pages() - 1)
+    }
+
+    pub fn activity_paged(&self) -> Vec<&ActivityRow> {
+        let start = self.activity_page() * ACTIVITY_PAGE;
+        (self.activity_shown().into_iter())
+            .skip(start)
+            .take(ACTIVITY_PAGE)
+            .collect()
+    }
+
+    pub fn page_activity(&mut self, by: isize) {
+        let to = self.activity_page().saturating_add_signed(by);
+        self.activity_page = to.min(self.activity_pages() - 1);
+        self.activity_open = None;
+    }
+
+    pub fn activity_open(&self) -> Option<u64> {
+        self.activity_open
+    }
+
+    pub fn toggle_activity(&mut self, id: u64) {
+        self.activity_open = match self.activity_open == Some(id) {
+            true => None,
+            false => Some(id),
+        };
+    }
+
+    pub fn activity_scope(&self) -> String {
+        self.activity_scope_label(true)
+    }
+
+    fn activity_scope_label(&self, include_query: bool) -> String {
+        let mut scope = vec![match self.activity.profile.is_empty() {
+            true => "No profile".to_string(),
+            false => format!("{} profile", self.activity.profile),
+        }];
+        if self.activity_task.is_some() {
+            scope.push("One task".into());
+        }
+        scope.push(self.activity_filter.label().into());
+        let query = self.activity_query.trim();
+        if !query.is_empty() {
+            scope.push(if include_query {format!("Matching “{query}”")} else {"Filtered".into()});
+        }
+        scope.join(" · ")
+    }
+
+    pub fn activity_confirm(&self) -> Option<&ActivityConfirm> {
+        self.activity_confirm.as_ref()
+    }
+
+    pub fn review_export(&mut self) {
+        let rows: Vec<ActivityRow> = self.activity_shown().into_iter().cloned().collect();
+        self.activity_confirm = (!rows.is_empty()).then(|| {
+            ActivityConfirm::Export(ActivityExport {
+                profile_id: self.activity.profile_id,
+                profile: self.activity.profile.clone(),
+                scope: self.activity_scope_label(false),
+                rows,
+            })
+        });
+    }
+
+    pub fn review_clear(&mut self) {
+        let shown = self.activity_shown();
+        if shown.is_empty() {
+            self.activity_confirm = None;
+            return;
+        }
+        let kept = shown.iter().filter(|row| row.held).count();
+        let ids = (shown.iter()).map(|row| row.id).collect();
+        self.activity_confirm = Some(ActivityConfirm::Clear(ActivityClear {
+            profile_id: self.activity.profile_id,
+            profile: self.activity.profile.clone(),
+            scope: self.activity_scope(),
+            ids,
+            kept,
+        }));
+    }
+
+    pub fn cancel_activity(&mut self) {
+        self.activity_confirm = None;
+    }
+
+    pub fn confirm_activity(&mut self) -> Option<Request> {
+        let request = match self.activity_confirm.take()? {
+            ActivityConfirm::Export(export) => Request::ExportActivity(export),
+            ActivityConfirm::Clear(clear) if clear.ids.is_empty() => return None,
+            ActivityConfirm::Clear(clear) => {
+                self.activity_page = 0;
+                self.activity_open = None;
+                Request::ClearActivity(clear)
+            }
+        };
+        Some(request)
+    }
+
+    pub fn revoke_shown(&mut self, id: u64) -> Option<Change> {
+        let row = self.activity.rows.iter().find(|row| row.id == id)?;
+        let (agent, _) = row.grant.as_ref()?;
+        let at = (self.grants.iter())
+            .position(|grant| grant.agent == *agent && grant.site == row.origin)?;
+        self.revoke(at)
+    }
+
+    pub fn take_activity(&mut self, log: ActivityLog) {
+        if log.profile_id != self.activity.profile_id {
+            self.activity_query.clear();
+            self.activity_filter = ActivityFilter::All;
+            self.activity_task = None;
+            self.activity_page = 0;
+            self.activity_open = None;
+            self.activity_confirm = None;
+        }
+        self.activity = log;
+    }
+
+    pub fn carry_activity(&mut self, from: &SettingsState) {
+        if from.activity.profile_id != self.activity.profile_id {
+            return;
+        }
+        self.activity_query = from.activity_query.clone();
+        self.activity_filter = from.activity_filter;
+        self.activity_task = from.activity_task.clone();
+        self.activity_page = from.activity_page;
+        self.activity_open = from.activity_open;
+        self.activity_confirm = from.activity_confirm.clone();
     }
 
     pub fn key(&mut self, key: &str, command: bool, typed: Option<&str>) -> Option<Request> {
@@ -1670,14 +2441,14 @@ impl SettingsState {
             "escape" => return self.escape(),
             "backspace" => self.backspace(),
             "up" | "down" if self.query.is_empty() && self.draft.is_none() => {
-                let at = (SettingsRoom::ALL.iter())
-                    .position(|room| *room == self.room)
+                let nav=SettingsRoom::ALL.into_iter().filter(|r|r.parent().is_none()).collect::<Vec<_>>();
+                let at = nav.iter().position(|room| *room == self.room.parent().unwrap_or(self.room))
                     .unwrap_or(0);
                 let to = match key {
                     "up" => at.saturating_sub(1),
-                    _ => (at + 1).min(SettingsRoom::ALL.len() - 1),
+                    _ => (at + 1).min(nav.len() - 1),
                 };
-                self.open(SettingsRoom::ALL[to]);
+                self.open(nav[to]);
             }
             "w" if command => return Some(Request::Close),
             _ if !command => {
@@ -1691,21 +2462,11 @@ impl SettingsState {
     }
 }
 
-pub fn activity_title(entry: &ActivityEntry) -> String {
-    match entry.site.is_empty() {
-        true => entry.action.to_string(),
-        false => format!("{} · {}", entry.site, entry.action),
-    }
-}
-
-pub fn activity_cue(entry: &ActivityEntry) -> String {
-    match entry.refused() {
-        true => format!("{} · Refused: {}", entry.agent, entry.refused),
-        false => format!("{} · Allowed", entry.agent),
-    }
-}
-
 pub trait SettingsHost {
+    fn cover(&self, _cx: &App) -> Option<AnyElement> { None }
+    fn panel(&self, _room: SettingsRoom, _cx: &App) -> Option<AnyElement> { None }
+    fn editing(&self, _window: &Window, _cx: &App) -> bool {false}
+    fn search_terms(&self,_room: SettingsRoom)->&'static str {""}
     fn changed(&self, change: &Change, state: &SettingsState, cx: &mut App);
     fn request(&self, request: Request, cx: &mut App);
 }
@@ -1715,8 +2476,11 @@ pub struct SettingsView {
     state: SettingsState,
     focus_handle: FocusHandle,
     input: Option<Entity<TextInput>>,
-    drafting: bool,
+    draft_anchor: Option<gpui::ScrollAnchor>,
     watching: Vec<Subscription>,
+    history: Vec<(SettingsRoom,gpui::ScrollHandle)>,
+    position: usize,
+    scroll: gpui::ScrollHandle,
 }
 
 type Listener = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -1728,8 +2492,9 @@ impl SettingsView {
             state,
             focus_handle: cx.focus_handle(),
             input: None,
-            drafting: false,
+            draft_anchor: None,
             watching: Vec::new(),
+            history: Vec::new(), position: 0, scroll:gpui::ScrollHandle::new(),
         }
     }
 
@@ -1780,7 +2545,7 @@ impl SettingsView {
         let typing = self.state.typing();
         let typed = self.state.typed().to_owned();
         let (placeholder, label) = match typing {
-            Typing::Search => ("", "Search settings"),
+            Typing::Search => ("Search settings", "Search settings"),
             Typing::Filter => (ACTIVITY_HINT, "Filter activity"),
             Typing::Draft(pref) => (draft_words(pref).0, pref.label()),
         };
@@ -1795,8 +2560,15 @@ impl SettingsView {
             let _ = input.focus_handle(cx).tab_stop(typing != Typing::Search);
         });
         let drafting = matches!(typing, Typing::Draft(_));
-        let began = drafting && !self.drafting;
-        self.drafting = drafting;
+        let began = drafting && self.draft_anchor.is_none();
+        if began {
+            let anchor = gpui::ScrollAnchor::for_handle(self.scroll.clone());
+            anchor.scroll_to(window, cx);
+            self.draft_anchor = Some(anchor);
+            window.request_animation_frame();
+        } else if !drafting {
+            self.draft_anchor = None;
+        }
         if began || self.focus_handle.is_focused(window) {
             cx.defer_in(window, Self::focus_input);
         }
@@ -1806,6 +2578,62 @@ impl SettingsView {
         (self.state.typing() == at)
             .then(|| self.input.clone())
             .flatten()
+    }
+
+    pub fn edit_field(
+        &self,
+        command: woven_text_input::EditCommand,
+        perform: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> bool {
+        use gpui::EntityInputHandler;
+        use woven_text_input::EditCommand::*;
+        use wp::text::keys;
+        let Some(input) = &self.input else { return false; };
+        let field = input.read(cx);
+        if !field.is_focused(window) || field.disabled() || field.composing() {
+            return false;
+        }
+        let range = field.selection();
+        let readable = !range.is_empty() && field.mask().is_none();
+        let enabled = match command {
+            SelectAll => !field.text().is_empty(),
+            Copy => readable,
+            _ if !field.editable() => false,
+            Undo => field.buffer().can_undo(),
+            Redo => field.buffer().can_redo(),
+            Paste | PasteAndMatchStyle => true,
+            Delete => !range.is_empty(),
+            Cut | Uppercase | Lowercase | Capitalize => readable,
+        };
+        if !enabled || !perform {
+            return enabled;
+        }
+        let action: Box<dyn gpui::Action> = match command {
+            SelectAll => Box::new(keys::SelectAll),
+            Copy => Box::new(keys::Copy),
+            Cut => Box::new(keys::Cut),
+            Paste | PasteAndMatchStyle => Box::new(keys::Paste),
+            Delete => Box::new(keys::Delete),
+            Undo => Box::new(keys::Undo),
+            Redo => Box::new(keys::Redo),
+            Uppercase | Lowercase | Capitalize => {
+                let text = &field.text()[range.clone()];
+                if let Some(replacement) = command.transformed(text)
+                    && text != replacement
+                {
+                    input.update(cx, |field, cx| {
+                        field.replace_text_in_range(None, &replacement, window, cx);
+                        let end = field.selection().end;
+                        field.select(range.start..end, false, window, cx);
+                    });
+                }
+                return true;
+            }
+        };
+        window.dispatch_action(action, cx);
+        true
     }
 
     pub fn state(&self) -> &SettingsState {
@@ -1833,6 +2661,10 @@ impl SettingsView {
     }
 
     fn press(&mut self, pref: Pref, cx: &mut Context<Self>) {
+        let control = self.state.get(pref);
+        if matches!(control, Control::Unavailable | Control::Value(_)) {
+            return;
+        }
         match pref {
             Pref::AddBlocked | Pref::AddLinkRule => {
                 return self.update_state(cx, |s| s.begin(pref));
@@ -1845,7 +2677,7 @@ impl SettingsView {
             }
             _ => {}
         }
-        let change = match self.state.get(pref) {
+        let change = match control {
             Control::Switch(_) => self.state.toggle(pref),
             Control::Choice(..) => self.state.cycle(pref),
             _ => {
@@ -1856,14 +2688,41 @@ impl SettingsView {
         self.apply(change, cx);
     }
 
+    fn travel(&mut self, direction: isize, cx:&mut Context<Self>) {
+        let to=self.position.saturating_add_signed(direction);
+        let Some((room,scroll))=self.history.get(to).cloned() else { return };
+        self.position=to;
+        self.state.open(room);
+        self.scroll=scroll;
+        cx.notify();
+    }
+
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if crate::skin::overlay_open(window, cx) {
             return;
         }
         let keystroke = &event.keystroke;
         let key = keystroke.key.as_str();
-        let command = keystroke.modifiers.platform || keystroke.modifiers.control;
+        let command = keystroke.modifiers.platform
+            || (!cfg!(target_os = "macos") && keystroke.modifiers.control);
+        let plain_command = command && !keystroke.modifiers.alt && !keystroke.modifiers.shift
+            && !(keystroke.modifiers.platform && keystroke.modifiers.control);
         let typing = (self.input.as_ref()).is_some_and(|input| input.read(cx).is_focused(window));
+        if plain_command && matches!(key,"["|"]") {
+            self.travel(if key=="["{-1}else{1},cx);
+            return cx.stop_propagation();
+        }
+        if plain_command && matches!(key, "f" | "k") && matches!(self.state.typing(), Typing::Search | Typing::Filter) {
+            self.focus_input(window,cx);
+            return cx.stop_propagation();
+        }
+        if (command || keystroke.modifiers.control) && !(plain_command && key == "w") {
+            return;
+        }
+        if self.host.editing(window,cx) && !(command && key=="w") {
+            if key=="escape" {self.focus_input(window,cx);cx.stop_propagation();}
+            return;
+        }
         let settings_key = matches!(key, "escape" | "up" | "down") || (command && key == "w");
         if typing && !settings_key {
             return;
@@ -1900,22 +2759,31 @@ impl SettingsView {
     }
 
     fn rail(&self, theme: &'static Theme, cx: &mut Context<Self>) -> AnyElement {
+        let parent = self.state.room.parent();
         let on = self
             .state
             .query()
             .is_empty()
-            .then(|| room_key(self.state.room));
+            .then(|| room_key(parent.unwrap_or(self.state.room)));
+        let back = Rc::new(cx.listener(|view, _: &gpui::ClickEvent, _, cx| {
+            if let Some(parent) = view.state.room.parent() {
+                view.update_state(cx, |state| state.open(parent));
+            }
+        }));
         let mut rail = crate::skin::rail(
             "woven-settings-rail",
             on,
             theme.ink,
             move |el, key, on| match room_of(key) {
-                Some(room) => nav_item(theme, room, on, el),
+                Some(room) => nav_item(theme, room, on, el).when(on && parent == Some(room), |el| {
+                    let back = back.clone();
+                    el.on_click(move |event, window, cx| back(event, window, cx))
+                }),
                 None => el,
             },
         )
         .looping(false)
-        .style_root(|el, _, _, _| el.flex_1().min_h_0())
+        .style_root(|el, _, _, _| el.flex_1().min_h_0().overflow_y_scroll())
         .style_part(wp::navigation::TabsPart::List, |el, _, _, _| {
             el.gap(px(RAIL_GAP))
         })
@@ -1967,6 +2835,27 @@ impl SettingsView {
             .bg(rgba(rail_tint(theme)))
             .border_r(px(HAIR))
             .border_color(rgba(theme.hair))
+            .child(div().flex().flex_none().items_center().gap(px(5.)).pb(px(7.))
+                .child(crate::button::icon_button("settings-back",theme,Icon::ChevronLeft,"Back")
+                    .disabled(self.position==0)
+                    .on_press(cx.listener(|me,_,_,cx|me.travel(-1,cx))))
+                .child(crate::button::icon_button("settings-forward",theme,Icon::ChevronRight,"Forward")
+                    .disabled(self.position+1>=self.history.len())
+                    .on_press(cx.listener(|me,_,_,cx|me.travel(1,cx))))
+                .children(self.typing_at(Typing::Search).map(|input|div().id("woven-settings-search")
+                    .relative().children(crate::probe::track("settings-search","Search settings"))
+                    .flex().min_w_0().flex_1().items_center().gap(px(5.)).h(px(31.)).px(px(7.)).rounded(px(9.)).bg(rgba(theme.fill))
+                    .child(icon(Icon::Search,13.,theme.ink2))
+                    .child(div().flex_1().min_w_0().text_size(px(12.)).line_height(px(17.)).text_color(rgba(theme.ink)).child(input))
+                    .when(!self.state.query().is_empty() && !self.composing(cx), |row| {
+                        row.child(crate::button::icon_button("settings-clear-search", theme, Icon::Close, "Clear search")
+                            .on_press(cx.listener(|me, _, window, cx| {
+                                if !me.composing(cx) {
+                                    me.update_state(cx, |state| state.search(""));
+                                    me.focus_input(window, cx);
+                                }
+                            })))
+                    }))))
             .child(rail)
             .into_any_element()
     }
@@ -1981,6 +2870,7 @@ impl SettingsView {
         let pressed =
             |cx: &mut Context<Self>| self.listener(cx, move |view, cx| view.press(pref, cx));
         match control {
+            Control::Unavailable => (cue_text(theme, "Unavailable").into_any_element(), false),
             Control::Switch(on) => (
                 crate::skin::switch(
                     ("woven-switch", pref as usize),
@@ -2016,7 +2906,9 @@ impl SettingsView {
                     theme.ink,
                     px(7.),
                     move |pill| pill.bg(rgba(theme.lift)).shadow(lifted(theme)),
-                    move |label, item| segment(theme, label, item),
+                    move |label, item| segment(theme,label,item).relative().children(crate::probe::track_with(||{
+                        (format!("settings-segment-{pref:?}-{}",item.key.as_ref()).to_lowercase().replace(' ',"-"),item.label.clone())
+                    })),
                 )
                 .style_root(move |el, _, _, _| {
                     el.h(px(CONTROL))
@@ -2035,27 +2927,34 @@ impl SettingsView {
                 (segmented.into_any_element(), false)
             }
             Control::Choice(options, at) => {
-                let words = options.get(*at).map_or("Choose", |it| it);
-                let id = ("woven-choice", pref as usize);
-                (
-                    dropdown(theme, id, words, Icon::ChevronDown, CONTROL)
-                        .on_press(pressed(cx))
-                        .into_any_element(),
-                    true,
-                )
+                let slug=format!("{pref:?}").to_lowercase();
+                let id=SharedString::from(format!("settings-choice-{slug}"));
+                let choices:Rc<[_]>=options.iter().enumerate().map(|(i,option)|{
+                    woven_primitives::prelude::ItemMeta::new(format!("settings-option-{slug}-{i}"),option.clone())
+                }).collect();
+                let value=choices.get(*at).map(|item|item.key.clone());
+                if let Some(word)=options.get(*at){built(word);}
+                let select = crate::skin::select(id.clone(), theme, choices.clone(), value);
+                let select = if pref == Pref::PageZoom {
+                    select.max_height(px(360.))
+                } else {
+                    select
+                };
+                let targets = (pref == Pref::LinksFromApps).then(|| self.state.link_destinations());
+                let select = select.aria_label(pref.label()).on_change(cx.listener(move|me,pick:&Option<Key>,_,cx|{
+                        if targets.as_ref().is_some_and(|targets| *targets != me.state.link_destinations()) {
+                            cx.notify();
+                            return;
+                        }
+                        if let Some(at)=choices.iter().position(|choice|Some(&choice.key)==pick.as_ref()){
+                            let change=me.state.choose(pref,at);
+                            me.apply(change,cx);
+                        }
+                    }));
+                let mark=crate::probe::track(id,options.get(*at).cloned().unwrap_or_default());
+                (div().relative().flex_none().children(mark).child(select).into_any_element(),false)
             }
-            Control::Value(value) => (
-                dropdown(
-                    theme,
-                    ("woven-value", pref as usize),
-                    value,
-                    Icon::ChevronRight,
-                    CONTROL,
-                )
-                .on_press(pressed(cx))
-                .into_any_element(),
-                true,
-            ),
+            Control::Value(value) => (cue_text(theme, value.clone()).into_any_element(), false),
             Control::Button(words) => (
                 button(theme, ("woven-button", pref as usize), words, false)
                     .on_press(pressed(cx))
@@ -2110,7 +3009,11 @@ impl SettingsView {
                     .text_color(rgba(theme.ink2))
                 },
             )
-            .style_root(|el, _, _, _| el.w_full())
+            .style_root(move |el, _, _, _| {
+                el.relative().w_full().children(crate::probe::track_with(|| {
+                    (format!("settings-row-{pref:?}").to_lowercase(), pref.label())
+                }))
+            })
             .on_press(self.listener(cx, move |view, cx| view.press(pref, cx)))
             .into_any_element();
         }
@@ -2139,6 +3042,7 @@ impl SettingsView {
 
     fn draft_row(&self, theme: &'static Theme, pref: Pref, cx: &mut Context<Self>) -> AnyElement {
         let act = draft_words(pref).1;
+        let issue = self.state.draft_issue();
         let field = div()
             .flex_1()
             .min_w_0()
@@ -2165,8 +3069,9 @@ impl SettingsView {
                 view.update_state(cx, SettingsState::next_hook_event)
             }))
         });
-        div()
+        let row = div()
             .id(("woven-draft", pref as usize))
+            .anchor_scroll(self.draft_anchor.clone())
             .w_full()
             .min_h(px(ROW))
             .py(px(ROW_PAD))
@@ -2194,15 +3099,23 @@ impl SettingsView {
                         ),
                     )
                     .child(
-                        button(theme, ("woven-draft-add", pref as usize), act, true).on_press(
-                            self.listener(cx, |view, cx| {
+                        button(theme, ("woven-draft-add", pref as usize), act, true)
+                            .disabled(issue.is_some())
+                            .on_press(self.listener(cx, |view, cx| {
                                 let change = view.state.commit();
                                 view.apply(change, cx);
-                            }),
-                        ),
+                            })),
                     ),
-            )
-            .into_any_element()
+            );
+        let Some(issue) = issue else { return row.into_any_element() };
+        let hint = div()
+            .relative()
+            .pb(px(ROW_PAD))
+            .text_size(px(12.))
+            .text_color(rgba(theme.ink2))
+            .children(crate::probe::track("settings-draft-hint", issue))
+            .child(issue);
+        div().w_full().child(row).child(hint).into_any_element()
     }
 
     fn profile_rows(&self, theme: &'static Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -2214,21 +3127,12 @@ impl SettingsView {
                 1 => "1 Space".to_owned(),
                 n => format!("{n} Spaces"),
             };
-            let manage = button(theme, ("woven-profile-manage", at), "Manage", false)
-                .on_press(self.listener(cx, |view, cx| view.host.request(Request::Stage, cx)));
             let name = profile.name.clone();
             let delete = button(theme, ("woven-profile-delete", at), "Delete…", false).on_press(
                 self.listener(cx, move |view, cx| {
                     view.host.request(Request::DeleteProfile(name.clone()), cx)
                 }),
             );
-            let end = div()
-                .flex()
-                .flex_row()
-                .gap(px(8.))
-                .child(delete)
-                .child(manage)
-                .into_any_element();
             rows.push(
                 setting_row(
                     theme,
@@ -2236,7 +3140,7 @@ impl SettingsView {
                     profile.name.to_string(),
                     Some(cue),
                     None,
-                    Some(end),
+                    Some(delete.into_any_element()),
                 )
                 .into_any_element(),
             );
@@ -2303,42 +3207,51 @@ impl SettingsView {
     fn rule_rows(&self, theme: &'static Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut rows = Vec::new();
         for (at, rule) in self.state.link_rules.iter().enumerate() {
-            let space = self.state.space_name(rule.space).unwrap_or("Missing Space");
-            let profile = (self.state.spaces().iter())
-                .find(|entry| entry.id == rule.space)
-                .map_or(String::new(), |entry| format!(" · {}", entry.profile));
-            let end = div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .child(
-                    dropdown(
-                        theme,
-                        ("woven-rule-space", at),
-                        space,
-                        Icon::ChevronDown,
-                        CONTROL,
-                    )
-                    .on_press(self.listener(cx, move |view, cx| {
-                        let change = view.state.next_rule_space(at);
+            let targets = self.state.link_destinations();
+            let id = SharedString::from(format!("settings-rule-destination-{at}"));
+            let choices: Rc<[_]> = targets.iter().enumerate().map(|(i, (_, label))| {
+                wp::prelude::ItemMeta::new(format!("settings-rule-option-{at}-{i}"), label.clone())
+            }).collect();
+            let selected = targets.iter().position(|(id, _)| *id == rule.space);
+            let value = selected.map(|i| choices[i].key.clone());
+            let label: Arc<str> = selected.map(|i| targets[i].1.clone()).unwrap_or_else(|| {
+                if rule.space == LITTLE { "The Space in front".into() } else { "Missing Space".into() }
+            });
+            let cue = match rule.space {
+                LITTLE if !self.state.prefs.little_windows => " · Little Window is off".to_owned(),
+                _ if selected.is_none() => " · Skipped until you choose a Space".to_owned(),
+                _ => self.state.spaces().iter().find(|s| s.id == rule.space)
+                    .map_or_else(String::new, |s| format!(" · {}", s.profile)),
+            };
+            let old = rule.clone();
+            let select = crate::skin::select(id.clone(), theme, choices.clone(), value)
+                .aria_label(format!("Destination for rule {}", at + 1))
+                .placeholder(label.clone())
+                .on_change(cx.listener(move |view, key: &Option<Key>, _, cx| {
+                    if let Some(i) = choices.iter().position(|choice| Some(&choice.key) == key.as_ref()) {
+                        let change = view.state.set_rule_space(at, &old, targets[i].0);
                         view.apply(change, cx);
-                    })),
-                )
-                .child(
-                    button(theme, ("woven-rule-remove", at), "Remove", false).on_press(
-                        self.listener(cx, move |view, cx| {
-                            let change = view.state.remove_rule(at);
-                            view.apply(change, cx);
-                        }),
-                    ),
-                );
+                    }
+                }));
+            let old = rule.clone();
+            let remove = button(theme, ("woven-rule-remove", at), "Remove", false)
+                .on_press(self.listener(cx, move |view, cx| {
+                    if view.state.link_rules.get(at) == Some(&old) {
+                        let change = view.state.remove_rule(at);
+                        view.apply(change, cx);
+                    }
+                }));
+            let end = div().flex_none().flex().items_center().gap(px(6.))
+                .child(div().relative().flex_none().children(crate::probe::track(id, label)).child(select))
+                .child(div().relative().flex_none()
+                    .children(crate::probe::track(format!("settings-rule-remove-{at}"), "Remove"))
+                    .child(remove));
             rows.push(
                 setting_row(
                     theme,
                     ("woven-rule", at),
-                    rule.site.to_string(),
-                    Some(format!("From any app{profile}")),
+                    rule.text.clone(),
+                    Some(format!("{}{cue}", rule.condition.title())),
                     None,
                     Some(end.into_any_element()),
                 )
@@ -2468,7 +3381,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         match (room, group) {
-            (SettingsRoom::SpacesProfiles, PROFILES) => self.profile_rows(theme, cx),
+            (SettingsRoom::SpacesProfiles, PROFILES) if self.host.panel(room,cx).is_none() => self.profile_rows(theme, cx),
             (SettingsRoom::Providers, "Connected accounts") => self.provider_rows(theme, cx),
             (SettingsRoom::LinkRouting, "Rules") => self.rule_rows(theme, cx),
             (SettingsRoom::Shortcuts, group) => (SHORTCUTS.iter().enumerate())
@@ -2491,19 +3404,37 @@ impl SettingsView {
 
     fn room_sections(&self, theme: &'static Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let room = self.state.room;
-        match room {
-            SettingsRoom::About => return vec![self.about_card(theme, cx)],
-            SettingsRoom::ActivityLog => return self.activity(theme, cx),
-            _ => {}
+        if room == SettingsRoom::About {
+            return vec![self.about_card(theme, cx)];
         }
         let mut sections = Vec::new();
+        if room == SettingsRoom::General {
+            let links = SettingsRoom::ALL.into_iter().filter(|target| target.parent() == Some(room))
+                .map(|target| self.room_link(theme, target, cx));
+            sections.push(div().flex().flex_none().flex_wrap().gap(px(6.)).children(links).into_any_element());
+        }
+        let panel=self.host.panel(room,cx);
+        let devices=room==SettingsRoom::SyncAccount && panel.is_some();
+        let has_panel = panel.is_some();
+        let bindings=room==SettingsRoom::Shortcuts&&panel.is_some();
+        sections.extend(panel);
+        if room == SettingsRoom::ActivityLog {
+            sections.extend(self.activity(theme, cx));
+            return sections;
+        }
         if room == SettingsRoom::LinkRouting {
             sections.push(note(theme, LINK_ROUTING_INTRO, 13.).into_any_element());
         }
         for group in room.groups() {
+            if bindings&&group!=&"Keys"{continue;}
+            if devices{continue;}
             let mut rows = self.leading_rows(theme, room, group, cx);
             for pref in self.state.prefs_in(room, group) {
+                if has_panel && pref.in_panel() { continue; }
                 rows.push(self.pref_row(theme, pref, cx));
+                if pref == Pref::Threads {
+                    rows.push(self.pref_row(theme, Pref::ThreadAccess, cx));
+                }
                 rows.extend(self.managed_rows(theme, pref, cx));
             }
             if rows.is_empty() {
@@ -2521,10 +3452,22 @@ impl SettingsView {
     fn about_card(&self, theme: &'static Theme, cx: &mut Context<Self>) -> AnyElement {
         let version = self.state.version_line();
         built(&version);
-        let check = match self.state.get(Pref::CheckNow) {
-            Control::Button(words) => words,
-            _ => Pref::CheckNow.label(),
-        };
+        let updates = &self.state.updates;
+        let action = updates.action.map(|(offered, label)| {
+            div()
+                .flex_none()
+                .relative()
+                .children(crate::probe::track("settings-row-checknow", label))
+                .child(
+                    button(theme, "woven-check-updates", label, true).on_press(
+                        self.listener(cx, move |view, cx| {
+                            if view.state.updates.action == Some((offered, label)) {
+                                view.host.request(Request::Update(offered), cx);
+                            }
+                        }),
+                    ),
+                )
+        });
         let header = div()
             .flex()
             .items_center()
@@ -2568,20 +3511,16 @@ impl SettingsView {
                             .text_size(px(13.))
                             .text_color(rgba(theme.ink3))
                             .child(SharedString::from(version)),
-                    ),
+                    )
+                    .children(updates.status.clone().map(|message| {
+                        built(&message);
+                        div()
+                            .text_size(px(13.))
+                            .text_color(rgba(theme.ink2))
+                            .child(message)
+                    })),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .relative()
-                    .children(crate::probe::track_with(|| {
-                        ("settings-row-checknow", Pref::CheckNow.label())
-                    }))
-                    .child(
-                        button(theme, "woven-check-updates", check, true)
-                            .on_press(self.listener(cx, |view, cx| view.press(Pref::CheckNow, cx))),
-                    ),
-            );
+            .children(action);
         let mut rows = Vec::new();
         for group in SettingsRoom::About.groups() {
             for pref in self.state.prefs_in(SettingsRoom::About, group) {
@@ -2590,14 +3529,10 @@ impl SettingsView {
         }
         div()
             .flex_none()
-            .px(px(22.))
-            .py(px(24.))
+            .pt(px(SECTION_TOP))
             .flex()
             .flex_col()
             .gap(px(18.))
-            .rounded(px(CARD_RADIUS))
-            .bg(rgba(theme.well))
-            .shadow(well(theme))
             .child(header)
             .child(
                 div()
@@ -2612,7 +3547,7 @@ impl SettingsView {
     }
 
     fn activity(&self, theme: &'static Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let query = self.state.activity_query();
+        let state = &self.state;
         let search = div()
             .flex_1()
             .min_w_0()
@@ -2634,69 +3569,294 @@ impl SettingsView {
                     .min_w_0()
                     .children(self.typing_at(Typing::Filter)),
             );
-        let filter = dropdown(
-            theme,
-            "woven-activity-filter",
-            self.state.activity_filter.label(),
-            Icon::ChevronDown,
-            FILTER,
-        )
-        .on_press(self.listener(cx, |view, cx| {
-            view.update_state(cx, SettingsState::cycle_filter)
-        }));
+        let shown = state.activity_shown();
+        let total = shown.len();
         let bar = div()
             .flex_none()
             .flex()
+            .items_center()
             .gap(px(10.))
             .child(search)
-            .child(filter)
+            .child(self.activity_filter(theme, cx))
+            .child(
+                crate::button::button("settings-activity-export", theme, "Export…", crate::button::Weight::Plain)
+                    .disabled(total == 0)
+                    .on_press(self.listener(cx, |view, cx| view.update_state(cx, SettingsState::review_export))),
+            )
+            .child(
+                crate::button::button("settings-activity-clear", theme, "Clear…", crate::button::Weight::Plain)
+                    .disabled(total == 0)
+                    .on_press(self.listener(cx, |view, cx| view.update_state(cx, SettingsState::review_clear))),
+            )
             .into_any_element();
-        let shown = self.state.activity_shown();
+        let scope = format!("{} · {}", state.activity_scope(), entries(total));
+        let about = div()
+            .flex_none()
+            .mt(px(-8.))
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .text_size(px(12.))
+            .text_color(rgba(theme.ink3))
+            .child(
+                div()
+                    .relative()
+                    .children(crate::probe::track("settings-activity-scope", scope.clone()))
+                    .child(scope),
+            )
+            .child(ACTIVITY_NOTE)
+            .into_any_element();
+        let mut sections = vec![bar, about];
+        if state.activity_task().is_some() {
+            sections.push(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(cue_text(theme, "Showing one task"))
+                    .child(
+                        crate::button::button("settings-activity-every-task", theme, "Show all tasks", crate::button::Weight::Quiet)
+                            .on_press(self.listener(cx, |view, cx| view.update_state(cx, SettingsState::show_every_task))),
+                    )
+                    .into_any_element(),
+            );
+        }
+        sections.extend(self.activity_confirm(theme, cx));
         let rows: Vec<AnyElement> = match shown.is_empty() {
             true => {
-                let words =
-                    match query.is_empty() && self.state.activity_filter == ActivityFilter::All {
-                        true => "No agent activity yet",
-                        false => "No matching activity",
-                    };
+                let words = match (state.activity.profile.is_empty(), state.activity.rows.is_empty(), state.activity_task().is_some()) {
+                    (true, _, _) => "Open a window in a profile to see its activity",
+                    (false, true, _) => "No agent activity in this profile yet",
+                    (false, false, true) => "No activity for this task in this profile",
+                    (false, false, false) => "No matching activity",
+                };
                 vec![
                     setting_row(theme, "woven-activity-empty", words, None, None, None)
                         .text_color(rgba(theme.ink3))
                         .into_any_element(),
                 ]
             }
-            false => (shown.into_iter())
-                .map(|(at, entry)| {
-                    setting_row(
-                        theme,
-                        ("woven-activity", at),
-                        activity_title(entry),
-                        Some(activity_cue(entry)),
-                        None,
-                        Some(
-                            div()
-                                .flex_none()
-                                .text_size(px(11.5))
-                                .text_color(rgba(theme.ink3))
-                                .child(format!("{} ›", entry.when))
-                                .into_any_element(),
-                        ),
-                    )
-                    .into_any_element()
-                })
+            false => (state.activity_paged().into_iter())
+                .map(|row| self.activity_row(theme, row, cx))
                 .collect(),
         };
-        vec![bar, section(theme, None, rows)]
+        sections.push(section(theme, None, rows));
+        let pages = state.activity_pages();
+        if pages > 1 {
+            let page = state.activity_page();
+            let from = page * ACTIVITY_PAGE + 1;
+            let to = ((page + 1) * ACTIVITY_PAGE).min(total);
+            let range = format!("{from}–{to} of {total}");
+            sections.push(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        cue_text(theme, range.clone())
+                            .relative()
+                            .children(crate::probe::track("settings-activity-page", range)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(6.))
+                            .child(
+                                crate::button::button("settings-activity-newer", theme, "Newer", crate::button::Weight::Plain)
+                                    .disabled(page == 0)
+                                    .on_press(self.listener(cx, |view, cx| view.update_state(cx, |state| state.page_activity(-1)))),
+                            )
+                            .child(
+                                crate::button::button("settings-activity-older", theme, "Older", crate::button::Weight::Plain)
+                                    .disabled(page + 1 >= pages)
+                                    .on_press(self.listener(cx, |view, cx| view.update_state(cx, |state| state.page_activity(1)))),
+                            ),
+                    )
+                    .into_any_element(),
+            );
+        }
+        sections
+    }
+
+    fn activity_filter(&self, theme: &'static Theme, cx: &mut Context<Self>) -> AnyElement {
+        let picks: Rc<[wp::prelude::ItemMeta]> = (ActivityFilter::ALL.iter().enumerate())
+            .map(|(at, filter)| {
+                wp::prelude::ItemMeta::new(format!("settings-activity-filter-{at}"), filter.label())
+            })
+            .collect();
+        let chosen = self.state.activity_filter;
+        built(chosen.label());
+        let value = picks.get(chosen.index()).map(|item| item.key.clone());
+        let select = crate::skin::select("settings-activity-filter", theme, picks.clone(), value)
+            .aria_label("Show")
+            .on_change(cx.listener(move |view, pick: &Option<Key>, _, cx| {
+                let at = picks.iter().position(|item| Some(&item.key) == pick.as_ref());
+                if let Some(at) = at {
+                    view.update_state(cx, |state| state.filter_activity(ActivityFilter::ALL[at]));
+                }
+            }));
+        div()
+            .relative()
+            .flex_none()
+            .children(crate::probe::track("settings-activity-filter", chosen.label()))
+            .child(select)
+            .into_any_element()
+    }
+
+    fn activity_confirm(&self, theme: &'static Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (title, cue, act, ready) = match self.state.activity_confirm()? {
+            ActivityConfirm::Clear(clear) => {
+                let count = clear.ids.len();
+                let title = match count {
+                    0 => "Nothing here can be cleared".to_string(),
+                    _ => format!("Clear {}?", entries(count)),
+                };
+                let kept = match clear.kept {
+                    0 => String::new(),
+                    kept => format!(" {} will remain in task history.", entries(kept)),
+                };
+                let cue = format!("{}.{kept} {CLEAR_KEEPS}", clear.scope);
+                (title, cue, "Clear", count > 0)
+            }
+            ActivityConfirm::Export(export) => {
+                let title = format!("Export {}?", entries(export.rows.len()));
+                (title, format!("{}. {EXPORT_HOLDS}", export.scope), "Export…", true)
+            }
+        };
+        let probe = title.clone();
+        let actions = div()
+            .flex_none()
+            .flex()
+            .gap(px(6.))
+            .child(
+                crate::button::button("settings-activity-cancel", theme, "Cancel", crate::button::Weight::Plain)
+                    .on_press(self.listener(cx, |view, cx| view.update_state(cx, SettingsState::cancel_activity))),
+            )
+            .child(
+                crate::button::button("settings-activity-confirm", theme, act, crate::button::Weight::Quiet)
+                    .disabled(!ready)
+                    .on_press(self.listener(cx, |view, cx| {
+                        let request = view.state.confirm_activity();
+                        if let Some(request) = request {
+                            view.host.request(request, cx);
+                        }
+                        cx.notify();
+                    })),
+            );
+        let row = setting_row(theme, "woven-activity-confirm", title, Some(cue), None, Some(actions.into_any_element()))
+            .relative()
+            .children(crate::probe::track("settings-activity-review", probe));
+        Some(section(theme, None, vec![row.into_any_element()]))
+    }
+
+    fn activity_row(&self, theme: &'static Theme, row: &ActivityRow, cx: &mut Context<Self>) -> AnyElement {
+        let id = row.id;
+        let open = self.state.activity_open() == Some(id);
+        let end = div()
+            .flex_none()
+            .text_size(px(11.5))
+            .text_color(rgba(theme.ink3))
+            .child(format!("{} {}", row.when, if open { "⌄" } else { "›" }))
+            .into_any_element();
+        let line = setting_row(theme, ("woven-activity", id as usize), row.title(), Some(row.cue()), None, Some(end))
+            .relative()
+            .children(crate::probe::track_with(|| (format!("settings-activity-row-{id}"), row.title())))
+            .cursor_pointer()
+            .on_click(self.listener(cx, move |view, cx| view.update_state(cx, |state| state.toggle_activity(id))));
+        let detail = open.then(|| {
+            let facts = row.details().map(|(label, value)| {
+                div()
+                    .flex()
+                    .gap(px(12.))
+                    .child(div().flex_none().w(px(120.)).text_color(rgba(theme.ink3)).child(label))
+                    .child(div().flex_1().min_w_0().text_color(rgba(theme.ink2)).child(value))
+            });
+            let granted = (row.grant.as_ref()).filter(|(agent, _)| {
+                (self.state.grants.iter()).any(|grant| grant.agent == *agent && grant.site == row.origin)
+            });
+            let revoke = granted.map(|(_, may)| {
+                let words = if *may { "Revoke site permission" } else { "Remove site rule" };
+                div().pt(px(4.)).child(
+                    crate::button::button(SharedString::from(format!("settings-activity-revoke-{id}")), theme, words, crate::button::Weight::Plain)
+                        .on_press(self.listener(cx, move |view, cx| {
+                            let change = view.state.revoke_shown(id);
+                            view.apply(change, cx);
+                        })),
+                )
+            });
+            div()
+                .relative()
+                .children(crate::probe::track_with(|| (format!("settings-activity-detail-{id}"), row.title())))
+                .pb(px(ROW_PAD))
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .text_size(px(ROW_CUE))
+                .children(facts)
+                .children(revoke)
+        });
+        div().flex().flex_col().child(line).children(detail).into_any_element()
+    }
+
+    fn room_link(&self, theme: &'static Theme, target: SettingsRoom, cx: &Context<Self>) -> AnyElement {
+        let back = self.state.room.parent() == Some(target);
+        let label = if back { format!("‹ {}", target.name()) } else { format!("{} ›", target.name()) };
+        let kind = if back { "back" } else { "room" };
+        let id = SharedString::from(format!("settings-{kind}-{}", room_key(target)));
+        let weight = if back { crate::button::Weight::Plain } else { crate::button::Weight::Quiet };
+        action(id, theme, label, weight)
+            .on_press(cx.listener(move |view, _, _, cx| view.update_state(cx, |state| state.open(target))))
+            .into_any_element()
+    }
+
+    fn room_control(&self, theme: &'static Theme, cx: &Context<Self>) -> Option<AnyElement> {
+        let room = self.state.room;
+        if !self.state.query().trim().is_empty() || room == SettingsRoom::General {
+            return None;
+        }
+        if room.parent().unwrap_or(room) == SettingsRoom::Capabilities {
+            let tabs = [("capabilities-integration", "Integration"), ("capabilities-capabilities", "Skills"), ("capabilities-mcps", "MCPs")];
+            let selected = match room {
+                SettingsRoom::Integration => tabs[0].0,
+                SettingsRoom::Mcps => tabs[2].0,
+                _ => tabs[1].0,
+            };
+            return Some(choice_bar(theme, "capabilities-tabs", "Capabilities", tabs, selected)
+                .on_change(cx.listener(|view, key: &Key, _, cx| {
+                    if let Some(target) = key.strip_prefix("capabilities-").and_then(SettingsRoom::from_slug) {
+                        view.update_state(cx, |state| state.open(target));
+                    }
+                })).into_any_element());
+        }
+        room.parent().or_else(|| SettingsRoom::ALL.into_iter().find(|target| target.parent() == Some(room)))
+            .map(|target| self.room_link(theme, target, cx))
     }
 
     fn pane(&self, theme: &'static Theme, cx: &mut Context<Self>) -> AnyElement {
         let (title, sections): (SharedString, Vec<AnyElement>) = match self.state.results() {
             Some(found) => {
                 let mut sections = Vec::new();
+                let query=self.state.query().trim().to_lowercase();
                 for room in SettingsRoom::ALL {
                     let mut rows = Vec::new();
-                    for pref in found.iter().filter(|pref| pref.room() == room) {
-                        rows.push(self.pref_row(theme, *pref, cx));
+                    let in_panel = found.iter().any(|pref| pref.room() == room && pref.in_panel())
+                        && self.host.panel(room, cx).is_some();
+                    let keywords=format!("{} {}",room.name(),self.host.search_terms(room)).to_lowercase();
+                    if in_panel ||
+                        (!query.is_empty() && query.split_whitespace().all(|word|keywords.contains(word))) {
+                        rows.push(disclosure(theme,("settings-result",room as usize),format!("Open {}",room.name()),None,None)
+                            .on_press(cx.listener(move|me,_,_,cx|me.update_state(cx,|state|state.open(room)))).into_any_element());
+                    }
+                    for &pref in found.iter().filter(|pref| pref.room() == room && !(in_panel && pref.in_panel())) {
+                        rows.push(self.pref_row(theme, pref, cx));
+                        if self.state.managing() == Some(pref) {
+                            rows.extend(self.managed_rows(theme, pref, cx));
+                            if pref == Pref::Blocked && !found.contains(&Pref::AddBlocked) {
+                                rows.push(self.pref_row(theme, Pref::AddBlocked, cx));
+                            }
+                        }
                     }
                     if !rows.is_empty() {
                         sections.push(section(theme, Some(room.name()), rows));
@@ -2709,10 +3869,11 @@ impl SettingsView {
                 };
                 (title.into(), sections)
             }
-            None => (self.state.room.name().into(), self.room_sections(theme, cx)),
+            None => (if self.state.room.parent()==Some(SettingsRoom::Capabilities){SettingsRoom::Capabilities}else{self.state.room}.name().into(), self.room_sections(theme, cx)),
         };
         div()
             .id("woven-settings-pane")
+            .track_scroll(&self.scroll)
             .flex_1()
             .min_w_0()
             .h_full()
@@ -2726,28 +3887,29 @@ impl SettingsView {
                 div()
                     .flex_none()
                     .relative()
+                    .flex().items_center().justify_between().gap(px(12.)).min_h(px(CONTROL))
                     .text_size(px(TITLE))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgba(theme.ink))
-                    .child(title)
-                    .children(self.typing_at(Typing::Search).map(|input| {
-                        div()
-                            .id("woven-settings-search")
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .h_full()
-                            .w(px(0.))
-                            .overflow_hidden()
-                            .child(input)
-                    })),
+                    .child(div().min_w_0().flex_1().child(title))
+                    .children(self.room_control(theme, cx)),
             )
             .children(sections)
             .into_any_element()
     }
 }
 
-const ACTIVITY_HINT: &str = "Filter by domain, thread, or action…";
+const ACTIVITY_HINT: &str = "Filter by site, agent, or action…";
+const ACTIVITY_NOTE: &str = "Only this profile’s activity. Private tasks never appear. Sites show as host names; prompts, page addresses, form contents and sign-in details are never kept here.";
+const CLEAR_KEEPS: &str = "This clears the local Activity log for these entries. Tasks, saved history, permissions and other profiles don’t change.";
+const EXPORT_HOLDS: &str = "Saves a new text file with time, agent, site, action, decision, result and access level only.";
+
+fn entries(count: usize) -> String {
+    match count {
+        1 => "1 entry".into(),
+        count => format!("{count} entries"),
+    }
+}
 
 fn draft_words(pref: Pref) -> (&'static str, &'static str) {
     match pref {
@@ -2779,10 +3941,6 @@ fn lifted(theme: &Theme) -> Vec<BoxShadow> {
     vec![inset_top(theme.lift_line), line(theme.lift_line)]
 }
 
-fn well(theme: &Theme) -> Vec<BoxShadow> {
-    vec![inset_top(theme.well_line), line(theme.well_line)]
-}
-
 fn rail_tint(theme: &Theme) -> u32 {
     match glass::dark(theme) {
         true => 0xFFFFFF05,
@@ -2804,30 +3962,10 @@ fn divided(theme: &Theme, rows: Vec<AnyElement>) -> Vec<AnyElement> {
         .collect()
 }
 
-fn section(theme: &Theme, label: Option<&str>, rows: Vec<AnyElement>) -> AnyElement {
-    div()
-        .flex_none()
-        .flex()
-        .flex_col()
-        .children(label.map(|label| {
-            div()
-                .mb(px(GROUP_GAP))
-                .text_size(px(GROUP_TEXT))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgba(theme.ink3))
-                .child(label.to_uppercase())
-        }))
-        .child(
-            div()
-                .px(px(CARD_PAD_X))
-                .py(px(CARD_PAD_Y))
-                .flex()
-                .flex_col()
-                .rounded(px(CARD_RADIUS))
-                .bg(rgba(theme.well))
-                .shadow(well(theme))
-                .children(divided(theme, rows)),
-        )
+pub fn section(theme: &Theme, label: Option<&str>, rows: Vec<AnyElement>) -> AnyElement {
+    group_surface(theme)
+        .children(label.map(|label| heading(label.to_owned()).flex_none().mb(px(GROUP_GAP))))
+        .children(divided(theme, rows))
         .into_any_element()
 }
 
@@ -2840,7 +3978,7 @@ fn note(theme: &Theme, words: &'static str, size: f32) -> gpui::Div {
         .child(words)
 }
 
-fn setting_row(
+pub fn setting_row(
     theme: &Theme,
     id: impl Into<gpui::ElementId>,
     title: impl Into<SharedString>,
@@ -2859,6 +3997,7 @@ fn setting_row(
         .child(
             div()
                 .text_size(px(ROW_TITLE))
+                .line_height(px(18.))
                 .font_weight(FontWeight::MEDIUM)
                 .child(title),
         )
@@ -2866,7 +4005,7 @@ fn setting_row(
             div()
                 .text_size(px(ROW_CUE))
                 .line_height(relative(1.4))
-                .text_color(rgba(theme.ink3))
+                .text_color(rgba(theme.ink2))
                 .child(SharedString::from(cue))
         }));
     div()
@@ -2968,7 +4107,7 @@ fn segment(
         .font_weight(FontWeight::MEDIUM)
         .text_color(rgba(match item.selected {
             true => theme.ink,
-            false => theme.ink3,
+            false => theme.ink2,
         }))
 }
 
@@ -2992,7 +4131,8 @@ fn nav_item(
         }))
         .flex_none()
         .h(px(NAV_ITEM))
-        .px(px(10.))
+        .child(div().absolute().left(px(10.)).child(icon(room.icon(),15.,if on{theme.ink}else{theme.ink2})))
+        .pl(px(34.)).pr(px(10.))
         .flex()
         .items_center()
         .rounded(px(9.))
@@ -3030,7 +4170,7 @@ fn knob_off(theme: &Theme) -> u32 {
     }
 }
 
-fn toggle(theme: &Theme, on: bool, progress: f32) -> gpui::Div {
+pub fn toggle(theme: &Theme, on: bool, progress: f32) -> gpui::Div {
     switch_of(
         theme,
         on,
@@ -3173,12 +4313,20 @@ impl Focusable for SettingsView {
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = theme_of(window);
+        let theme = theme_of(window, cx);
         crate::skin::wear(glass::dark(theme), window, cx);
+        if self.history.get(self.position).map(|p|p.0)!=Some(self.state.room) {
+            self.history.truncate(self.position+1);
+            self.scroll=gpui::ScrollHandle::new();
+            self.history.push((self.state.room,self.scroll.clone()));
+            if self.history.len()>60 {self.history.remove(0);}
+            self.position=self.history.len()-1;
+        }
         self.sync_input(window, cx);
         let surface = self.state.prefs.surface;
         let rail = self.rail(theme, cx);
         let pane = self.pane(theme, cx);
+        let cover = self.host.cover(cx);
         let corner = match cfg!(target_os = "linux") {
             true => CORNER,
             false => 0.,
@@ -3198,9 +4346,10 @@ impl Render for SettingsView {
             .when(glass::translucent(surface), |shell| {
                 shell.child(glass::plate(corner, glass::dark(theme)))
             })
-            .on_key_down(cx.listener(Self::key_down))
+            .when(cover.is_none(), |root| root.on_key_down(cx.listener(Self::key_down)))
             .child(rail)
-            .child(pane);
+            .child(pane)
+            .children(cover);
         wp::foundation::focus::tab_keys(root)
     }
 }
@@ -3213,24 +4362,12 @@ mod tests {
     use woven_primitives::test_support::{keys, press, tap};
 
     use super::*;
-    use crate::model::TabInfo;
-
-    fn tab(id: u64) -> TabInfo {
-        TabInfo {
-            id,
-            title: "Docs".into(),
-            url: "https://docs.example".into(),
-            pinned: false,
-        }
-    }
-
     fn space(id: u64, name: &str, profile: &str) -> Space {
         Space {
             id,
             name: name.into(),
             profile: profile.into(),
-            tabs: vec![tab(id * 10), tab(id * 10 + 1)],
-            selected: id * 10,
+            tab_count: 2,
         }
     }
 
@@ -3242,7 +4379,7 @@ mod tests {
     }
 
     fn state() -> SettingsState {
-        SettingsState::new(
+        let mut state = SettingsState::new(
             vec![
                 space(1, "Home", "Personal"),
                 space(2, "Work", "Work"),
@@ -3254,45 +4391,53 @@ mod tests {
                 version: "7.3.1".into(),
                 engine: "136.0.7103.1".into(),
             },
-        )
+        );
+        state.updates = UpdateInfo {
+            status: None,
+            action: Some((UpdateAction::Check, "Check for updates")),
+            can_choose_track: true,
+            can_set_automatic: true,
+        };
+        state
     }
 
-    fn entry(agent: &str, action: &str, refused: &str) -> ActivityEntry {
-        ActivityEntry {
+    fn entry(agent: &str, action: &str, refused: &str) -> ActivityRow {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        ActivityRow {
+            id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             agent: agent.into(),
             action: action.into(),
-            site: "rail.example".into(),
-            refused: refused.into(),
+            origin: "rail.example".into(),
+            refused: !refused.is_empty(),
             when: "now".into(),
+            time: "2026-12-14 10:00:00".into(),
+            ..ActivityRow::default()
+        }
+    }
+
+    fn logged(rows: Vec<ActivityRow>) -> ActivityLog {
+        ActivityLog {
+            profile_id: 7,
+            profile: "Work".into(),
+            rows,
         }
     }
 
     #[test]
-    fn three_categories_hold_ten_rooms_and_about_is_pinned_apart() {
+    fn main_destinations_and_secondary_routes_are_distinct() {
         let names = |category: Category| -> Vec<&str> {
             (SettingsRoom::ALL.into_iter())
                 .filter(|room| room.category() == Some(category))
                 .map(SettingsRoom::name)
                 .collect()
         };
-        assert_eq!(
-            names(Category::General),
-            [
-                "General",
-                "Spaces & Profiles",
-                "Privacy & Passwords",
-                "Shortcuts",
-                "Sync & Account"
-            ]
-        );
-        assert_eq!(
-            names(Category::Agents),
-            ["Providers", "Threads", "Activity Log"]
-        );
-        assert_eq!(
-            names(Category::Features),
-            ["Browsing & Dev Mode", "Link Routing"]
-        );
+        assert_eq!(names(Category::General),["General","Usage","Devices","Notifications","Privacy"]);
+        assert_eq!(names(Category::Agents),["Models","Capabilities","Memories","Permissions","Developers"]);
+        assert_eq!(names(Category::Features),["Woven Vault","Context Awareness","Routines","Channels","Projects","Mini popup","Lasso"]);
+        for room in SettingsRoom::ALL {
+            assert_eq!(SettingsRoom::from_slug(room.slug()),Some(room));
+            if let Some(parent)=room.parent(){assert!(parent.category().is_some());}
+        }
         assert_eq!(SettingsRoom::About.category(), None);
         assert_eq!(SettingsRoom::About.name(), "About Woven");
         for pref in Pref::ALL {
@@ -3311,7 +4456,7 @@ mod tests {
     }
 
     #[test]
-    fn every_room_but_the_log_shows_at_least_one_pref() {
+    fn every_grouped_room_but_the_log_shows_at_least_one_pref() {
         let state = state();
         for room in SettingsRoom::ALL {
             let count: usize = (room.groups().iter())
@@ -3319,7 +4464,7 @@ mod tests {
                 .sum();
             assert_eq!(
                 count > 0,
-                room != SettingsRoom::ActivityLog,
+                room != SettingsRoom::ActivityLog && !room.groups().is_empty(),
                 "{}",
                 room.name()
             );
@@ -3350,11 +4495,11 @@ mod tests {
         let mut state = state();
         assert_eq!(
             state.prefs_in(SettingsRoom::General, "Appearance"),
-            [Pref::Surface, Pref::Theme]
+            [Pref::Surface, Pref::Theme, Pref::PageTint]
         );
         assert_eq!(
             state.prefs_in(SettingsRoom::General, "Default browser"),
-            [Pref::DefaultBrowser, Pref::SearchEngine]
+            [Pref::DefaultBrowser, Pref::ManageSearchEngines, Pref::SearchEngine]
         );
         let choices = |state: &SettingsState, pref| match state.get(pref) {
             Control::Choice(options, _) => options,
@@ -3379,7 +4524,7 @@ mod tests {
             "Woven isn't your default browser"
         );
         state.is_default = true;
-        assert_eq!(state.get(Pref::DefaultBrowser), Control::Button("Default"));
+        assert_eq!(state.get(Pref::DefaultBrowser), Control::Value("Default".into()));
         assert_eq!(
             state.prefs_in(SettingsRoom::SpacesProfiles, "Spaces"),
             [Pref::ArchiveAfter, Pref::NewSpace]
@@ -3508,7 +4653,8 @@ mod tests {
     fn privacy_is_strict_by_default_and_agent_autofill_is_a_real_opt_in() {
         let prefs = Preferences::default();
         assert!(!prefs.crash_reports && !prefs.daily_counts);
-        assert!(prefs.webrtc_public_interface_only && prefs.shield && prefs.clean_links);
+        assert!(prefs.shield && prefs.clean_links);
+        assert!(!prefs.relay_calls);
         assert!(!prefs.mcp, "no outside app connects until you let it");
         assert!(!prefs.sync && !prefs.private_threads);
         let mut state = state();
@@ -3520,9 +4666,25 @@ mod tests {
     }
 
     #[test]
+    fn ambiguous_external_sign_in_settings_explain_how_to_choose_one_manager() {
+        let mut state = state();
+        let one = Pref::SignInOnePassword;
+        let other = Pref::SignInBitwarden;
+        let original = state.cue(one);
+        assert!(state.toggle(one).is_some());
+        assert!(state.toggle(other).is_some());
+        for pref in [one, other] {
+            assert!(state.cue(pref).unwrap().contains("Turn one off"));
+        }
+        assert!(state.toggle(other).is_some());
+        assert_eq!(state.cue(one), original);
+    }
+
+    #[test]
     fn every_switch_and_choice_round_trips() {
         let mut state = state();
         state.models = vec![ModelChoice {
+            efforts: Vec::new(),
             provider: "Claude".into(),
             id: "claude-opus-5-5".into(),
             label: "Opus 5.5".into(),
@@ -3596,7 +4758,7 @@ mod tests {
             state.get(Pref::CopyConfig),
             Control::Buttons(vec![
                 ("Copy MCP config", Pref::CopyConfig),
-                ("Install CLI", Pref::InstallCli)
+                ("Manage CLI…", Pref::InstallCli)
             ])
         );
         assert!(state.shown(Pref::CopyConfig) && !state.shown(Pref::InstallCli));
@@ -3630,18 +4792,19 @@ mod tests {
     #[test]
     fn about_shows_the_injected_version_and_engine_and_one_card_of_rows() {
         let mut state = state();
-        state.updates_by_system = false;
         assert_eq!(
             state.prefs_in(SettingsRoom::About, "Updates"),
             [Pref::ReleaseTrack, Pref::AutoUpdate]
         );
-        state.updates_by_system = true;
+        state.updates.can_set_automatic = false;
         assert_eq!(
             state.prefs_in(SettingsRoom::About, "Updates"),
             [Pref::ReleaseTrack],
-            "Flathub, not Woven, updates a Flatpak"
         );
-        state.updates_by_system = false;
+        state.updates = UpdateInfo::default();
+        assert!(state.prefs_in(SettingsRoom::About, "Updates").is_empty());
+        assert_eq!(state.get(Pref::CheckNow), Control::Unavailable);
+        assert!(!state.shown(Pref::CheckNow));
         assert_eq!(
             state.prefs_in(SettingsRoom::About, "Links"),
             [Pref::Website, Pref::Source, Pref::Licences]
@@ -3708,7 +4871,10 @@ mod tests {
         assert_eq!(state.route("gist.github.com").map(|it| it.id), Some(2));
         assert_eq!(state.route("notgithub.com"), None);
         assert_eq!(&*state.route("github.com").expect("routed").profile, "Work");
-        assert_eq!(state.next_rule_space(0), Some(Change::LinkRules));
+        let before = state.link_rules[0].clone();
+        assert_eq!(state.set_rule_space(0, &before, 99), None);
+        assert_eq!(state.set_rule_space(0, &before, 3), Some(Change::LinkRules));
+        assert_eq!(state.set_rule_space(0, &before, 1), None, "stale picker");
         assert_eq!(state.route("github.com").map(|it| it.id), Some(3));
         assert_eq!(state.remove_rule(0), Some(Change::LinkRules));
         assert_eq!(state.remove_rule(0), None);
@@ -3732,6 +4898,37 @@ mod tests {
         assert!(state.draft().is_some());
         assert_eq!(state.escape(), None);
         assert_eq!(state.draft(), None);
+    }
+
+    #[test]
+    fn invalid_sites_explain_why_the_draft_is_still_open_and_recover_after_editing() {
+        let mut state = state();
+        state.begin(Pref::AddLinkRule);
+        state.retype("https://garden.example/plants");
+        assert!(state.draft_issue().unwrap().contains("just the site"));
+        assert_eq!(state.commit(), None);
+        state.retype("garden.example");
+        assert!(state.draft_issue().is_none());
+        assert_eq!(state.commit(), Some(Change::LinkRules));
+        state.begin(Pref::AddLinkRule);
+        state.retype("Garden.Example.");
+        assert!(state.draft_issue().unwrap().contains("already"));
+        assert_eq!(state.commit(), None);
+        state.cancel();
+
+        state.begin(Pref::AddBlocked);
+        state.retype("two words");
+        assert!(state.draft_issue().is_some());
+        assert_eq!(state.commit(), None);
+        state.retype("https://www.Garden.example/notes?q=spring");
+        assert!(state.draft_issue().is_none());
+        assert!(matches!(state.commit(), Some(Change::Block { site, .. })
+            if site.as_ref() == "garden.example"));
+        state.begin(Pref::AddBlocked);
+        state.retype("garden.example");
+        assert!(state.draft_issue().unwrap().contains("already"));
+        assert_eq!(state.commit(), None);
+        assert_eq!(state.blocked().len(), 1);
     }
 
     #[test]
@@ -3823,7 +5020,7 @@ mod tests {
         let mut state = state();
         assert_eq!(state.results(), None);
         state.search("webrtc");
-        assert_eq!(state.results(), Some(vec![Pref::WebRtcPublicOnly]));
+        assert_eq!(state.results(), Some(vec![Pref::RelayCalls]));
         state.search("nightly");
         assert_eq!(state.results(), Some(vec![Pref::ReleaseTrack]));
         state.search("zzzz");
@@ -3835,24 +5032,22 @@ mod tests {
     #[test]
     fn the_activity_log_filters_by_words_and_kind() {
         let mut state = state();
-        state.activity = vec![
+        state.activity = logged(vec![
             entry("Claude", "click", ""),
             entry("Codex", "type", "Look only"),
             entry("Claude", "navigate", ""),
-        ];
-        assert_eq!(activity_title(&state.activity[0]), "rail.example · click");
-        assert_eq!(activity_cue(&state.activity[0]), "Claude · Allowed");
-        assert_eq!(
-            activity_cue(&state.activity[1]),
-            "Codex · Refused: Look only"
-        );
+        ]);
+        let rows = &state.activity.rows;
+        assert_eq!(rows[0].title(), "rail.example · click");
+        assert_eq!(rows[0].cue(), "Claude · Allowed");
+        assert_eq!(rows[1].cue(), "Codex · Refused");
         state.open(SettingsRoom::ActivityLog);
         state.key("c", false, Some("claude"));
         assert_eq!(state.activity_query(), "claude");
         assert_eq!(state.query(), "", "typing in the log searches the log");
         assert_eq!(state.activity_shown().len(), 2);
         state.cycle_filter();
-        assert_eq!(state.activity_filter.label(), "Actions");
+        assert_eq!(state.activity_filter.label(), "Allowed");
         state.cycle_filter();
         assert!(state.activity_shown().is_empty(), "no refused Claude rows");
         state.cycle_filter();
@@ -3862,14 +5057,186 @@ mod tests {
     }
 
     #[test]
-    fn threads_off_hides_their_rows() {
+    fn activity_pages_fifty_at_a_time_and_a_new_filter_starts_at_the_first_page() {
         let mut state = state();
-        assert!(state.shown(Pref::ReasoningEffort));
+        state.activity = logged((0..120).map(|at| entry("Claude", &format!("step{at}"), "")).collect());
+        state.open(SettingsRoom::ActivityLog);
+        assert_eq!(state.activity_pages(), 3);
+        assert_eq!(state.activity_paged().len(), ACTIVITY_PAGE);
+        assert_eq!(&*state.activity_paged()[0].action, "step0", "newest first, as given");
+        state.page_activity(1);
+        assert_eq!(&*state.activity_paged()[0].action, "step50");
+        state.page_activity(5);
+        assert_eq!(state.activity_page(), 2, "the last page bounds paging");
+        assert_eq!(state.activity_paged().len(), 20);
+        state.page_activity(-9);
+        assert_eq!(state.activity_page(), 0);
+        state.page_activity(2);
+        state.key("1", false, Some("step11"));
+        assert_eq!(state.activity_page(), 0, "typing a filter starts over");
+        assert_eq!(state.activity_shown().len(), 11, "step11 and step110 to step119");
+        state.page_activity(2);
+        state.filter_activity(ActivityFilter::Refused);
+        assert_eq!(state.activity_page(), 0);
+        assert_eq!(state.activity_pages(), 1, "an empty view still has one page");
+        assert!(state.activity_paged().is_empty());
+    }
+
+    #[test]
+    fn activity_opened_for_a_task_shows_that_task_until_escape() {
+        let mut state = state();
+        let mut mine = entry("Claude Code", "click", "");
+        mine.task = Some("task-5".into());
+        let mut other = entry("Codex task", "type", "");
+        other.task = Some("task-6".into());
+        state.activity = logged(vec![mine, other, entry("Another app", "navigate", "")]);
+        state.key("x", false, Some("zz"));
+        state.inspect_task("task-5");
+        assert_eq!(state.room, SettingsRoom::ActivityLog);
+        assert_eq!(state.activity_query(), "", "opening for a task starts unfiltered");
+        assert_eq!(state.activity_task(), Some("task-5"));
+        let shown: Vec<&str> = state.activity_shown().iter().map(|row| &*row.agent).collect();
+        assert_eq!(shown, ["Claude Code"]);
+        assert_eq!(state.activity_scope(), "Work profile · One task · All events");
+        assert_eq!(state.escape(), None, "escape first shows every task");
+        assert_eq!(state.activity_task(), None);
+        assert_eq!(state.activity_shown().len(), 3);
+        assert_eq!(state.escape(), Some(Request::Close));
+        state.inspect_task("task-404");
+        assert!(state.activity_shown().is_empty(), "an unknown task shows nothing");
+    }
+
+    #[test]
+    fn clearing_activity_waits_for_confirmation_and_names_what_stays() {
+        let mut state = state();
+        let mut held = entry("Claude task", "click", "");
+        held.held = true;
+        held.task = Some("task-2".into());
+        let refused = entry("Claude Code", "type", "fenced");
+        let allowed = entry("Codex", "navigate", "");
+        let (held_id, refused_id) = (held.id, refused.id);
+        state.activity = logged(vec![held, refused, allowed]);
+        state.open(SettingsRoom::ActivityLog);
+        state.review_clear();
+        let Some(ActivityConfirm::Clear(clear)) = state.activity_confirm().cloned() else {
+            panic!("clear asks first");
+        };
+        assert_eq!(clear.ids.len(), 3, "the current view");
+        assert!(clear.ids.contains(&held_id));
+        assert_eq!(clear.kept, 1);
+        assert_eq!(clear.profile_id, 7);
+        assert_eq!(clear.scope, "Work profile · All events");
+        assert_eq!(state.escape(), None, "escape cancels the review");
+        assert!(state.activity_confirm().is_none());
+        assert_eq!(state.activity.rows.len(), 3, "nothing cleared by reviewing");
+        state.filter_activity(ActivityFilter::Refused);
+        state.review_clear();
+        match state.confirm_activity() {
+            Some(Request::ClearActivity(clear)) => {
+                assert_eq!(clear.ids, [refused_id]);
+                assert_eq!(clear.scope, "Work profile · Refused");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(state.confirm_activity().is_none(), "one confirmation, one request");
+        state.inspect_task("task-2");
+        state.review_clear();
+        assert!(
+            matches!(state.activity_confirm(), Some(ActivityConfirm::Clear(clear)) if clear.ids == [held_id] && clear.kept == 1)
+        );
+        assert!(matches!(state.confirm_activity(),Some(Request::ClearActivity(clear)) if clear.ids == [held_id]));
+    }
+
+    #[test]
+    fn activity_export_carries_only_the_rows_that_were_reviewed() {
+        let mut state = state();
+        state.activity = logged(vec![
+            entry("Claude Code", "click", ""),
+            entry("Codex", "type", "fenced"),
+        ]);
+        state.open(SettingsRoom::ActivityLog);
+        state.filter_activity(ActivityFilter::Refused);
+        state.review_export();
+        let mut fresh = state.activity.clone();
+        fresh.rows.insert(0, entry("Claude Code", "drag", "fenced"));
+        state.take_activity(fresh);
+        assert_eq!(state.activity_shown().len(), 2, "new activity arrives");
+        let Some(Request::ExportActivity(export)) = state.confirm_activity() else {
+            panic!("export after review");
+        };
+        assert_eq!(export.rows.len(), 1, "the reviewed scope, not the newer one");
+        assert_eq!(format!("{export:?}"), "ActivityExport(1 rows)");
+        let text = export.text("2026-12-14 11:00:00");
+        assert!(text.starts_with("Woven activity\nProfile: Work\nScope: Work profile · Refused\nEntries: 1\n"));
+        assert!(text.contains(
+            "2026-12-14 10:00:00 | Codex | rail.example | type | Refused | Not done | Not recorded | Asks as usual\n"
+        ));
+        assert!(!text.contains("click") && !text.contains("drag"));
+        state.activity_query = "codex".into();
+        state.review_export();
+        let Some(Request::ExportActivity(filtered))=state.confirm_activity() else { panic!() };
+        assert!(!filtered.scope.contains("codex"));
+        assert!(filtered.scope.contains("Filtered"));
+        state.review_export();
+        state.inspect_task("task-1");
+        state.take_activity(ActivityLog { profile_id: 8, profile: "Home".into(), rows: Vec::new() });
+        assert!(state.activity_confirm().is_none(), "another profile drops the review");
+        assert_eq!(state.activity_task(), None);
+        assert_eq!(state.activity_filter, ActivityFilter::All);
+    }
+
+    #[test]
+    fn an_activity_row_opens_to_every_fact_and_revokes_through_the_grant() {
+        let mut state = state();
+        let mut row = entry("Claude Code", "Clicked", "");
+        row.tier = Some(Tier::Work);
+        row.grant = Some(("claude-code".into(), true));
+        row.failed = true;
+        let id = row.id;
+        state.activity = logged(vec![row]);
+        state.grants = vec![SiteGrant {
+            site: "rail.example".into(),
+            agent: "claude-code".into(),
+            name: "Claude Code".into(),
+            never: false,
+        }];
+        state.toggle_activity(id);
+        assert_eq!(state.activity_open(), Some(id));
+        let facts = state.activity.rows[0].details();
+        let labels: Vec<&str> = facts.iter().map(|(label, _)| *label).collect();
+        assert_eq!(
+            labels,
+            ["Time", "Agent", "Site", "Action", "Decision", "Result", "Access level", "Site permission"]
+        );
+        let values: Vec<&str> = facts.iter().map(|(_, value)| value.as_str()).collect();
+        assert_eq!(
+            values,
+            ["2026-12-14 10:00:00", "Claude Code", "rail.example", "Clicked", "Allowed", "Failed", "Work on pages", "Always allowed on this site"]
+        );
+        assert_eq!(state.activity.rows[0].cue(), "Claude Code · Allowed · Failed");
+        match state.revoke_shown(id) {
+            Some(Change::Revoke(grant)) => assert_eq!(&*grant.agent, "claude-code"),
+            other => panic!("{other:?}"),
+        }
+        assert!(state.grants.is_empty());
+        assert_eq!(state.revoke_shown(id), None, "revoked once");
+        state.toggle_activity(id);
+        assert_eq!(state.activity_open(), None);
+    }
+
+    #[test]
+    fn task_defaults_can_be_set_without_activating_tasks_or_external_apps() {
+        let mut state = state();
         state.toggle(Pref::Threads);
         assert_eq!(
             state.prefs_in(SettingsRoom::Threads, "Defaults"),
-            [Pref::Threads]
+            [Pref::Threads, Pref::ReasoningEffort, Pref::PrivateThreads]
         );
+        assert!(state.shown(Pref::ThreadAccess));
+        assert!(state.choose(Pref::ThreadAccess, 0).is_some());
+        assert!(state.cycle(Pref::ReasoningEffort).is_some());
+        assert!(!state.prefs.private_threads);
+        assert!(!state.prefs.threads && !state.prefs.mcp);
         assert!(
             !state.shown(Pref::McpAccess),
             "MCP rows wait for MCP to be on"
@@ -3980,7 +5347,7 @@ mod tests {
         view.update(cx, |view, cx| {
             view.update_state(cx, |state| {
                 state.grants = vec![never];
-                state.open(SettingsRoom::Threads);
+                state.open(SettingsRoom::Permissions);
             })
         });
         assert!(drawn("Remembered site permissions", &view, cx));
@@ -3995,7 +5362,7 @@ mod tests {
     fn the_rail_pins_about_and_providers_have_one_action_each(cx: &mut TestAppContext) {
         let (view, host, cx) = open(cx);
         assert!(drawn("About Woven", &view, cx));
-        assert!(drawn("Activity Log", &view, cx));
+        assert!(drawn("Permissions", &view, cx));
         assert!(drawn("Surface style", &view, cx) && drawn("Glass", &view, cx));
         view.update(cx, |view, cx| {
             view.update_state(cx, |state| {
@@ -4009,7 +5376,7 @@ mod tests {
         });
         assert!(drawn("Anthropic · Claude", &view, cx) && drawn("Disconnect", &view, cx));
         assert!(drawn("+ Add provider…", &view, cx));
-        assert!(drawn("Copy MCP config", &view, cx) && drawn("Install CLI", &view, cx));
+        assert!(drawn("Copy MCP config", &view, cx) && drawn("Manage CLI…", &view, cx));
         view.update(cx, |view, cx| {
             view.press(Pref::Theme, cx);
             view.press(Pref::AddProvider, cx);
@@ -4029,7 +5396,7 @@ mod tests {
         assert!(drawn("Version 7.3.1 · Chromium 136.0.7103.1", &view, cx));
         assert!(drawn("Check for updates", &view, cx) && drawn("Release channel", &view, cx));
         open_room(SettingsRoom::SpacesProfiles, &view, cx);
-        assert!(drawn("Work", &view, cx) && drawn("Manage", &view, cx));
+        assert!(drawn("Work", &view, cx) && drawn("Delete…", &view, cx));
         open_room(SettingsRoom::Shortcuts, &view, cx);
         assert!(drawn("Find on Page", &view, cx));
         view.update(cx, |view, cx| {
@@ -4046,9 +5413,26 @@ mod tests {
     }
 
     #[gpui::test]
+    fn blocked_site_search_results_expand_the_same_list_and_offer_add(cx: &mut TestAppContext) {
+        let (view, _, cx) = open(cx);
+        view.update(cx, |view, cx| {
+            view.update_state(cx, |state| {
+                state.block("garden.example");
+                state.search("blocked sites");
+            });
+        });
+        assert!(drawn("Blocked sites", &view, cx));
+        view.update(cx, |view, cx| view.press(Pref::Blocked, cx));
+        assert!(drawn("garden.example", &view, cx));
+        assert!(drawn("+ Block a site…", &view, cx));
+        view.update(cx, |view, cx| view.press(Pref::Blocked, cx));
+        assert!(!drawn("garden.example", &view, cx));
+    }
+
+    #[gpui::test]
     fn guardrails_manage_opens_the_blocked_list(cx: &mut TestAppContext) {
         let (view, host, cx) = open(cx);
-        open_room(SettingsRoom::Threads, &view, cx);
+        open_room(SettingsRoom::Permissions, &view, cx);
         assert!(drawn("Blocked sites", &view, cx) && !drawn("+ Block a site…", &view, cx));
         view.update(cx, |view, cx| view.press(Pref::Blocked, cx));
         assert!(drawn("+ Block a site…", &view, cx) && drawn("Done", &view, cx));
@@ -4074,13 +5458,13 @@ mod tests {
     }
 
     #[test]
-    fn hooks_sit_in_threads_and_their_cue_names_what_a_hook_gets() {
+    fn hooks_sit_in_developers_and_their_cue_names_what_a_hook_gets() {
         use woven_agents::hooks::{ENV_AGENT, ENV_EVENT, ENV_TITLE};
         let state = state();
-        assert_eq!(Pref::Hooks.room(), SettingsRoom::Threads);
-        assert_eq!(SettingsRoom::Threads.category(), Some(Category::Agents));
+        assert_eq!(Pref::Hooks.room(), SettingsRoom::BrowsingDev);
+        assert_eq!(SettingsRoom::BrowsingDev.category(), Some(Category::Agents));
         assert_eq!(
-            state.prefs_in(SettingsRoom::Threads, HOOKS),
+            state.prefs_in(SettingsRoom::BrowsingDev, HOOKS),
             [Pref::Hooks],
             "Add hook rests until it's pressed"
         );
@@ -4106,7 +5490,7 @@ mod tests {
     fn adding_a_hook_picks_its_event_and_types_its_command() {
         let mut state = state();
         state.begin(Pref::AddHook);
-        assert_eq!(state.room, SettingsRoom::Threads);
+        assert_eq!(state.room, SettingsRoom::BrowsingDev);
         assert!(state.listed(Pref::AddHook));
         assert_eq!(state.hook_event(), HookEvent::TaskEnded);
         state.next_hook_event();
@@ -4170,7 +5554,7 @@ mod tests {
                 )]
             })
         });
-        open_room(SettingsRoom::Threads, &view, cx);
+        open_room(SettingsRoom::BrowsingDev, &view, cx);
         assert!(drawn("Run a command on agent events", &view, cx));
         assert!(drawn("Add hook…", &view, cx));
         assert!(drawn("say handed", &view, cx) && drawn("Remove", &view, cx));
@@ -4278,8 +5662,8 @@ mod tests {
     fn every_room_keeps_its_probe_mark_and_label(cx: &mut TestAppContext) {
         let (_, _, _) = sized(cx);
         let mark = crate::probe::find("settings-room-syncaccount").expect("sync room drawn");
-        assert_eq!(mark.label.as_ref(), "Sync & Account");
-        for room in SettingsRoom::ALL {
+        assert_eq!(mark.label.as_ref(), "Devices");
+        for room in SettingsRoom::ALL.into_iter().filter(|r|r.parent().is_none()) {
             let id = format!("settings-room-{room:?}").to_lowercase();
             let mark = crate::probe::find(&id).unwrap_or_else(|| panic!("{id} not drawn"));
             assert_eq!(mark.label.as_ref(), room.name());
@@ -4287,15 +5671,36 @@ mod tests {
     }
 
     #[gpui::test]
+    fn selecting_the_highlighted_parent_returns_from_each_nested_room(cx: &mut TestAppContext) {
+        let (view, _, cx) = sized(cx);
+        for child in SettingsRoom::ALL {
+            let Some(parent) = child.parent() else { continue };
+            open_room(child, &view, cx);
+            cx.run_until_parked();
+            let key = room_key(parent);
+            let id = format!("settings-room-{key}");
+            assert_eq!(crate::probe::find(&id).unwrap().label.as_ref(), parent.name());
+            click(cx, &id);
+            assert_eq!(room(&view, cx), parent, "from {child:?}");
+            if parent != SettingsRoom::Capabilities {
+                open_room(child, &view, cx);
+                cx.run_until_parked();
+                click(cx, &format!("settings-back-{key}"));
+                assert_eq!(room(&view, cx), parent, "back from {child:?}");
+            }
+        }
+    }
+
+    #[gpui::test]
     fn arrows_in_the_rail_step_over_headings_and_open_rooms(cx: &mut TestAppContext) {
         let (view, _, cx) = sized(cx);
-        click(cx, "settings-room-syncaccount");
-        assert_eq!(room(&view, cx), SettingsRoom::SyncAccount);
+        click(cx, "settings-room-privacypasswords");
+        assert_eq!(room(&view, cx), SettingsRoom::PrivacyPasswords);
         keys(cx, "down");
         assert_eq!(room(&view, cx), SettingsRoom::Providers);
         keys(cx, "up up");
-        assert_eq!(room(&view, cx), SettingsRoom::Shortcuts);
-        click(cx, "settings-room-linkrouting");
+        assert_eq!(room(&view, cx), SettingsRoom::Notifications);
+        click(cx, "settings-room-lasso");
         keys(cx, "down");
         assert_eq!(room(&view, cx), SettingsRoom::About);
         keys(cx, "down");
@@ -4346,7 +5751,7 @@ mod tests {
         keys(cx, "w e b r t c");
         assert_eq!(
             view.read_with(cx, |view, _| view.state().results()),
-            Some(vec![Pref::WebRtcPublicOnly])
+            Some(vec![Pref::RelayCalls])
         );
         let input = typing_input(&view, cx);
         assert!(cx.update(|window, cx| input.read(cx).is_focused(window)));
@@ -4415,7 +5820,7 @@ mod tests {
         keys(cx, &format!("{COMMAND}-v"));
         assert_eq!(
             view.read_with(cx, |view, _| view.state().results()),
-            Some(vec![Pref::WebRtcPublicOnly])
+            Some(vec![Pref::RelayCalls])
         );
         keys(cx, &format!("{COMMAND}-a backspace"));
         assert_eq!(query(&view, cx), "");
@@ -4472,10 +5877,10 @@ mod tests {
         let (view, host, cx) = sized(cx);
         view.update(cx, |view, cx| {
             view.update_state(cx, |state| {
-                state.activity = vec![
+                state.activity = logged(vec![
                     entry("Claude", "click", ""),
                     entry("Codex", "type", "Look only"),
-                ];
+                ]);
                 state.open(SettingsRoom::ActivityLog);
             })
         });
@@ -4501,6 +5906,41 @@ mod tests {
         assert_eq!(shown(&view, cx), 2);
         keys(cx, "escape");
         assert_eq!(*host.requests.borrow(), [Request::Close]);
+    }
+
+    #[gpui::test]
+    fn the_activity_log_leads_back_pages_and_clears_only_after_confirming(cx: &mut TestAppContext) {
+        let (view, host, cx) = sized(cx);
+        let rows: Vec<ActivityRow> = (0..60).map(|at| entry("Codex", &format!("step{at}"), "")).collect();
+        let first = rows[0].id;
+        view.update(cx, |view, cx| {
+            view.update_state(cx, |state| {
+                state.activity = logged(rows);
+                state.open(SettingsRoom::ActivityLog);
+            })
+        });
+        cx.run_until_parked();
+        assert!(crate::probe::find("settings-back-permissions").is_some(), "the log keeps its way back");
+        assert!(crate::probe::find("settings-activity-scope").is_some());
+        assert!(crate::probe::find(&format!("settings-activity-row-{first}")).is_some());
+        click(cx, &format!("settings-activity-row-{first}"));
+        assert!(crate::probe::find(&format!("settings-activity-detail-{first}")).is_some());
+        view.update(cx, |view, cx| view.update_state(cx, |state| state.page_activity(1)));
+        assert_eq!(view.read_with(cx, |view, _| view.state().activity_page()), 1);
+        assert!(drawn("rail.example · step59", &view, cx));
+        assert!(!drawn("rail.example · step0", &view, cx), "one page at a time");
+        click(cx, "settings-activity-clear");
+        assert!(crate::probe::find("settings-activity-review").is_some());
+        assert!(host.requests.borrow().is_empty(), "reviewing sends nothing");
+        click(cx, "settings-activity-confirm");
+        match host.requests.borrow().as_slice() {
+            [Request::ClearActivity(clear)] => assert_eq!(clear.ids.len(), 60),
+            other => panic!("{other:?}"),
+        }
+        view.update(cx, |view, cx| view.update_state(cx, |state| state.open(SettingsRoom::ActivityLog)));
+        cx.run_until_parked();
+        click(cx, "settings-back-permissions");
+        assert_eq!(room(&view, cx), SettingsRoom::Permissions);
     }
 }
 

@@ -711,7 +711,6 @@ mod walled {
             instructions: String::new(),
             tools: Vec::new(),
             wall: Some(Arc::new(wall)),
-            reads: Vec::new(),
             pictures: Vec::new(),
         }
     }

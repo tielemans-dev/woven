@@ -6,13 +6,7 @@ use image::{Frame, RgbaImage};
 pub const MAX_COLORS: usize = 3;
 pub use crate::tokens::theme::DEFAULT_INTENSITY;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Appearance {
-    #[default]
-    Automatic,
-    Light,
-    Dark,
-}
+pub use woven_ui::appearance::Appearance;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Texture {
@@ -53,22 +47,6 @@ impl Texture {
                 Texture::Weave => WEAVE_STRENGTH,
                 Texture::Fleck => FLECK_STRENGTH,
             }
-    }
-}
-
-impl Appearance {
-    pub const ALL: [Appearance; 3] = [Appearance::Automatic, Appearance::Light, Appearance::Dark];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Appearance::Automatic => "automatic",
-            Appearance::Light => "light",
-            Appearance::Dark => "dark",
-        }
-    }
-
-    pub fn named(name: &str) -> Option<Appearance> {
-        Appearance::ALL.into_iter().find(|each| each.name() == name)
     }
 }
 

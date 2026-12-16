@@ -18,6 +18,14 @@ pub struct TaskAgent {
 }
 
 impl TaskAgent {
+    pub fn choices(&self) -> Vec<(String, String)> {
+        if self.models.is_empty() {
+            vec![(String::new(), self.name.to_string())]
+        } else {
+            self.models.clone()
+        }
+    }
+
     pub fn efforts(&self, model: &str) -> &[&'static str] {
         let model = match model.is_empty() {
             true => self.default_id.as_deref().unwrap_or_default(),
@@ -117,11 +125,7 @@ pub fn mark(agent: &TaskAgent) -> Option<MakerMark> {
 
 pub fn next_model(picked: Option<&(SharedString, String)>, agent: &TaskAgent) -> String {
     let picked = picked.filter(|(on, _)| *on == agent.id).map(|(_, id)| id);
-    let id = picked.unwrap_or(&agent.model_id);
-    match agent.models.iter().any(|(each, _)| each == id) {
-        true => id.clone(),
-        false => String::new(),
-    }
+    picked.unwrap_or(&agent.model_id).clone()
 }
 
 pub fn model_words(agent: &TaskAgent, id: &str) -> String {
@@ -387,6 +391,7 @@ mod tests {
         assert!(caps("someone-else").is_none());
     }
 
+    #[test]
     fn settings_effort_is_the_composers_effort_menu() {
         let levels = crate::agents::runner::Cli::Claude.efforts();
         let (picks, items) = effort_choices(levels, None, Some("max"));

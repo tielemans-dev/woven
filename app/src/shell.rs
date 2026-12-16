@@ -58,6 +58,9 @@ mod card_strip;
 mod cast;
 mod chooser;
 mod chosen;
+mod tab_groups;
+mod site_data;
+pub(crate) use tab_groups::TidyRules;
 mod chosen_drag;
 #[cfg(test)]
 mod chosen_folder_tests;
@@ -95,6 +98,7 @@ mod kept_tests;
 mod keys;
 mod launch_room;
 mod library;
+pub use library::journal;
 #[cfg(test)]
 mod library_leave_tests;
 mod link;
@@ -157,6 +161,9 @@ mod scripting;
 mod scroller;
 pub use scroller::{ScrollBarsShown, follow_scroll_bars};
 pub(crate) mod scaled;
+pub mod ask;
+pub mod quick;
+mod desktop;
 mod side_panel;
 mod sidebar;
 mod sidebar_backups;
@@ -203,12 +210,13 @@ pub use display_face::{display_text, display_text_weighted};
 pub use drag::{WindowDragEnd, dropped_urls};
 pub use drm_note::{Elsewhere, PlayReady};
 pub use extensions::{
-    Extension, ExtensionAction, ExtensionCommand, menu_item as extension_menu_item,
+    Extension, ExtensionAction, ExtensionCommand, ExtensionStatus, menu_item as extension_menu_item,
     pin_menu_item as extension_pin_menu_item,
 };
 pub use favorites::FavoritesScope;
 use fly_in::Flight;
 pub use history::HistoryPage;
+pub(crate) use keys::binding_commands;
 pub use keys::{
     Holder, OFF_THE_MAC, Refused, SecondPress, UserKeys, change_keys, chrome_twins, follow_layout,
     page_key_answer, page_keystroke, rebindable, recorded, reserved, shortcut_found, user_keys,
@@ -223,7 +231,7 @@ pub use live_folders::{LiveAnswer, LiveItem, LiveList, LiveSource, PullState};
 pub use menu_bar::{MenuBar, ProfileChoice, SidebarBackup};
 use menus::MenuAction;
 pub use menus::profile_goes_with;
-pub use menus::{MakerMark, MenuEntry, new_profile_name, profile_kept};
+pub use menus::{MakerMark, MenuEntry, check_profile_name, new_profile_name, profile_kept};
 pub use page_dialog::{DialogKind, PageDialog, PageReply, SavedSignIn, ShownPageDialog};
 pub use page_menu::{PageMenuItem, made_up as made_up_page_menu};
 pub use pair::{Pair, PairKind};
@@ -371,6 +379,7 @@ impl Global for CleanLinksOn {}
 
 #[derive(Clone, Default)]
 struct Tab {
+    revision: u64,
     title: SharedString,
     page: Page,
     favicon: Option<Arc<Image>>,
@@ -674,6 +683,7 @@ impl Space {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Naming {
+    Window,
     Space(u64),
     Tab(u64),
     Split(u64),
@@ -684,7 +694,7 @@ impl Naming {
     fn tab(self) -> Option<u64> {
         match self {
             Naming::Tab(tab) | Naming::Split(tab) => Some(tab),
-            Naming::Space(_) | Naming::Folder(_) => None,
+            Naming::Window | Naming::Space(_) | Naming::Folder(_) => None,
         }
     }
 }
@@ -873,6 +883,10 @@ enum Switch {
     Tab(u64),
 }
 
+pub struct ViewportChanged;
+
+impl gpui::EventEmitter<ViewportChanged> for Shell {}
+
 pub struct Shell {
     browser: Rc<dyn Browser>,
     focus_handle: FocusHandle,
@@ -959,7 +973,9 @@ pub struct Shell {
     window_buttons: bool,
     window_button_geometry: Option<WindowButtonGeometry>,
     sidebar_width: f32,
+    desktop: desktop::Desktop,
     rail_width: Option<f32>,
+    rail_moving: bool,
     resize: Option<(f32, f32)>,
     pane_resize: Option<(usize, f32)>,
     width_motion: Option<(f32, Instant)>,
@@ -982,6 +998,8 @@ pub struct Shell {
     page_laid: Option<(Bounds<Pixels>, f32)>,
     page_input_laid: Option<(Size<Pixels>, Vec<Bounds<Pixels>>)>,
     agent_page_sized: Option<Size<Pixels>>,
+    task_tile: Rc<Cell<Option<(u64, Bounds<Pixels>)>>>,
+    agent_pointer: Option<agent_pointer::AgentPointer>,
     page_moving_told: bool,
     adding_pane: Option<u64>,
     revealing: Option<u64>,
@@ -1011,7 +1029,9 @@ pub struct Shell {
     extensions: HashMap<u64, Vec<Extension>>,
     sidebar_backups: HashMap<u64, Vec<SidebarBackup>>,
     menus: MenuBar,
+    menus_pending: Option<gpui::Task<()>>,
     window_title: SharedString,
+    window_name: Option<SharedString>,
     root_name: SharedString,
     root_name_due: bool,
     extension_actions: Vec<ExtensionAction>,
@@ -1234,7 +1254,9 @@ impl Shell {
             window_buttons: true,
             window_button_geometry: None,
             sidebar_width,
+            desktop: desktop::Desktop::default(),
             rail_width: None,
+            rail_moving: false,
             resize: None,
             pane_resize: None,
             width_motion: None,
@@ -1257,6 +1279,8 @@ impl Shell {
             page_laid: None,
             page_input_laid: None,
             agent_page_sized: None,
+            task_tile: Rc::default(),
+            agent_pointer: None,
             page_moving_told: false,
             adding_pane: None,
             revealing: None,
@@ -1286,7 +1310,9 @@ impl Shell {
             extensions: HashMap::new(),
             sidebar_backups: HashMap::new(),
             menus: MenuBar::default(),
+            menus_pending: None,
             window_title: SharedString::default(),
+            window_name: None,
             root_name: SharedString::default(),
             root_name_due: false,
             extension_actions: Vec::new(),
@@ -1656,7 +1682,7 @@ impl Shell {
         match self.adding_pane {
             Some(with) => {
                 let count = self.panes(with).len();
-                let last = pane_frames(frame, count + 1, self.stacked(with), &[])[count - 1];
+                let last = pane_frames(frame, count + 1, self.desktop.stacked_preview, &[])[count - 1];
                 (
                     Bounds::from_corners(frame.origin, last.bottom_right()),
                     radius,
@@ -1764,8 +1790,7 @@ impl Shell {
             .iter()
             .position(|&pane| pane == self.selected)
             .unwrap_or(0);
-        let (stacked, shares) = (self.stacked(self.selected), self.shares(self.selected));
-        let pane = pane_frames(frame, panes.len(), stacked, &shares)[focused];
+        let pane = self.current_frames(frame)[focused];
         (
             f32::from(pane.left()),
             f32::from(frame.right() - pane.right()),
@@ -1824,9 +1849,22 @@ impl Shell {
         }
     }
 
-    pub fn set_rail_width(&mut self, width: f32, cx: &mut Context<Self>) {
-        if self.rail_width != Some(width) {
-            self.rail_width = Some(width);
+    pub fn set_rail_width(&mut self, width: f32, moving: bool, cx: &mut Context<Self>) {
+        if self.rail_width == Some(width) && self.rail_moving == moving {
+            return;
+        }
+        self.rail_width = Some(width);
+        let was_moving = std::mem::replace(&mut self.rail_moving, moving);
+        if moving || was_moving {
+            self.lay_out_moving_page(cx);
+        }
+        if !moving
+            || self.selected == 0
+            || self.adding_pane.is_some()
+            || self.split(self.selected).is_some()
+            || self.side_panel.is_some()
+            || self.crash_cards.contains_key(&self.selected)
+        {
             cx.notify();
         }
     }
@@ -2031,7 +2069,12 @@ impl Shell {
             self.close_waits = None;
         }
         if self.task_space_shown(space, cx) {
+            if self.task_core==0 {self.detach_private_controls(cx);}
             return;
+        }
+        if self.space!=space {
+            self.suspend_ask_preview(cx);
+            self.detach_private_controls(cx);
         }
         match self.switching {
             Some((Switch::Space(asked), start)) if asked == space => {
@@ -2212,6 +2255,7 @@ impl Shell {
             }
         }
         self.forget_closed(cx);
+        self.refresh_walk(cx);
         if space == self.space
             && let Some(tab) = self.revealing.take()
         {
@@ -2272,6 +2316,7 @@ impl Shell {
             self.move_tiles(tiles, Curve::Slide, cx);
         }
         self.forget_closed(cx);
+        self.refresh_walk(cx);
         cx.notify();
     }
 
@@ -2305,14 +2350,33 @@ impl Shell {
         open_in(&self.spaces, &self.task_spaces, &self.all_favorites, tab)
     }
 
+    pub fn forget_closed_tab(&mut self, tab: u64) {
+        if !self.tab_open(tab) {
+            self.desktop.ask.forget(tab);
+            self.tabs.remove(&tab);
+            self.media_stack.forget(tab);
+            self.recent.retain(|id| *id != tab);
+        }
+    }
+
     fn forget_closed(&mut self, cx: &mut App) {
         let (spaces, favorites) = (&self.spaces, &self.all_favorites);
         let task_spaces = &self.task_spaces;
-        let open = |tab: &u64| open_in(spaces, task_spaces, favorites, *tab);
-        let closed: Vec<u64> = self.tabs.keys().copied().filter(|tab| !open(tab)).collect();
-        for tab in closed {
-            self.tabs.remove(&tab);
-        }
+        let listed = |tab: &u64| open_in(spaces, task_spaces, favorites, *tab);
+        let mut moving = Vec::new();
+        self.tabs.retain(|tab, _| {
+            if listed(tab) {
+                return true;
+            }
+            if self.browser.tab_exists(*tab) {
+                moving.push(*tab);
+                return true;
+            }
+            self.desktop.ask.forget(*tab);
+            false
+        });
+        let open = |tab: &u64| listed(tab) || moving.contains(tab);
+        self.media_stack.retain(open);
         self.crash_cards.retain(|tab, _| open(tab));
         self.forget_switches(open, cx);
         self.recent
@@ -2351,25 +2415,27 @@ impl Shell {
         log!("browser: splits {}", splits.join(" "));
     }
 
+    fn sidebar_targets(&self) -> impl Iterator<Item = u64> + '_ {
+        let pages = self.shown_space().into_iter().flat_map(|space| {
+            let pinned = space.pinned_rows(space.folders.pinned_shut)
+                .filter(move |&row| !space.is_folder(row) && !space.shut(row));
+            let today = space.today.iter().copied().filter(move |&row| {
+                !space.later(row) && !space.is_folder(row)
+                    && space.holders(row).all(|folder| space.is_open(folder))
+            });
+            pinned.chain(today)
+        });
+        self.favorites.iter().copied().chain(pages)
+    }
+
     fn sidebar_rows(&self) -> Vec<u64> {
-        let (pinned, today) = self.rows();
-        let space = self.shown_space();
-        let shut = |row: u64| space.is_some_and(|space| space.shut(row));
-        let pinned = pinned
-            .into_iter()
-            .filter(|&row| !self.is_folder(row) && !shut(row))
-            .collect();
-        let closed = |row: u64| {
-            space.is_some_and(|space| space.holders(row).any(|folder| !space.is_open(folder)))
-        };
-        let today = (today.into_iter())
-            .filter(|&row| !self.is_folder(row) && !closed(row))
-            .collect();
-        [self.favorites.clone(), pinned, today].concat()
+        self.sidebar_targets().collect()
     }
 
     pub fn set_selected(&mut self, tab: u64, cx: &mut Context<Self>) {
+        let focus_after=self.desktop.focus_after.take();
         let close_waits = self.close_waits.take();
+        self.leave_private_tab(tab,cx);
         if self.task_tab_shown(tab, cx) {
             return;
         }
@@ -2391,7 +2457,13 @@ impl Shell {
             _ => log!("browser: selected {tab}"),
         }
         let before = self.selected;
+        if before != 0 && before != tab {
+            crate::capture::stale(before, cx);
+        }
         self.selected = tab;
+        if before != tab && self.desktop.ask.showing() {
+            self.follow_ask_tab(cx);
+        }
         self.show_in_space(tab, cx);
         self.scroll_to_row(tab);
         if self.walked.is_none() {
@@ -2412,7 +2484,9 @@ impl Shell {
             self.hold_keyboard_for_page(cx);
         }
         let follows = std::mem::take(&mut self.bar_follows) && self.browser.command_bar_open(cx);
-        let new_tab = if follows {
+        let new_tab = if self.desktop.active && self.new_tab && before == tab {
+            true
+        } else if follows {
             self.browser
                 .command_bar_follows(self.bar_tabs(cx), self.open_tabs(cx), cx)
         } else {
@@ -2433,6 +2507,17 @@ impl Shell {
         {
             self.close_shown(cx);
             self.close_waits = (presses > 1).then_some((space, presses - 1));
+        }
+        if focus_after == Some(tab) && before!=tab {
+            let shell=cx.weak_entity();
+            cx.defer(move|cx|{
+                let Some(shell)=shell.upgrade()else{return;};
+                let s=shell.read(cx);
+                if s.selected!=tab || s.new_tab || s.desktop.ask.showing() || s.side_panel.is_some() ||
+                    s.panes(tab).len()!=1 || s.page_dialog_waits.is_some() || s.adding_pane.is_some(){return;}
+                let browser=s.browser.clone();
+                browser.focus_selected_page(tab,cx);
+            });
         }
         self.update_title(cx);
         self.update_menus(cx);
@@ -2476,10 +2561,18 @@ impl Shell {
         }
     }
 
-    fn set_new_tab(&mut self, new_tab: bool, cx: &mut Context<Self>) {
+    pub fn new_tab_visible(&self) -> bool {
+        self.new_tab
+    }
+
+    pub fn set_new_tab(&mut self, new_tab: bool, cx: &mut Context<Self>) {
+        if !new_tab{self.desktop.after=None;}
         if self.new_tab != new_tab {
             self.new_tab = new_tab;
             log!("browser: new tab plate {}", new_tab as u8);
+            if self.desktop.active {
+                self.update_menus(cx);
+            }
             if new_tab {
                 self.scroll_to_slot(Slot::NewTab, "new tab");
             }
@@ -2543,7 +2636,14 @@ impl Shell {
         self.kept.rail
     }
 
-    pub fn rail_changed(&mut self, expanded: bool) {
+    pub fn rail_ready(&mut self, expanded: bool, cx: &mut Context<Self>) {
+        if self.desktop.rail_expanded.replace(expanded) != Some(expanded) {
+            self.update_menus(cx);
+        }
+    }
+
+    pub fn rail_changed(&mut self, expanded: bool, cx: &mut Context<Self>) {
+        self.rail_ready(expanded, cx);
         if self.kept.rail != Some(expanded) {
             self.kept.rail = Some(expanded);
             self.save_kept();
@@ -2623,10 +2723,16 @@ impl Shell {
     }
 
     pub fn set_page(&mut self, tab: u64, page: Page, cx: &mut Context<Self>) {
+        if self.agent_pointer.is_some() && self.tabs.get(&tab).is_none_or(|old|
+            old.page.url != page.url || page.unloaded || page.loading && !old.page.loading
+        ) {
+            self.clear_agent_pointer(tab, cx);
+        }
         let developer_mode = self.developer_mode(tab);
         let flag = |on| if on { 1 } else { 0 };
         let url = match crate::agents::sign_in::quiet(tab) {
             true => "(a sign-in's page)",
+            false if crate::title_log::protected(tab) => "(private step)",
             false => &*page.url,
         };
         log!(
@@ -2693,7 +2799,15 @@ impl Shell {
             )
         };
         let media_changed = media(&page) != media(&entry.page);
-        if media_changed {
+        let player_changed = media_changed || ((page.media || entry.page.muted) && (
+            page.url != entry.page.url ||
+            page.muted != entry.page.muted || page.volume != entry.page.volume
+                || page.unloaded != entry.page.unloaded || page.media_video != entry.page.media_video
+        ));
+        if player_changed {
+            self.media_stack.update(tab, &entry.page, &page);
+        }
+        if media_changed && !crate::title_log::protected(tab) {
             log!(
                 "browser: page {tab} media {} playing {} previous {} next {} pip {} {}",
                 flag(page.media),
@@ -2704,7 +2818,7 @@ impl Shell {
                 page.media_title
             );
         }
-        if page.icon != entry.page.icon {
+        if page.icon != entry.page.icon && !crate::title_log::protected(tab) {
             let icon = if page.icon.is_empty() {
                 "none"
             } else {
@@ -2723,6 +2837,12 @@ impl Shell {
         let trouble = (page.trouble != entry.page.trouble).then_some(page.trouble);
         let page_changed = !page.loading && (entry.page.loading || page.url != entry.page.url);
         let url_changed = page.url != entry.page.url;
+        let navigation_changed = tab == self.selected && (page.can_go_back != entry.page.can_go_back
+            || page.can_go_forward != entry.page.can_go_forward || page.loading != entry.page.loading);
+        if url_changed || (page.loading && !entry.page.loading) || page.unloaded != entry.page.unloaded {
+            crate::capture::stale(tab, cx);
+            entry.revision = entry.revision.wrapping_add(1);
+        }
         let committed = url_changed.then(|| page.url.clone());
         let changed =
             entry.keep_page(page) | replace(&mut entry.left_pinned_host, left_pinned_host);
@@ -2734,16 +2854,17 @@ impl Shell {
             self.update_title(cx);
         }
         self.tab_changed(tab, changed || site, cx);
-        if media_changed && self.lists(tab) {
-            self.media_players();
+        if player_changed && self.lists(tab) {
             cx.notify();
         }
         if let Some(trouble) = trouble {
             self.trouble_changed(tab, trouble, cx);
         }
         let developer_changed = tab == self.selected && self.developer_mode(tab) != developer_mode;
-        if developer_changed || (url_changed && self.today().contains(&tab)) {
+        if developer_changed || (url_changed && (tab == self.selected || self.today().contains(&tab))) {
             self.update_menus(cx);
+        } else if navigation_changed {
+            self.update_navigation_menus(cx);
         }
         if let Some(url) = committed {
             self.live_page_committed(tab, &url, cx);
@@ -2758,6 +2879,9 @@ impl Shell {
     ) {
         if !fullscreen && !self.page_fullscreen {
             return;
+        }
+        if fullscreen {
+            self.suspend_ask_preview(cx);
         }
         let full_screen = match cfg!(any(target_os = "linux", target_os = "windows")) {
             true => self.full_screen,
@@ -2815,6 +2939,9 @@ impl Shell {
 
     pub fn set_full_screen(&mut self, entered: bool, cx: &mut Context<Self>) {
         self.take_full_screen(entered);
+        if self.menus.full_screen != entered {
+            self.update_menus(cx);
+        }
         self.opening_heard(entered, cx);
         if entered == self.page_fullscreen && self.page_held.take().is_some() {
             let line = format!("browser: page laid in place, full screen {}", entered as u8);
@@ -2908,6 +3035,7 @@ impl Shell {
     }
 
     fn select(&mut self, tab: u64, cx: &mut Context<Self>) {
+        if self.desktop.active { self.unchoose(cx); }
         self.close_waits = None;
         let core_away = self.task_core != 0;
         if self.tab_asked() == tab && !self.pictured(tab) && !core_away {
@@ -2981,6 +3109,9 @@ impl Shell {
     }
 
     pub(super) fn ui_pressed(&mut self, x: f32, cx: &mut Context<Self>) {
+        if self.private {
+            self.browser.temporary_input();
+        }
         if self.page_keyboard.is_some() && self.in_edge_strip(x) {
             self.browser.focus_page(cx);
             return;
@@ -3193,7 +3324,8 @@ impl Render for Shell {
             .as_ref()
             .is_some_and(|drag| drag.over_page.is_some())
             || self.link_over.is_some()
-            || self.download_flying(cx);
+            || self.download_flying(cx)
+            || (self.agent_pointer.is_some() && window.is_visible() && self.agent_pointer_shown());
         if drop_targets || self.drop_targets_shown {
             self.drop_targets_shown = drop_targets;
             self.browser.show_drop_targets(drop_targets, cx);
@@ -3202,6 +3334,9 @@ impl Render for Shell {
         if viewport != self.viewport {
             let (width, height) = (f32::from(viewport.width), f32::from(viewport.height));
             log!("browser: drawn at {width}x{height}");
+            if self.viewport.width > px(0.) {
+                cx.emit(ViewportChanged);
+            }
         }
         self.viewport = viewport;
         self.scale = window.scale_factor();
@@ -3340,6 +3475,8 @@ impl Render for Shell {
                     .children(self.pane_gaps(cx))
                     .children(self.pane_handles(cx))
                     .children(self.side_panel(cx))
+                    .children(self.toolbar(cx))
+                    .children(self.ask_panel(cx))
                     .children(self.kept_cards(cx))
                     .children(own_buttons)
                     .child(self.navigate_listener(cx))
@@ -3380,13 +3517,12 @@ impl Shell {
             inset: false,
         };
         let split = panes.len() > 1;
-        let (stacked, shares) = (self.stacked(self.selected), self.shares(self.selected));
-        let mut frames = pane_frames(frame, panes.len(), stacked, &shares);
+        let mut frames = self.current_frames(frame);
         let focused = (panes.iter()).position(|&tab| split && tab == self.selected);
         if let Some(with) = self.adding_pane {
             let count = self.panes(with).len() + 1;
             let (full, _) = self.card_frames(self.viewport);
-            frames.push(pane_frames(full, count, self.stacked(with), &[])[count - 1]);
+            frames.push(pane_frames(full, count, self.desktop.stacked_preview, &[])[count - 1]);
         }
         let outlines = frames
             .iter()
@@ -3470,7 +3606,7 @@ impl Shell {
                     });
                 },
                 move |tab, _, cx| {
-                    _ = open_pinned.update(cx, |shell, cx| shell.select(tab, cx));
+                    _ = open_pinned.update(cx, |shell, cx| shell.activate_sidebar_tab(tab, cx));
                 },
             )
         });

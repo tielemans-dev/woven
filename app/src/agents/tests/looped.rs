@@ -8,7 +8,7 @@ use crate::agents::tier::Tier;
 use crate::agents::turns::run::Account;
 use crate::model_menu::{ModelPick, TaskAgents, account_agents, model_choices};
 
-fn listing() -> Answer {
+pub(super) fn listing() -> Answer {
     let listing = json!({ "models": [
         { "key": "fake-1", "title": "Fake One", "window": 64000, "levels": ["quick", "deep"] },
         { "key": "fake-2", "title": "Fake Two", "window": 32000 },
@@ -20,7 +20,7 @@ fn listing() -> Answer {
     ))
 }
 
-fn account(stand: &Stand) -> Account {
+pub(super) fn account(stand: &Stand) -> Account {
     let endpoint = Arc::new(endpoint(stand));
     let models = http::list(&FAKE, &endpoint).expect("its listing");
     Account {
@@ -32,7 +32,7 @@ fn account(stand: &Stand) -> Account {
     }
 }
 
-fn until(cx: &mut TestAppContext, mut done: impl FnMut(&mut TestAppContext) -> bool) {
+pub(super) fn until(cx: &mut TestAppContext, mut done: impl FnMut(&mut TestAppContext) -> bool) {
     for _ in 0..500 {
         cx.run_until_parked();
         if done(cx) {
@@ -584,4 +584,412 @@ fn a_loop_threads_transcript_read_neither_outlives_a_stop_nor_drops_a_reply(
         "{log}"
     );
     _ = std::fs::remove_dir_all(&profile);
+}
+
+fn connected_model(agents: &mut Agents) {
+    use crate::agents::personal::{Source, Storage};
+    let account = &agents.tasks.accounts[0];
+    agents.tasks.personal.sources.push(Source {
+        id: account.id.clone(),
+        name: account.maker.to_string(),
+        base: account.endpoint.base.clone(),
+        wire: account.wire,
+        models: account.models.clone(),
+        storage: Storage::Session,
+    });
+}
+
+fn detach_model(agents: &mut Agents, id: &str, cx: &mut gpui::Context<Agents>) {
+    let token = agents.task(id).unwrap().token().to_owned();
+    assert_ne!(agents.run_of(id), 0);
+    agents
+        .grants
+        .entry(id.to_owned())
+        .or_default()
+        .insert("test.example".into(), true);
+    agents.disconnect_model("fake-key", cx);
+    assert_eq!(agents.run_of(id), 0);
+    assert_ne!(agents.task(id).unwrap().token(), token);
+    assert!(agents.grants(id).is_empty());
+    assert!(!agents.live.contains(id));
+    assert!(agents.loop_road("fake-key", None).is_none());
+    assert!(
+        agents
+            .send_from_composer(id, "Keep going", "", Vec::new(), false, cx)
+            .is_err()
+    );
+    agents.retry_task(id, cx);
+    assert_eq!(agents.run_of(id), 0);
+}
+
+#[gpui::test]
+fn disconnect_retires_an_active_request_and_the_cached_model_of_a_finished_task(
+    cx: &mut TestAppContext,
+) {
+    for completed in [false, true] {
+        let reply = if completed {
+            events(&[json!({"say":"Done"}), json!({"done":"stop"})])
+        } else {
+            Answer::Hold("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\ndata: {\"say\":\"Started\"}\n\n".into())
+        };
+        let stand = stand(vec![listing(), reply]);
+        let (agents, id) = started(&stand, "Say hello", None, cx);
+        until(cx, |cx| {
+            stand.seen.lock().unwrap().len() == 2
+                && (!completed || matches!(state_of(&agents, &id, cx), State::Done { .. }))
+        });
+        agents.update(cx, |a, cx| {
+            connected_model(a);
+            detach_model(a, &id, cx);
+        });
+        cx.run_until_parked();
+        let state = state_of(&agents, &id, cx);
+        if completed {
+            assert!(matches!(state, State::Done { .. }));
+        } else {
+            assert!(matches!(state, State::Stopped));
+        }
+        assert_eq!(stand.seen.lock().unwrap().len(), 2);
+    }
+}
+
+#[gpui::test]
+fn disconnect_cancels_the_models_waiting_approval_and_ignores_a_late_allow(
+    cx: &mut TestAppContext,
+) {
+    use crate::agents::tool_policy::{Decision, Rule};
+    cx.executor().allow_parking();
+    let stand = stand(vec![
+        listing(),
+        events(&[
+            json!({"use":{"id":"call","tool":"list_tabs","with":{}}}),
+            json!({"done":"calls"}),
+        ]),
+    ]);
+    let agents = agents(
+        &Made::with_agent_space(),
+        &Arc::new(Configs::default()),
+        None,
+        cx,
+    );
+    let id = agents.update(cx, |a, cx| {
+        a.set_threads(true, cx);
+        a.tasks.accounts.push(account(&stand));
+        connected_model(a);
+        a.save_rule(Rule::new("list_tabs", Decision::Ask).unwrap(), false, cx)
+            .unwrap();
+        let road = a.loop_road("fake-key", None).unwrap();
+        a.start_task(road, "Find tabs", None, 1, Tier::default(), cx)
+            .unwrap()
+    });
+    until(cx, |cx| {
+        agents.read_with(cx, |a, _| !a.tool_reviews(Some(&id)).is_empty())
+    });
+    agents.update(cx, |a, cx| {
+        let review = a.tool_reviews(Some(&id))[0].id;
+        detach_model(a, &id, cx);
+        assert!(a.tool_reviews(None).is_empty());
+        a.answer_tool(review, true, cx);
+    });
+    cx.run_until_parked();
+    assert!(matches!(state_of(&agents, &id, cx), State::Stopped));
+    assert_eq!(stand.seen.lock().unwrap().len(), 2);
+}
+
+#[gpui::test]
+fn new_codex_session_keeps_the_daily_request_count_without_reusing_authority(
+    cx: &mut TestAppContext,
+) {
+    use crate::agents::{model::codex, usage::Rule};
+    cx.executor().allow_parking();
+    let agents = agents(
+        &Made::with_agent_space(),
+        &Arc::new(Configs::default()),
+        None,
+        cx,
+    );
+    let stand = stand(vec![listing(), listing()]);
+    agents.update(cx, |a, cx| {
+        a.set_threads(true, cx);
+        a.price_model(
+            (codex::ID.into(), "fake-1".into()),
+            Rule::parse("", "", "", "1").unwrap(),
+            cx,
+        )
+        .unwrap();
+        let (events, _receive) = futures::channel::mpsc::unbounded();
+        for session in ["first", "next"] {
+            let mut active = account(&stand);
+            active.id = session.into();
+            active.wire = &codex::Codex;
+            a.tasks.accounts.push(active);
+            connected_model(a);
+            assert!(a.loop_road(session, None).is_some());
+            let meter = a.meter(
+                session,
+                "Codex",
+                "fake-1",
+                None,
+                "Test",
+                false,
+                events.clone(),
+            );
+            if session == "first" {
+                let report = meter().unwrap().unwrap();
+                report(Default::default());
+            } else {
+                assert!(meter().is_err());
+            }
+            a.disconnect_model(session, cx);
+            assert!(a.loop_road(session, None).is_none());
+        }
+        assert_eq!(a.usage().rows().count(), 1);
+    });
+}
+
+#[gpui::test]
+fn removal_wins_over_pending_setup_and_failed_key_deletion_stays_disconnected(
+    cx: &mut TestAppContext,
+) {
+    use crate::agents::personal::Connect;
+    let agents = agents(
+        &Made::with_agent_space(),
+        &Arc::new(Configs::default()),
+        None,
+        cx,
+    );
+    let id = |n: u32| format!("source-{n:032x}");
+    let form = || Connect {
+        name: "Returning".into(),
+        protocol: "compat".into(),
+        base: "http://127.0.0.1:1234/v1".into(),
+        model: "sample".into(),
+        key: zeroize::Zeroizing::new("stand-in".into()),
+        keep_key: false,
+    };
+    let source = |n, name, auth| {
+        json!({
+            "id":id(n), "name":name, "protocol":"compat","base":form().base,
+            "authentication":auth, "models":[{"id":"sample"}]
+        })
+    };
+    let saved = json!({"sources":[source(1,"Returning","session"),source(2,"Local","none"),source(3,"Stored","device")]});
+    agents.update(cx, |a, cx| {
+        a.set_threads(true, cx);
+        a.restore_connections(Some(&saved), cx);
+        assert!(a.model_connected(&id(2)));
+        a.connect_model(form(), cx).unwrap();
+        assert!(a.connections().saving());
+        a.disconnect_model(&id(2), cx);
+        assert!(!a.model_connected(&id(2)));
+        a.disconnect_model(&id(1), cx);
+        assert!(a.connections().removing(&id(1)));
+    });
+    cx.run_until_parked();
+    agents.update(cx, |a, cx| {
+        assert!(!a.model_connected(&id(1)));
+        assert!(!a.connections().saving());
+        assert_eq!(a.connections().sources.len(), 1);
+        assert_eq!(a.connections().sources[0].id, id(3));
+        a.disconnect_model(&id(3), cx);
+        let saved = a.connections().saved();
+        assert_eq!(saved["sources"][0]["authentication"], "disconnected");
+        assert!(!saved.to_string().contains("stand-in"));
+        a.restore_connections(Some(&saved), cx);
+        assert!(!a.model_connected(&id(3)));
+        assert!(
+            a.connect_model(
+                Connect {
+                    name: "Stored".into(),
+                    ..form()
+                },
+                cx
+            )
+            .is_err()
+        );
+    });
+}
+
+#[gpui::test]
+fn codex_speed_is_scoped_to_the_reviewed_task_until_reset_or_change(cx: &mut TestAppContext) {
+    use crate::agents::task::{Mode,TaskAction};
+    cx.executor().allow_parking();
+    let browser=Made::with_agent_space();
+    browser.profiles.borrow_mut().push((2, "Other"));
+    browser.private.borrow_mut().push(3);
+    let agents=agents(&browser,&Arc::new(Configs::default()),None,cx);
+    let sender="fixture-codex";
+    let target=(sender,"plain");
+    let (observed,first,road,fast)=agents.update(cx,|a,cx|{
+        a.set_threads(true,cx);
+        let observed=a.add_test_codex();
+        let road=a.loop_road(sender,Some("plain")).unwrap();
+        let other=a.loop_road(sender,Some("other")).unwrap();
+        let choices=&a.loop_model(sender,"plain").unwrap().caps.service_tiers;
+        let fast=choices[1].clone();
+        let missing=choices[2].clone();
+        let start=Start{speed:Some(fast.clone()),effort:Some("high".into()),..Start::from(Tier::Look)};
+        assert!(a.start_scoped(road.clone(),"Routine",None,1,start.clone(),"",Mode::Routine,cx).is_none());
+        assert!(a.start_scoped(road.clone(),"Client",None,1,start.clone(),"",Mode::Client{save:true},cx).is_none());
+        assert!(a.start_task(road.clone(),"Private",None,3,start.clone(),cx).is_none());
+        assert!(a.start_task(other,"Wrong model",None,1,start.clone(),cx).is_none());
+        assert!(a.start_task(road.clone(),"No quote",None,1,Start{speed:Some(missing),..start.clone()},cx).is_none());
+        assert!(observed.try_recv().is_err());
+        let id=a.start_task(road.clone(),"First",None,1,start,cx).unwrap();
+        assert!(!a.set_task_speed(&id,1,target,None,cx));
+        (observed,id,road,fast)
+    });
+    let done=|id:&str,cx:&mut TestAppContext|matches!(state_of(&agents,id,cx),State::Done{..});
+    until(cx,|cx|done(&first,cx));
+    assert_eq!(observed.try_recv().unwrap(),json!({"model":"plain","speed":"priority","effort":"high"}));
+    let second=agents.update(cx,|a,cx|{
+        assert_eq!(a.task_speed(&first),Some(&fast));
+        assert!(!a.set_task_speed(&first,2,target,None,cx));
+        assert!(!a.set_task_speed(&first,1,(sender,"other"),None,cx));
+        assert_eq!(a.task_speed(&first),Some(&fast));
+        a.start_task(road,"Second",None,1,Tier::Look,cx).unwrap()
+    });
+    until(cx,|cx|done(&second,cx));
+    assert_eq!(observed.try_recv().unwrap()["speed"],"default");
+    agents.update(cx,|a,cx|{
+        assert!(a.task_speed(&second).is_none());
+        a.reply(&first,"Follow up",cx);
+    });
+    until(cx,|cx|done(&first,cx));
+    assert_eq!(observed.try_recv().unwrap()["speed"],"priority");
+    agents.update(cx,|a,cx|{
+        assert!(a.set_task_speed(&first,1,target,None,cx));
+        assert!(a.task_speed(&first).is_none());
+        assert!(observed.try_recv().is_err());
+        a.reply(&first,"Normal speed",cx);
+    });
+    until(cx,|cx|done(&first,cx));
+    assert_eq!(observed.try_recv().unwrap(),json!({"model":"plain","speed":"default","effort":"high"}));
+    agents.update(cx,|a,cx|{
+        assert!(a.set_task_speed(&first,1,target,Some(fast),cx));
+        a.task_action(&first,TaskAction::PickModel(sender.into(),"other".into()),cx);
+        assert!(a.task_speed(&first).is_none());
+        assert!(a.task_effort(&first).is_none());
+        assert!(!a.set_task_speed(&first,1,target,None,cx));
+        assert!(observed.try_recv().is_err());
+    });
+}
+
+#[gpui::test]
+fn side_chat_runs_beside_the_original_and_only_gets_the_reviewed_question(cx: &mut TestAppContext) {
+    let hold = || Answer::Hold("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\ndata: {\"say\":\"Private progress\"}\n\n".into());
+    let original = stand(vec![listing(), hold()]);
+    let side = stand(vec![
+        listing(),
+        events(&[json!({"say":"Side reply"}), json!({"done":"stop"})]),
+        hold(),
+    ]);
+    let (agents, main) = started(&original, "Review https://example.test/plan\npassword: hidden-value", Some("deep"), cx);
+    until(cx, |_| original.seen.lock().unwrap().len() == 2);
+    let (topic, child, id) = agents.update(cx, |a, cx| {
+        let mut other = account(&side);
+        other.id = "second".into();
+        a.tasks.accounts.push(other);
+        let topic = a.side_topic(1, &main).unwrap();
+        let preview = a.side_question(1, &topic).unwrap();
+        assert_eq!(preview, "Review [hidden]\n[line hidden]");
+        let choice = ("second","fake-2");
+        assert!(a.start_discussion(1, &topic, choice, "Side", Some("Unreviewed"), cx).is_err());
+        let child = a.start_discussion(1, &topic, choice, "Side", Some(&preview), cx).unwrap();
+        let id = a.discussion(1, &child).unwrap().to_string();
+        assert_ne!(id, main);
+        assert!(a.side_topic(1, &id).is_none());
+        let task = a.task(&id).unwrap();
+        assert!(task.labels.restricted && task.labels.listed);
+        assert_eq!(task.tier,Tier::Look);
+        assert!(task.folder_session.is_none() && a.task_speed(&id).is_none() && task.effort.is_none());
+        assert_ne!(task.space, a.task(&main).unwrap().space);
+        (topic, child, id)
+    });
+    until(cx, |cx| matches!(state_of(&agents, &id, cx), State::Done { .. }));
+    let body = last_sent(&side);
+    let sent = body["log"][0]["user"].as_str().unwrap();
+    assert!(sent.starts_with("Side\n\n") && sent.contains("Review [hidden]"));
+    assert_eq!(body["log"].as_array().unwrap().len(), 1);
+    assert_eq!(body["tools"], 0);
+    assert!(side.seen.lock().unwrap()[1].head.starts_with("post /talk/fake-2 "));
+    for absent in ["hidden-value", "example.test", "Private progress"] {
+        assert!(!body.to_string().contains(absent));
+    }
+    agents.update(cx, |a,cx| {
+        assert!(a.send_from_composer(&id, "No", "file", vec![], false, cx).is_err());
+        a.discuss(1, &topic, &child, "Continue", cx).unwrap();
+        assert!(a.discuss(1, &topic, &child, "Duplicate", cx).is_err());
+    });
+    until(cx, |_| side.seen.lock().unwrap().len() == 3);
+    let body = last_sent(&side);
+    assert_eq!(body["tools"], 0);
+    assert_eq!(body["log"][2]["user"], "Continue");
+    agents.update(cx, |a, cx| a.stop_task(&id, cx));
+    assert_eq!(state_of(&agents, &id, cx), State::Stopped);
+    assert_eq!(state_of(&agents, &main, cx), State::Working);
+    agents.update(cx, |a, cx| a.stop_task(&main, cx));
+    assert_eq!(original.seen.lock().unwrap().len(), 2);
+}
+
+#[gpui::test]
+fn side_chat_stays_empty_by_default_and_rechecks_profile_task_and_model(cx: &mut TestAppContext) {
+    let reply = || events(&[json!({"say":"Main answer"}),json!({"done":"stop"})]);
+    let fixture = stand(vec![listing(), reply(), reply()]);
+    let browser = Made::with_agent_space();
+    browser.profiles.borrow_mut().push((2, "Other"));
+    browser.private.borrow_mut().push(3);
+    let agents = agents(&browser, &Arc::new(Configs::default()), None, cx);
+    cx.executor().allow_parking();
+    let main = agents.update(cx, |a, cx| {
+        a.set_threads(true, cx);
+        a.tasks.accounts.push(account(&fixture));
+        let road = a.loop_road("fake-key", None).unwrap();
+        a.start_task(road, "Main only", None, 1, Tier::Look, cx).unwrap()
+    });
+    until(cx, |cx| matches!(state_of(&agents, &main, cx), State::Done { .. }));
+    let (topic, chat, id) = agents.update(cx, |a, cx| {
+        let topic = a.side_topic(1, &main).unwrap();
+        let choice = ("fake-key", "fake-2");
+        for space in [0,2,3] {
+            assert!(a.side_topic(space, &main).is_none());
+            assert!(a.side_question(space, &topic).is_err());
+            assert!(a.start_discussion(space, &topic, choice, "No", None, cx).is_err());
+        }
+        for unavailable in [("fake-key", ""), ("fake-key", "gone"), ("other", "fake-2")] {
+            assert!(a.start_discussion(1, &topic, unavailable, "No", None, cx).is_err());
+        }
+        let task = a.task_mut(&main).unwrap();
+        task.temporary = true;
+        assert!(a.side_topic(1, &main).is_none());
+        let task = a.task_mut(&main).unwrap();
+        task.temporary = false;
+        task.dismissed = true;
+        assert!(a.start_discussion(1, &topic, choice, "No", None, cx).is_err());
+        let task = a.task_mut(&main).unwrap();
+        task.dismissed = false;
+        task.labels.restricted = true;
+        assert!(a.side_topic(1, &main).is_none());
+        let task = a.task_mut(&main).unwrap();
+        task.labels.restricted = false;
+        task.asked = "password: never".into();
+        assert!(a.side_question(1, &topic).is_err());
+        a.task_mut(&main).unwrap().asked = "Main only".into();
+        let chat = a.start_discussion(1, &topic, choice, "Independent", None, cx).unwrap();
+        let id = a.discussion(1, &chat).unwrap().to_string();
+        (topic, chat, id)
+    });
+    until(cx, |cx| matches!(state_of(&agents, &id, cx), State::Done { .. }));
+    assert_eq!(last_sent(&fixture)["log"], json!([{"user":"Independent"}]));
+    agents.update(cx, |a, cx| {
+        assert!(a.discussion(2, &chat).is_none());
+        assert!(a.discuss(3, &topic, &chat, "Private", cx).is_err());
+        a.tasks.accounts.clear();
+        assert!(a.discuss(1, &topic, &chat, "Gone", cx).is_err());
+        a.task_mut(&id).unwrap().dismissed = true;
+        assert!(a.discussion(1, &chat).is_none());
+        a.task_mut(&main).unwrap().deleted = true;
+        assert!(a.side_question(1, &topic).is_err());
+    });
+    assert_eq!(fixture.seen.lock().unwrap().len(), 3);
 }

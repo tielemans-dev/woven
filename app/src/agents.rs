@@ -1,5 +1,18 @@
 mod access;
+pub mod activity;
+pub mod tool_policy;
 pub mod accounts;
+pub mod personal;
+pub mod connectors;
+pub mod outputs;
+pub(crate) mod snapshots;
+pub mod usage;
+pub mod library;
+pub mod timeline;
+pub mod local_access;
+use woven_agents::local::Scope as LocalScope;
+mod attachments;
+pub(crate) use attachments::check_shared_text;
 pub use woven_agents::bridge;
 pub use woven_agents::cli;
 pub use woven_agents::clients;
@@ -12,6 +25,8 @@ pub mod hooks;
 pub use held::HeldPage;
 pub use woven_agents::held;
 mod helpers;
+mod handoff;
+pub use handoff::TabControl;
 pub use woven_agents::install;
 pub mod keep;
 pub mod kept;
@@ -111,13 +126,6 @@ pub enum PageAction {
     SignIn,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-struct FileField {
-    id: u64,
-    label: String,
-    many: bool,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Closed {
     Closed,
@@ -149,7 +157,7 @@ pub struct Question {
     pub step: Step,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Step {
     #[default]
     HandOff,
@@ -185,6 +193,7 @@ impl TaskSpace {
 }
 
 pub trait Browser {
+    fn document_bound_sign_in(&self) -> bool;
     fn agent_spaces(&self, agent: &str) -> Vec<u64>;
     fn agent_space(&self, agent: &str) -> u64 {
         self.agent_spaces(agent).first().copied().unwrap_or(0)
@@ -198,6 +207,7 @@ pub trait Browser {
     fn profiles(&self) -> Vec<profiles::Profile>;
     fn pick_profile(&self, profiles: &[u64], url: &str, request: u64);
     fn front_space(&self) -> u64;
+    fn context_tab(&self, _automatic: bool) -> Option<u64> { None }
     fn is_default_browser(&self) -> bool;
     fn space_tabs(&self, space: u64, cx: &App) -> Vec<TabInfo>;
     fn space_tab_ids(&self, space: u64, cx: &App) -> Vec<u64> {
@@ -244,6 +254,8 @@ pub trait Browser {
     fn url_for(&self, text: &str) -> Option<String>;
     fn search_url(&self, space: u64, words: &str) -> Option<String>;
     fn hand_off(&self, agent: &str, tab: u64) -> bool;
+    fn tab_loading(&self,_tab:u64,_cx:&App)->bool{false}
+    fn tab_held(&self,tab:u64)->bool;
     fn hand_back(&self, tab: u64) -> bool;
     fn close_tab(&self, agent: &str, tab: u64, discard: bool, cx: &mut App) -> Closed;
     fn archive_handed(&self, agent: &str, tab: u64, discard: bool, cx: &mut App) -> Closed;
@@ -261,6 +273,7 @@ pub trait Browser {
     fn separate(&self, tab: u64, cx: &mut App);
     fn set_muted(&self, tab: u64, muted: bool);
     fn pause_media(&self, agent: &str);
+    fn set_working(&self, agent: &str, working: bool);
     fn make_task_space(&self, agent: &str, name: &str, from: TaskSpace, cx: &mut App) -> u64;
     fn delete_space(&self, space: u64, cx: &mut App);
     fn task_spaces(&self) -> Vec<u64>;
@@ -313,7 +326,7 @@ struct Act {
     asks: String,
     download: u64,
     started_in: u64,
-    file: Option<FileField>,
+    upload_scope: Option<(u64, String)>,
     give: Vec<String>,
     requests: Vec<request::Request>,
     wait: Option<WaitText>,
@@ -468,6 +481,7 @@ struct Sending {
     call: u64,
     tab: u64,
     answered: bool,
+    target:(u64,String),
     sent: Option<request::Request>,
     left: std::collections::VecDeque<request::Request>,
     answers: Vec<String>,
@@ -496,6 +510,7 @@ pub struct Activity {
     pub notes: SharedString,
     pub strand: SharedString,
     pub opened_in: Option<profiles::OpenedIn>,
+    pub command_profile: Option<SharedString>,
     pub call: u64,
     pub failed: Option<SharedString>,
 }
@@ -527,7 +542,7 @@ pub fn task_answers(cli: runner::Cli) -> String {
 
 fn session_connection(agent: &str, connection: u64) -> u64 {
     match Client::from_id(agent) {
-        _ if in_conversation(connection) => connection,
+        _ if in_conversation(connection) || LocalScope::from_id(agent).is_some() => connection,
         Some(Client::Command) | None => 0,
         Some(_) => connection,
     }
@@ -540,6 +555,13 @@ fn in_conversation(connection: u64) -> bool {
 const LOG_LENGTH: usize = 1000;
 
 pub struct Agents {
+    library: library::Library,
+    tool_policy: tool_policy::Policy,
+    connectors: connectors::Store,
+    timeline: timeline::Timeline,
+    local_access: local_access::Access,
+    task_previews: HashMap<u64, handoff::Preview>,
+    pending_mutes: HashSet<u64>,
     browser: Rc<dyn Browser>,
     clients: Arc<dyn Clients>,
     path: Option<PathBuf>,
@@ -552,6 +574,7 @@ pub struct Agents {
     trouble: Option<SharedString>,
     found: Vec<Client>,
     command_searched: bool,
+    removing_command: bool,
     connecting: Option<Client>,
     queued: Vec<Client>,
     unwanted: Vec<Client>,
@@ -561,6 +584,7 @@ pub struct Agents {
     skills_shown: (u64, Vec<(skill::Kept, skill::Place)>),
     live: HashSet<String>,
     log: Vec<Activity>,
+    cleared_activity: HashSet<u64>,
     in_flight: InFlight,
     ctx: CallCtx,
     next_request: u64,
@@ -578,6 +602,7 @@ pub struct Agents {
     notify: crate::needs_you::Notify,
     goes_in_now: bool,
     sound: bool,
+    alerts: crate::needs_you::Preferences,
     folders: folders::Folders,
     logged: u64,
     grants: HashMap<String, HashMap<String, bool>>,
@@ -604,7 +629,10 @@ pub struct Agents {
 
 #[derive(Default)]
 struct InFlight {
+    approvals: Vec<tool_policy::Pending>,
+    signing: HashMap<u64, saved_logins::Signing>,
     reading: HashMap<u64, Reading>,
+    attached: HashMap<u64, attachments::Read>,
     closing: HashMap<u64, Vec<Closing>>,
     acting: HashMap<u64, Acting>,
     describing: HashMap<u64, Act>,
@@ -646,6 +674,9 @@ impl<'a> Of<'a> {
 impl InFlight {
     fn cancel(&mut self, which: impl Fn(Of) -> bool) -> Cancelled {
         let InFlight {
+            approvals,
+            signing,
+            attached,
             reading,
             closing,
             acting,
@@ -660,6 +691,11 @@ impl InFlight {
             watching,
         } = self;
         let mut replies = Vec::new();
+        let gone=approvals.extract_if(..,|p|which(Of::by(&p.call.agent,p.call.connection)) || p.targets.iter().any(|(t,_,_)|which(Of::on(&p.call.agent,p.call.connection,*t))));
+        replies.extend(gone.map(|p|p.call.reply));
+        let gone = signing.extract_if(|_, it| which(Of::on(&it.agent, it.connection, it.tab)));
+        replies.extend(gone.map(|(_, it)| it.reply));
+        attached.retain(|_,read| !which(Of::on("Ask",0,read.tab)));
         let gone = reading.extract_if(|_, it| which(Of::on(&it.agent, it.connection, it.tab)));
         replies.extend(gone.map(|(_, it)| it.reply));
         for (&tab, each) in closing.iter_mut() {
@@ -801,6 +837,7 @@ enum Waiter {
 }
 
 struct Held {
+    guard: handoff::Guard,
     agent: String,
     connection: u64,
     call: u64,
@@ -856,6 +893,7 @@ impl Agents {
             trouble: None,
             found: Vec::new(),
             command_searched: true,
+            removing_command: false,
             connecting: None,
             queued: Vec::new(),
             unwanted: Vec::new(),
@@ -865,6 +903,7 @@ impl Agents {
             skills_shown: (0, Vec::new()),
             live: HashSet::new(),
             log: Vec::new(),
+            cleared_activity: HashSet::new(),
             in_flight: InFlight::default(),
             ctx: CallCtx::default(),
             next_request: 1,
@@ -882,9 +921,11 @@ impl Agents {
             notify: Default::default(),
             goes_in_now: false,
             sound: false,
+            alerts: Default::default(),
             folders: folders::Folders::default(),
             logged: 0,
             grants: HashMap::new(),
+            tool_policy: Default::default(),
             fenced: BTreeMap::new(),
             legacy_fenced: None,
             sensitive: sensitive::Sensitive::default(),
@@ -894,6 +935,12 @@ impl Agents {
             pins: HashMap::new(),
             held: HashMap::new(),
             in_field: HashSet::new(),
+            library: library::Library::new(dir.as_deref()),
+            connectors: connectors::Store::new(dir.as_deref()),
+            timeline: timeline::Timeline::default(),
+            local_access: local_access::Access::default(),
+            task_previews: HashMap::new(),
+            pending_mutes: HashSet::new(),
             unkept: Default::default(),
             dialogs: HashMap::new(),
             signed_in: HashSet::new(),
@@ -921,6 +968,7 @@ impl Agents {
                 .detach();
         }
         let saved: Value = serde_json::from_str(saved).unwrap_or_default();
+        self.tool_policy=tool_policy::Policy::read(saved.get("tool_rules"));
         let agents = saved
             .get("agents")
             .and_then(Value::as_array)
@@ -971,6 +1019,8 @@ impl Agents {
         self.sensitive
             .load(saved.get("sensitive"), saved.get("sensitive_removed"));
         let tasks = saved.get("tasks").unwrap_or(&Value::Null);
+        self.restore_connections(tasks.get("connections"),cx);
+        self.tasks.usage=usage::Usage::read(&tasks["usage"]);
         self.tasks.default = tasks
             .get("default")
             .and_then(Value::as_str)
@@ -1029,6 +1079,8 @@ impl Agents {
         self.take_old_kept(cx);
         self.notes_off = saved.get("notes").and_then(Value::as_bool) == Some(false);
         self.profiles.load(saved.get("profiles_off"));
+        self.profiles.save_command_tasks = saved.get("save_command_tasks").and_then(Value::as_bool) == Some(true);
+        self.profiles.command=saved.get("command_profile").and_then(Value::as_str).map(str::to_owned);
         let installed = (tasks.get("installed").and_then(Value::as_array))
             .into_iter()
             .flatten();
@@ -1039,6 +1091,7 @@ impl Agents {
             .and_then(crate::needs_you::Notify::from_id)
             .unwrap_or_default();
         self.goes_in_now = tasks.get("mid_turn").and_then(Value::as_str) == Some("goes_in");
+        self.alerts=serde_json::from_value(tasks["alerts"].clone()).unwrap_or_default();
         self.sound = tasks.get("sound").and_then(Value::as_bool) == Some(true);
         let never = files::Never::here(Some(self.tasks_dir()));
         self.folders = folders::Folders::read(saved.get("folders"), &never);
@@ -1075,6 +1128,8 @@ impl Agents {
             self.start(cx);
         }
         self.fence_moved(cx);
+        let owner=cx.weak_entity();
+        cx.defer(move|cx|_=owner.update(cx,|agents,cx|{agents.restore_triggers(cx);agents.check_routines(cx);}));
         cx.notify();
     }
 
@@ -1083,7 +1138,7 @@ impl Agents {
     }
 
     pub fn listening(&self) -> bool {
-        self.threads() || self.other_apps()
+        self.threads() || self.other_apps() || self.switches.local.load(SeqCst)
     }
 
     pub fn set_threads(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -1095,7 +1150,7 @@ impl Agents {
             true => self.start(cx),
             false => {
                 self.end_threads(cx);
-                if !self.other_apps() {
+                if !self.listening() {
                     self.stop(cx);
                 }
             }
@@ -1106,12 +1161,19 @@ impl Agents {
     }
 
     fn end_threads(&mut self, cx: &mut Context<Self>) {
+        self.clear_remote_options(None);
+        self.end_local_where(|_,scope|matches!(scope,LocalScope::Tasks|LocalScope::Trigger),cx);
+        self.revoke_runners(cx);
+        self.tasks.personal.stop_outputs(None);
+        self.lock_codex(cx);
+        self.stop_connectors(cx);
         let own: Vec<String> = (self.tasks.tasks.iter())
             .filter(|task| task.session.is_none())
             .map(|task| task.agent.clone())
             .collect();
         for agent in own {
             self.stop_task(&agent, cx);
+            self.end_folder_access(&agent, cx);
             self.forget_waiting(&agent, None, cx);
             if let Some(task) = self.task_mut(&agent) {
                 task.end_run();
@@ -1149,6 +1211,11 @@ impl Agents {
         cx.notify();
     }
 
+    pub fn alerts(&self)->&crate::needs_you::Preferences {&self.alerts}
+    pub fn set_alerts(&mut self,alerts:crate::needs_you::Preferences,cx:&mut Context<Self>){
+        if self.alerts!=alerts{self.alerts=alerts;self.save();cx.notify();}
+    }
+
     pub fn sound(&self) -> bool {
         self.sound
     }
@@ -1180,6 +1247,7 @@ impl Agents {
         }
         self.switches.your_tabs.store(on, SeqCst);
         if !on {
+            self.cancel_tab_copies(cx);
             for task in &mut self.tasks.tasks {
                 task.seen_tabs.clear();
             }
@@ -1218,7 +1286,7 @@ impl Agents {
             true => self.start(cx),
             false => {
                 self.end_other_apps(cx);
-                if !self.threads() {
+                if !self.listening() {
                     self.stop(cx);
                 }
             }
@@ -1329,6 +1397,45 @@ impl Agents {
         let bridge = std::path::Path::new(self.bridge.first()?);
         let install = cli::Install::windows(bridge, &local, Default::default());
         Some(cli::shown(&install.folder, &local))
+    }
+
+    fn command_token(&self)->Option<&str>{
+        self.agents.iter().find(|a|a.client==Client::Command).map(|a|a.token.as_str())
+    }
+
+    fn recorded_target(&self,agent:&str)->Option<SharedString>{
+        if agent != Client::Command.id() { return None; }
+        self.command_profile().map(|p|SharedString::from(p.to_owned()))
+    }
+
+    pub(crate) fn list_command_tabs(&self,owner:&str)->Result<impl Future<Output=Option<String>> + use<>, &'static str>{
+        if self.command_profile()!=Some(owner) || !self.other_apps() || self.is_pending(Client::Command)
+            || self.command_installation()!=Ok(true) {
+            return Err("Check installation, access and the target profile before testing.");
+        }
+        let agent=command::Agent {
+            address:self.socket.clone(),
+            token:self.command_token().ok_or("Install the command first.")?.to_owned(),
+        };
+        Ok(async move {
+            let response=command::run(vec!["tabs".into()],Some(concat!(env!("PRODUCT_TITLE"), " Settings").into()),None,Some(agent),String::new);
+            (response.code==0).then_some(response.out)
+        })
+    }
+
+    pub(crate) fn command_tab_ids(&self,owner:&str,listing:&str,cx:&App)->Option<Vec<u64>> {
+        if self.command_profile()!=Some(owner) || !self.other_apps() || self.is_pending(Client::Command)
+            || !self.is_connected(Client::Command) {return None;}
+        let listed=self.tabs_listed(Client::Command.id(),cx);
+        Some(listed.iter().filter(|tab|listing.lines().any(|line|
+            line.strip_prefix("  ").or_else(||line.strip_prefix("* "))
+                .and_then(|row| row.split_once("  "))
+                .is_some_and(|(id,_)|id.parse::<u64>()==Ok(tab.id))
+        )).map(|tab|tab.id).collect())
+    }
+
+    pub(crate) fn command_installation(&self)->Result<bool,String>{
+        self.clients.command_matches(&self.socket,self.command_token())
     }
 
     pub fn command_state(&self) -> cli::State {
@@ -1483,7 +1590,7 @@ impl Agents {
     }
 
     pub fn is_pending(&self, client: Client) -> bool {
-        self.is_connecting(client) || self.queued.contains(&client)
+        self.is_connecting(client) || self.queued.contains(&client) || (client==Client::Command && self.removing_command)
     }
 
     pub fn failure(&self, client: Client) -> Option<SharedString> {
@@ -1529,9 +1636,10 @@ impl Agents {
     }
 
     pub fn connect(&mut self, client: Client, cx: &mut Context<Self>) {
-        if self.connecting.is_some() {
+        if self.connecting.is_some() || (client==Client::Command && self.removing_command) {
             return;
         }
+        let prior=(client==Client::Command).then(|| (self.socket.clone(),self.command_token().map(str::to_owned)));
         let token = random_token();
         let entry = self.entry(&token);
         let old = (self.is_stale(client) && client != Client::Command)
@@ -1544,6 +1652,9 @@ impl Agents {
         cx.spawn(async move |agents, cx| {
             let done = cx
                 .background_spawn(async move {
+                    if let Some((socket,prior))=prior {
+                        return clients.update_command(&socket,prior.as_deref(),Some(&entry),&entry.name);
+                    }
                     if let Some(old) = old {
                         _ = clients.disconnect(client, &old);
                     }
@@ -1568,6 +1679,10 @@ impl Agents {
         match done {
             Ok(()) => {
                 log!("browser: agent {} connected", client.id());
+                if self.is_connected(client) {
+                    self.forget_waiting(client.id(),None,cx);
+                    if let Some((server,_))=&self.server{server.disconnect(client.id());}
+                }
                 self.agents.retain(|agent| agent.client != client);
                 self.agents.push(Agent {
                     client,
@@ -1592,6 +1707,9 @@ impl Agents {
             Err(why) => {
                 log!("browser: agent {} couldn't connect: {why}", client.id());
                 self.failed.push((client, why.into()));
+                if client==Client::Command && self.unwanted.contains(&client) && self.is_connected(client) {
+                    self.disconnect(client,cx);
+                }
             }
         }
         self.outside_on_landing.retain(|each| *each != client);
@@ -1606,12 +1724,21 @@ impl Agents {
         if self.is_connecting(client) && !self.unwanted.contains(&client) {
             self.unwanted.push(client);
         }
+        if client==Client::Command && (self.is_connecting(client)||self.removing_command) {
+            if self.is_connecting(client){
+                self.forget_waiting(client.id(),None,cx);
+                if let Some((server,_))=&self.server{server.disconnect(client.id());}
+            }
+            return;
+        }
         if !self.is_connected(client) {
             self.failed.retain(|(each, _)| *each != client);
             cx.notify();
             return;
         }
         log!("browser: agent {} disconnected", client.id());
+        let prior=(client==Client::Command).then(|| (self.socket.clone(),self.command_token().map(str::to_owned)));
+        if prior.is_some(){self.removing_command=true;}
         self.agents.retain(|agent| agent.client != client);
         self.tokens_changed();
         self.save();
@@ -1631,17 +1758,21 @@ impl Agents {
         let name = server_name();
         cx.spawn(async move |agents, cx| {
             let done = cx
-                .background_spawn(async move { clients.disconnect(client, &name) })
+                .background_spawn(async move {
+                    if let Some((socket,prior))=prior{
+                        return clients.update_command(&socket,prior.as_deref(),None,&name);
+                    }
+                    clients.disconnect(client,&name)
+                })
                 .await;
-            if let Err(why) = done {
-                log!("browser: agent {} config kept: {why}", client.id());
-                agents
-                    .update(cx, |agents, cx| {
-                        agents.failed.push((client, why.into()));
-                        cx.notify();
-                    })
-                    .ok();
-            }
+            _=agents.update(cx,|agents,cx|{
+                if client==Client::Command{agents.removing_command=false;}
+                if let Err(why)=done{
+                    log!("browser: agent {} config kept: {why}",client.id());
+                    agents.failed.push((client,why.into()));
+                }
+                cx.notify();
+            });
         })
         .detach();
         cx.notify();
@@ -1702,6 +1833,7 @@ impl Agents {
             self.next_request += 1;
             let why = PASSKEY.to_string();
             let held = Held {
+            guard: Default::default(),
                 agent: agent.into(),
                 connection: self.holder(agent, tab),
                 call: 0,
@@ -1712,7 +1844,7 @@ impl Agents {
                 timer: None,
                 step: Step::HandOff,
             };
-            self.hold(tab, held);
+            self.hold(tab, held, cx);
             self.carry(tab, held::Event::Passkey, life, actions, cx);
         }
         if why == "taken back" {
@@ -1726,6 +1858,14 @@ impl Agents {
     }
 
     pub fn text_read(&mut self, request: u64, text: Option<String>, cx: &mut Context<Self>) {
+        if self.timeline.request_is(request) {
+            self.finish_context(request,text,cx);
+            return;
+        }
+        if let Some(read) = self.in_flight.attached.remove(&request) {
+            self.finish_attachment(read, text, cx);
+            return;
+        }
         let Some(Reading {
             agent,
             connection,
@@ -1747,7 +1887,7 @@ impl Agents {
                 return self.advance(cx);
             }
         }
-        let tab = self.browser.tab(id, cx);
+        let tab = self.for_tool(self.browser.tab(id, cx));
         let refused = refused.or_else(|| (!is_web(&tab.url)).then_some(NOT_WEB_PAGE));
         let notes = match (&text, refused, &came, from) {
             (Some(_), None, None, 0) => self.notes_now(&agent, connection, entry, id, cx),
@@ -1776,6 +1916,11 @@ impl Agents {
 
     pub fn handle(&mut self, event: Event, cx: &mut Context<Self>) {
         match event {
+            Event::Hello { agent, .. } | Event::Bye { agent } | Event::Answered { agent, .. }
+                if LocalScope::from_id(&agent).is_some() => {}
+            Event::Closed { agent, connection } if LocalScope::from_id(&agent).is_some() => {
+                self.cancel_local_connection(&agent,connection,cx);
+            }
             Event::Hello { agent, .. } if !self.may_connect(&agent) => {}
             Event::Hello {
                 agent,
@@ -1832,7 +1977,9 @@ impl Agents {
                 result,
                 answer,
             } => {
-                let withheld = !self.thread_keeps(&agent, cx);
+                let withheld = !self.thread_keeps(&agent, cx) || self.task(&agent).is_some_and(|task| {
+                    task.trace.iter().rev().any(|step|step.call==id && tools::FILE_TOOLS.contains(&step.did.tool.as_str()))
+                });
                 let error = result.error.then(|| result.text.clone());
                 let (kind, image) = (result.kind, result.image.clone());
                 let notes = result.notes.map(|note| note.name);
@@ -1847,6 +1994,15 @@ impl Agents {
     }
 
     fn call(&mut self, mut call: Call, cx: &mut Context<Self>) {
+        if LocalScope::from_id(&call.agent).is_some() {
+            return self.local_call(call,None,cx);
+        }
+        if self.task(strand_parent(&call.agent).unwrap_or(&call.agent)).is_some_and(|task|task.labels.restricted){
+            _=call.reply.send(ToolResult::error("Tools are disabled for text-only routines."));
+            self.note(&call.agent,call.connection,"Routine tool request","","Text only");
+            cx.notify();
+            return;
+        }
         let noted = is_task(&call.agent) && tools::NOTED.contains(&call.tool.as_str());
         let says = tools::take_note(noted, &mut call.arguments);
         if !self.may_call(&call.agent) {
@@ -1854,6 +2010,9 @@ impl Agents {
                 .reply
                 .send(ToolResult::error("This agent isn't connected."));
             return;
+        }
+        if !self.check_command_target(&call,cx){
+            return self.block_call(call,"This command belongs to another or unavailable profile. Check Settings › Developers and list tabs again.",cx);
         }
         if !tools::has(&call.agent, &call.tool, self.shown()) {
             let none = format!("There's no tool {}.", call.tool);
@@ -1907,7 +2066,7 @@ impl Agents {
         self.within(|ctx| &mut ctx.stepping, stepping, then)
     }
 
-    fn called(&mut self, mut call: Call, says: tools::Note, cx: &mut Context<Self>) {
+    fn called(&mut self, call: Call, says: tools::Note, cx: &mut Context<Self>) {
         if (self.task(&call.agent)).is_some_and(|task| task.state == task::State::Stopped) {
             log!(
                 "browser: agent {} call {} refused, as the user stopped it",
@@ -1939,9 +2098,15 @@ impl Agents {
             _ = (call.reply).send(Refused::new(task::handed::RETURNED).into());
             return;
         }
+        if call.tool == tools::YOUR_TABS[1] {
+            return self.guard_tool(call,tool_policy::Resume::Copy(says),cx);
+        }
+        self.after_copy_review(call,says,cx)
+    }
+    fn after_copy_review(&mut self,mut call:Call,says:tools::Note,cx:&mut Context<Self>){
         let copy = call.tool == tools::YOUR_TABS[1];
         if copy {
-            let Some(url) = self.your_tab_url(&call.agent, &call.arguments, cx) else {
+            let Some((_, _, url)) = self.copy_target(&call.agent, &call.arguments, cx) else {
                 _ = call.reply.send(ToolResult::error(your_tabs::STALE));
                 return;
             };
@@ -1958,6 +2123,9 @@ impl Agents {
         log!("browser: agent {} calls {}", call.agent, call.tool);
         self.live.insert(call.agent.clone());
         self.as_call(call.id, |agents| {
+            if copy {
+                return agents.dispatch_checked(call, cx);
+            }
             if let Some(call) = agents.wait_while_typing(call, cx) {
                 agents.go_on(call, cx);
             }
@@ -2032,6 +2200,7 @@ impl Agents {
             call,
             failed: Some(reason),
             opened_in: None,
+            command_profile: None,
         };
         match run {
             Some(run) => self.log[run].steps.push(entry),
@@ -2080,6 +2249,8 @@ impl Agents {
     pub fn page_in_field(&mut self, tab: u64, in_field: bool, cx: &mut Context<Self>) {
         if in_field {
             self.in_field.insert(tab);
+            self.cancel_edited_reviews(tab, cx);
+            self.forget_context_text(tab,cx);
             return;
         }
         if !self.in_field.remove(&tab) {
@@ -2161,6 +2332,7 @@ impl Agents {
 
     fn may_connect(&self, agent: &str) -> bool {
         match server::side(agent) {
+            Some(server::Side::Local) => self.local_active(agent),
             Some(server::Side::Inside) => self.threads(),
             Some(server::Side::Outside) => self.other_apps(),
             None => false,
@@ -2169,8 +2341,9 @@ impl Agents {
 
     fn may_call(&self, agent: &str) -> bool {
         match (server::side(agent), Client::from_id(agent)) {
+            (Some(server::Side::Local), _) => self.local_active(agent),
             (Some(server::Side::Outside), Some(client)) => {
-                self.is_connected(client) && self.other_apps()
+                self.is_connected(client) && self.other_apps() && !self.unwanted.contains(&client)
             }
             (Some(server::Side::Inside), _) => match strand_parent(agent) {
                 Some(thread) => {
@@ -2217,6 +2390,12 @@ impl Agents {
             return;
         };
         let action = (step.get("action").and_then(Value::as_str)).unwrap_or_default();
+        if let Some(reason)=self.block_batch(action) {
+            self.note_on(&run.agent,run.connection,"Tool policy","",action,reason);
+            let _=run.reply.send(ToolResult::error(format!("{reason}{}",run_so_far(&run.done))));
+            cx.notify();
+            return;
+        }
         let noted = is_task(&run.agent) && tools::NOTED.contains(&action);
         let says = tools::take_note(noted, &mut step);
         if let Some(site) = self.came_to(run.tab, cx) {
@@ -2595,14 +2774,17 @@ impl Agents {
 
     fn tabs_listed(&self, agent: &str, cx: &App) -> Vec<TabInfo> {
         let mut tabs = self.browser.agent_tabs(agent, cx);
+        if agent == Client::Command.id() && self.command_profile().is_some() {
+            tabs.retain(|tab|self.command_space_allowed(agent, self.browser.space_of(tab.id, cx)));
+        }
         tabs.retain(|tab| !self.withheld(agent, tab.id));
         let came: HashSet<u64> = (tabs.iter())
-            .filter(|tab| self.came_to(tab.id, cx).is_some())
+            .filter(|tab| self.came_to(tab.id, cx).is_some() || self.said_never(agent, &site(&tab.url)))
             .map(|tab| tab.id)
             .collect();
         (tabs.into_iter())
             .filter_map(|tab| match self.browser.off_limits(tab.id, cx) {
-                None | Some(NOT_WEB_PAGE) if self.held.contains_key(&tab.id) => Some(TabInfo {
+                None | Some(NOT_WEB_PAGE) if self.held.contains_key(&tab.id) || self.browser.tab_held(tab.id) => Some(TabInfo {
                     title: WITH_THE_USER.into(),
                     url: "".into(),
                     ..tab
@@ -2612,7 +2794,7 @@ impl Agents {
                     url: "".into(),
                     ..tab
                 }),
-                None => Some(tab),
+                None => Some(self.for_tool(tab)),
                 Some(NOT_WEB_PAGE) => Some(TabInfo {
                     title: OFF_THE_WEB.into(),
                     url: "".into(),
@@ -2655,17 +2837,18 @@ impl Agents {
         let Some((DialogKind::SignIn, from)) = self.dialogs.get(&tab) else {
             return Err(reply);
         };
-        let why = sign_in_why(from, &self.agent_name(agent));
+        let why = sign_in_why(from, &self.agent_name(agent), self.explicit_return(agent));
         let (life, actions) = self.held_step(tab, held::Event::HandOff);
         if life != held::Life::HandedOff || !self.browser.hand_off(agent, tab) {
             return Err(reply);
         }
         let site = site(&self.browser.tab(tab, cx).url);
         self.note_page(agent, (connection, tab), "hand_off", &site, "");
-        log!("browser: agent {agent} hands off {tab}: {why}");
+        log!("browser: agent {agent} hands off {tab} for sign-in");
         let question = self.next_request;
         self.next_request += 1;
         let held = Held {
+            guard: Default::default(),
             agent: agent.into(),
             connection,
             call,
@@ -2676,20 +2859,25 @@ impl Agents {
             timer: None,
             step: Step::SignIn,
         };
-        self.hold(tab, held);
+        self.hold(tab, held, cx);
         self.carry(tab, held::Event::HandOff, life, actions, cx);
         Ok(())
     }
 
-    fn hold(&mut self, tab: u64, held: Held) {
+    fn hold(&mut self, tab: u64, mut held: Held, cx:&App) {
+        self.stop_preview(tab);
+        crate::title_log::protect(tab);
+        held.guard.begin(&self.browser.tab(tab,cx).url,self.browser.tab_loading(tab,cx));
         self.unkept.mark(tab);
         self.unkept.user_had(tab);
         self.held.insert(tab, held);
     }
 
-    fn unshown(&mut self, act: &mut Act, element: &page::Element, tab: u64) {
+    fn unshown(&mut self, act: &mut Act, element: &page::Element, tab: u64, cx: &mut Context<Self>) {
         if !element.shows_typed() {
             self.unkept.mark(tab);
+            self.stop_preview(tab);
+            cx.notify();
             act.asks.clear();
         }
     }
@@ -2703,7 +2891,17 @@ impl Agents {
         cx: &mut Context<Self>,
     ) {
         let holding = self.held.contains_key(&tab);
+        if !self.held.is_empty() && !holding {crate::title_log::await_opener(tab);}
         self.unkept.state(tab, url, loading, holding);
+        if self.pending_mutes.remove(&tab) { cx.notify(); }
+        if self.task_previews.contains_key(&tab) {
+            if loading || !fine || self.unkept.marked(tab) {self.stop_preview(tab);}
+            cx.notify();
+        }
+        if holding && let Some(h)=self.held.get_mut(&tab) && h.guard.update(url,loading){
+            cx.notify();
+        }
+        if loading {self.timeline.navigated(tab);self.clear_tool_reviews(Some(tab),cx);}
         if !loading
             && let Some((key, call)) = self.loading_late.remove(&tab)
             && fine
@@ -2716,6 +2914,12 @@ impl Agents {
         self.tab_event(tab, tool::wait::Event::TabLoaded, "", cx);
         let holding = self.held.contains_key(&tab);
         self.unkept.loaded(tab, holding);
+        self.preview_at(tab, url, cx);
+        if self.timeline.recording() && !holding && is_web(url) {
+            let url=url.to_owned();
+            let owner=cx.weak_entity();
+            cx.defer(move|cx|{_=owner.update(cx,|me,cx|{_=me.capture_context(Some((tab,&url)),cx);});});
+        }
         if url.starts_with("chrome-error:") {
             return;
         }
@@ -2755,25 +2959,21 @@ impl Agents {
     }
 
     pub fn held_page(&mut self, tab: u64, page: HeldPage, cx: &mut Context<Self>) {
+        if let Some(h)=self.held.get_mut(&tab) && h.guard.observed(page) {cx.notify();}
         if !page.users_step() {
             self.moved_on(tab, cx);
         }
     }
 
     fn moved_on(&mut self, tab: u64, cx: &mut Context<Self>) {
-        let handed = (self.held.get(&tab)).is_some_and(|held| held.life() == held::Life::HandedOff);
-        self.let_go(tab, held::Event::MovedOn, cx);
-        if handed {
-            let stops = (self.tasks.tasks.iter_mut()).flat_map(|task| task.stops.iter_mut());
-            for stop in stops.filter(|stop| stop.tab == tab) {
-                stop.settled = true;
-            }
-            cx.notify();
+        if self.held.get(&tab).is_some_and(|held| self.explicit_return(&held.agent)) {
+            return;
         }
+        self.let_go(tab, held::Event::MovedOn, cx);
     }
 
     pub fn hand_back(&mut self, tab: u64, cx: &mut Context<Self>) {
-        if (self.held.get(&tab)).is_some_and(|held| held.life().waits()) {
+        if (self.held.get(&tab)).is_some_and(|held| held.life().waits() && !self.explicit_return(&held.agent)) {
             self.let_go(tab, held::Event::HandBack, cx);
         }
     }
@@ -2783,7 +2983,7 @@ impl Agents {
             matches!(hold.step, Step::Files { .. }) && hold.life() == held::Life::HandedOff
         });
         if upload {
-            self.let_go(tab, held::Event::HandBack, cx);
+            self.hand_back(tab, cx);
         }
     }
 
@@ -2801,8 +3001,13 @@ impl Agents {
     }
 
     pub fn tab_closed(&mut self, tab: u64, cx: &mut Context<Self>) {
+        self.timeline.forget_search(tab);
+        self.clear_tool_reviews(Some(tab),cx);
+        if self.stop_preview(tab) {cx.notify();}
+        self.pending_mutes.remove(&tab);
         self.tab_event(tab, tool::wait::Event::TabClosed, "", cx);
         self.unkept.closed(tab);
+        self.timeline.navigated(tab);
         self.loading_late.remove(&tab);
         self.sign_in_tab_closed(tab, cx);
         self.account_sign_in_tab_closed(tab);
@@ -2823,8 +3028,9 @@ impl Agents {
         message: &str,
         cx: &mut Context<Self>,
     ) {
+        if kind.is_some() && self.stop_preview(tab) {cx.notify();}
         let Some(kind) = kind else {
-            self.dialogs.remove(&tab);
+            if self.dialogs.remove(&tab).is_some() && self.held.contains_key(&tab){cx.notify();}
             return;
         };
         if kind == DialogKind::SignIn {
@@ -2837,6 +3043,7 @@ impl Agents {
         if self.dialogs.insert(tab, (kind, from)).is_some() {
             return;
         }
+        if self.held.contains_key(&tab){cx.notify();return;}
         let space = self.browser.space_of(tab, cx);
         let agent = (self.live.iter())
             .find(|agent| space != 0 && self.browser.agent_spaces(agent).contains(&space))
@@ -2855,7 +3062,9 @@ impl Agents {
     }
 
     pub fn space_changed(&mut self, space: u64, cx: &mut Context<Self>) {
+        self.timeline.check_submission(||self.browser.front_space());
         let tabs = self.browser.space_tab_ids(space, cx);
+        self.check_preview_space(space, &tabs, cx);
         let moved: Vec<u64> = (self.tasks.tasks.iter())
             .filter_map(|task| task.session.as_ref())
             .filter(|session| {
@@ -2873,7 +3082,9 @@ impl Agents {
         }
         let left: Vec<u64> = (self.held.iter())
             .filter(|(tab, held)| {
-                !tabs.contains(tab) && self.browser.agent_space(&held.agent) == space
+                if tabs.contains(tab) {return false;}
+                let owned=self.browser.agent_spaces(&held.agent);
+                owned.contains(&space) && !owned.contains(&self.browser.space_of(**tab,cx))
             })
             .map(|(&tab, _)| tab)
             .collect();
@@ -2905,6 +3116,7 @@ impl Agents {
         cx: &mut Context<Self>,
     ) {
         use held::Actions as A;
+        let popup=self.held.get(&tab).is_some_and(|h|h.guard.popup());
         let (agent, connection, call) = (self.held.get(&tab))
             .map_or((String::new(), 0, 0), |held| {
                 (held.agent.clone(), held.connection, held.call)
@@ -2937,8 +3149,8 @@ impl Agents {
                 }
             }
         }
-        if life == held::Life::Free {
-            self.held.remove(&tab);
+        if life == held::Life::Free && let Some(previous)=self.held.remove(&tab) {
+            self.reparent_popups(tab,&previous);
         }
         if life != held::Life::HandedOff {
             self.signed_in.remove(&tab);
@@ -2958,6 +3170,12 @@ impl Agents {
         }
         let back = matches!(event, held::Event::HandBack | held::Event::MovedOn);
         if back && actions.has(A::HAND_BACK) && !agent.is_empty() {
+            if actions.has(A::ANSWER) {
+                let stops = self.tasks.tasks.iter_mut().flat_map(|task| task.stops.iter_mut());
+                for stop in stops.filter(|stop| stop.tab == tab) {
+                    stop.settled = true;
+                }
+            }
             self.tab_event(tab, tool::wait::Event::TabReturned, "", cx);
         }
         if let Some(text) = told {
@@ -2971,7 +3189,7 @@ impl Agents {
                 }
                 _ => log!("browser: agent {agent} held {tab} {}", event.way()),
             }
-            let site = site(&self.browser.tab(tab, cx).url);
+            let site = if popup {String::new()}else{site(&self.browser.tab(tab, cx).url)};
             self.note_page(&agent, (connection, tab), event.way(), &site, "");
         }
         if actions.has(A::CARD) {
@@ -3097,14 +3315,23 @@ impl Agents {
         self.searching(true, |agents| agents.dispatch(call, cx));
     }
 
+    fn agent_destination(&self, typed: &str) -> Option<String> {
+        let typed = typed.trim();
+        if typed.is_empty() {
+            return None;
+        }
+        if non_web_address(typed) {
+            return Some(typed.to_owned());
+        }
+        self.browser.url_for(typed)
+    }
+
     fn url_argument(&self, arguments: &Value, reply: &mpsc::Sender<ToolResult>) -> Option<String> {
         let typed = arguments
             .get("url")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let url = (!typed.trim().is_empty())
-            .then(|| self.browser.url_for(typed))
-            .flatten();
+        let url = self.agent_destination(typed);
         if url.is_none() {
             _ = reply.send(ToolResult::error("url is a URL, or words to search for."));
         }
@@ -3118,6 +3345,8 @@ impl Agents {
         why: Option<&'static str>,
         cx: &mut Context<Self>,
     ) {
+        let consequence = why.filter(|reason| matches!(*reason, page::ORDER | page::SENDS |
+            page::DELETES | page::PERMISSION | page::UNVERIFIED_FORM | UNSAVED | CHANGES_ASK));
         act.did = why.and_then(Did::of);
         let tier = (self.judged_task(&act)).map_or(tier::Tier::default(), |task| task.tier);
         let sensitive = self.sensitive_why(&act, &site, cx);
@@ -3126,13 +3355,26 @@ impl Agents {
             _ if self.said_never(&act.agent, &site) => tier::Why::Never,
             _ => why,
         });
-        let why = why.filter(|why| !self.said_always(&act.agent, &site, *why));
+        let why = why.filter(|why| consequence.is_some() || sensitive.is_some() || !self.said_always(&act.agent, &site, *why));
         self.judged(&act.agent, act.connection, act.call, why);
-        match why {
-            Some(why) if !tier.allows(why) => self.stopped(act, site, why, tier, cx),
-            _ if act.action == "request" => self.send(act, true, cx),
+        match (why, consequence) {
+            (Some(why), _) if !tier.allows(why) => self.stopped(act, site, why, tier, cx),
+            (_, Some(reason)) => self.review_effect(act, site, reason, cx),
+            _ if act.action == "request" => self.send(act, false, cx),
             _ => self.run(act, cx),
         }
+    }
+
+    fn upload_still_allowed(&self, act: &Act, cx: &mut App) -> bool {
+        let Some((space, profile)) = &act.upload_scope else { return false; };
+        let tab = act.tab;
+        *space != 0 && self.browser.space_of(tab, cx) == *space
+            && self.browser.space_profile(*space) == *profile
+            && self.browser.tab(tab, cx).url.as_ref() == act.url
+            && !self.held.contains_key(&tab) && !self.in_field.contains(&tab)
+            && self.came_to(tab, cx).is_none() && self.sensitive_page(act, cx).is_none()
+            && self.may_call(&act.agent)
+            && self.may_act(&act.agent, tab, "upload", cx).is_ok()
     }
 
     fn file_field_described(
@@ -3160,6 +3402,11 @@ impl Agents {
         }
         let field: Value = serde_json::from_str(&text).unwrap_or_default();
         let id = field.get("field").and_then(Value::as_f64).unwrap_or(0.0) as u64;
+        if !self.upload_still_allowed(&act, cx) {
+            self.browser.file_field_drop(id);
+            let host = site(&act.url);
+            return self.refuse(act, &host, Refused::new("The page or its permissions changed. No files were shared."), cx);
+        }
         #[cfg(unix)]
         if !act.give.is_empty() {
             let many = field.get("many").and_then(Value::as_bool) == Some(true);
@@ -3194,10 +3441,11 @@ impl Agents {
             return;
         }
         self.note_page(&agent, (connection, tab), "upload", &host, "");
-        log!("browser: agent {agent} hands off {tab}: {why}");
+        log!("browser: agent {agent} hands off {tab} for file selection");
         let question = self.next_request;
         self.next_request += 1;
         let held = Held {
+            guard: Default::default(),
             agent,
             connection,
             call,
@@ -3208,7 +3456,7 @@ impl Agents {
             timer: None,
             step: Step::Files { many },
         };
-        self.hold(tab, held);
+        self.hold(tab, held, cx);
         self.carry(tab, held::Event::HandOff, life, actions, cx);
         cx.notify();
     }
@@ -3250,6 +3498,9 @@ impl Agents {
     }
 
     pub fn answers_name(&self, agent: &str) -> String {
+        if is_task_id(agent) && let Some(task) = self.task(agent) {
+            return format!("{} · this task", task.name);
+        }
         if let Some(client) = Client::from_id(agent) {
             return client.name().to_string();
         }
@@ -3268,6 +3519,7 @@ impl Agents {
         let hosts = self.fenced.entry(profile.to_string()).or_default();
         if !hosts.contains(&host) {
             hosts.push(host.clone());
+            self.cancel_site_reviews(profile,&host,cx);
             self.save();
             log!("browser: agents fenced {host} in {profile}");
             cx.notify();
@@ -3287,6 +3539,7 @@ impl Agents {
         if hosts.is_empty() {
             self.fenced.remove(profile);
         }
+        self.cancel_site_reviews(profile,host,cx);
         let in_profile: Vec<u64> = (self.cleared.keys().copied())
             .filter(|&tab| self.profile_of_tab(tab, cx) == profile)
             .collect();
@@ -3376,6 +3629,8 @@ impl Agents {
     }
 
     pub fn tab_at(&mut self, tab: u64, url: &str, cx: &mut Context<Self>) {
+        self.preview_at(tab, url, cx);
+        self.clear_tool_reviews(Some(tab),cx);
         self.tab_event(tab, tool::wait::Event::TabNavigated, "", cx);
         if !self.cleared.contains_key(&tab) {
             return;
@@ -3421,6 +3676,7 @@ impl Agents {
         if !revoked {
             return;
         }
+        self.cancel_grant_reviews(agent,site,cx);
         log!("browser: agent {agent} revoked {}", site.unwrap_or("all"));
         self.save();
         match site {
@@ -3435,7 +3691,11 @@ impl Agents {
         let handoff = (self.held.iter())
             .filter(|(_, held)| held.reply.is_some() && shown(&held.agent, held.question))
             .min_by_key(|(_, held)| held.question);
-        handoff.map(|(&tab, held)| Question {
+        handoff.map(|(&tab, held)| self.question_on(tab,held))
+    }
+
+    fn question_on(&self,tab:u64,held:&Held)->Question {
+        Question {
             id: held.question,
             agent: self.agent_name(&held.agent),
             from: held.agent.clone().into(),
@@ -3446,7 +3706,7 @@ impl Agents {
                 Some(_) => Step::Back,
                 None => held.step,
             },
-        })
+        }
     }
 
     fn forget_waiting(&mut self, agent: &str, connection: Option<u64>, cx: &mut Context<Self>) {
@@ -3475,9 +3735,6 @@ impl Agents {
         if act.download != 0 {
             self.browser.answer_download(act.download, false);
         }
-        if let Some(file) = &act.file {
-            self.browser.file_field_drop(file.id);
-        }
         let by = (act.connection, act.page());
         match act.requests.as_slice() {
             [] => self.note_page(&act.agent, by, act.action, site, why),
@@ -3503,6 +3760,9 @@ impl Agents {
     }
 
     fn run_as(&mut self, mut act: Act, cx: &mut Context<Self>) {
+        if act.tab != 0 && (access::ACTS.contains(&act.action) || act.action == offered::USE) {
+            self.cancel_edited_reviews(act.tab, cx);
+        }
         let open = match std::mem::replace(&mut act.fenced, Fenced::No) {
             Fenced::Came(entry, call) => {
                 let site = site(&self.browser.tab(act.tab, cx).url);
@@ -3655,8 +3915,9 @@ impl Agents {
         self.act_in_page(&agent, tab, request, page, element, &text);
     }
 
-    pub fn tab_opened(&mut self, tab: u64, opener: u64, cx: &App) {
+    pub fn tab_opened(&mut self, tab: u64, opener: u64, cx: &mut Context<Self>) {
         self.sensitive_opened(tab, opener);
+        self.hold_popup(tab,opener,None,cx);
         if let Some(acting) = self
             .in_flight
             .acting
@@ -3726,7 +3987,7 @@ impl Agents {
             field: String::new(),
             download: id,
             started_in: tab,
-            file: None,
+            upload_scope: None,
             give: Vec::new(),
             requests: Vec::new(),
             wait: None,
@@ -3794,6 +4055,7 @@ impl Agents {
     }
 
     fn send(&mut self, act: Act, answered: bool, cx: &mut Context<Self>) {
+        if answered { self.cancel_edited_reviews(act.tab, cx); }
         let page = self.browser.tab(act.tab, cx).url;
         let signs_in =
             (self.outlines.get(&act.tab)).is_some_and(|outline| outline.signs_in_at(&page));
@@ -3803,6 +4065,7 @@ impl Agents {
             call: act.call,
             tab: act.tab,
             answered,
+            target:(self.browser.space_of(act.tab,cx),page.to_string()),
             sent: None,
             left: act.requests.into(),
             answers: Vec::new(),
@@ -3819,11 +4082,14 @@ impl Agents {
             return finish(sending, false, None);
         };
         let (agent, connection, tab) = (sending.agent.clone(), sending.connection, sending.tab);
-        let checked = match next.changes() && !sending.answered {
-            true => Err(Refused::new(NOT_ITS_SPACE)),
-            false => self.may_act(&agent, tab, "request", cx),
-        };
         let site = site(&self.browser.tab(tab, cx).url);
+        let checked = if !self.valid_batch(&sending,&site,cx){
+            Err(Refused::new("This page or its permissions changed. Remaining requests were cancelled."))
+        }else if next.changes() && !sending.answered{
+            Err(Refused::new(NOT_ITS_SPACE))
+        }else{
+            self.may_act(&agent, tab, "request", cx)
+        };
         let refused = checked.as_ref().err().map_or(String::new(), |refused| {
             self.log_words(tab, &refused.why, cx)
         });
@@ -3832,6 +4098,8 @@ impl Agents {
         });
         cx.notify();
         if let Err(refused) = checked {
+            sending.answers.clear();
+            sending.hidden=0;
             sending
                 .answers
                 .push(format!("{}: {}", next.target(), refused.why));
@@ -3841,9 +4109,8 @@ impl Agents {
         let request = self.next_request;
         self.next_request += 1;
         log!(
-            "browser: agent {agent} request {request}: {} {}",
-            next.method,
-            next.url
+            "browser: agent {agent} request {request}: {} {site}",
+            next.method
         );
         self.browser.request(&agent, tab, request, &next);
         sending.sent = Some(next);
@@ -3887,6 +4154,10 @@ impl Agents {
         let Some(sent) = sending.sent.take() else {
             return;
         };
+        let host=site(&self.browser.tab(sending.tab,cx).url);
+        if !self.valid_batch(&sending,&host,cx) || self.may_act(&sending.agent,sending.tab,"request",cx).is_err(){
+            return self.cancel_batch(sending,cx);
+        }
         let (shown, hidden) = (&mut sending.shown, &mut sending.hidden);
         sending
             .answers
@@ -3897,8 +4168,22 @@ impl Agents {
         }
     }
 
-    pub fn ref_of(&self, request: u64) -> Option<String> {
+    pub(crate) fn hides_pointer(&self, tab: u64) -> bool {
+        self.unkept.marked(tab) || self.held.contains_key(&tab) || self.dialogs.contains_key(&tab)
+    }
+
+    pub fn pointer_allowed(&self, tab:u64, cx:&App) -> bool {
+        if self.hides_pointer(tab) { return false; }
+        let space=self.browser.space_of(tab,cx);
+        space!=0 && !self.browser.private_space(space)
+            && !self.browser.tab_held(tab)
+            && self.browser.off_limits(tab,cx).is_none()
+            && self.keeps_picture(tab,cx)
+    }
+
+    pub fn ref_of(&self, tab:u64, request: u64, cx:&App) -> Option<String> {
         let acting = self.in_flight.acting.get(&request)?;
+        if acting.tab != tab || !self.pointer_allowed(tab,cx) {return None;}
         let number = self.refs.get(&acting.tab)?.number(acting.element)?;
         Some(format!("e{number}"))
     }
@@ -4086,7 +4371,7 @@ impl Agents {
                 None => format!("{note} {UNSHOWN}"),
             };
         }
-        let info = self.browser.tab(tab, cx);
+        let info = self.for_tool(self.browser.tab(tab, cx));
         let info = page::Tab {
             id: info.id,
             title: info.title.to_string(),
@@ -4292,6 +4577,7 @@ impl Agents {
             return None;
         }
         let note = notes::note_for(&self.browser.tab(tab, cx).url)?;
+        if !self.builtin_for_profile(&self.profile_of_tab(tab,cx),note.name){return None;}
         let task = (self.tasks.tasks.iter()).find(|task| match &task.session {
             None => task.agent == agent,
             Some(session) => task.state == task::State::Working && session.of(agent, connection),
@@ -4384,8 +4670,14 @@ impl Agents {
     }
 
     fn may_act(&self, agent: &str, tab: u64, action: &str, cx: &mut App) -> Result<(), Refused> {
+        if agent==Client::Command.id() && !self.command_space_allowed(agent,self.browser.space_of(tab,cx)){
+            return Err(Refused::of(tools::Kind::Outside,"This tab is outside the command’s selected profile."));
+        }
         if self.withheld(agent, tab) {
             return Err(Refused::of(tools::Kind::Stopped, STOPPED));
+        }
+        if self.held.get(&tab).is_some_and(|h|h.guard.popup()) {
+            return Err(Refused::of(tools::Kind::Yours,"This tab is part of the user’s private step."));
         }
         match self.off_limits(agent, tab, cx) {
             Some(NOT_WEB_PAGE) if action == "close_tab" => {}
@@ -4425,7 +4717,7 @@ impl Agents {
 
     fn owns(&self, agent: &str, tab: u64, cx: &App) -> bool {
         let space = self.browser.space_of(tab, cx);
-        space != 0 && self.browser.agent_spaces(agent).contains(&space)
+        space != 0 && self.command_space_allowed(agent,space) && self.browser.agent_spaces(agent).contains(&space)
     }
 
     fn tabs_seen(&self, space: u64, cx: &App) -> Vec<TabInfo> {
@@ -4436,6 +4728,7 @@ impl Agents {
 
     fn agent_tabs_seen(&self, agent: &str, cx: &App) -> Vec<TabInfo> {
         (self.browser.agent_spaces(agent).into_iter())
+            .filter(|space| self.command_space_allowed(agent,*space))
             .flat_map(|space| self.tabs_seen(space, cx))
             .collect()
     }
@@ -4612,7 +4905,7 @@ impl Agents {
                     space
                 }
                 None => {
-                    let profile = self.allowed_profiles(agent).into_iter().next();
+                    let profile = self.target_profiles(agent).into_iter().next();
                     let (named, id) = match &profile {
                         Some(profile) => (self.space_name(agent, profile), profile.id),
                         None => (name(agent).to_string(), 0),
@@ -4758,6 +5051,7 @@ impl Agents {
             notes: SharedString::default(),
             strand: strand.into(),
             opened_in: None,
+            command_profile: self.recorded_target(agent),
             call: self.ctx.call,
             failed: None,
         };
@@ -4796,9 +5090,11 @@ impl Agents {
                     }
                 });
                 self.server = Some((server, task));
+                crate::woven2_settings::RuntimeEvent::ServiceReady.record(cx);
                 self.trouble = None;
             }
             Err(error) => {
+                crate::woven2_settings::RuntimeEvent::ServiceUnavailable.record(cx);
                 log!("browser: agents server couldn't start: {error}");
                 self.trouble = Some(format!("The server couldn't start: {error}.").into());
             }
@@ -4806,7 +5102,9 @@ impl Agents {
     }
 
     fn stop(&mut self, cx: &mut Context<Self>) {
-        self.server = None;
+        if self.server.take().is_some() {
+            crate::woven2_settings::RuntimeEvent::ServiceStopped.record(cx);
+        }
         self.trouble = None;
         let gone = held::Event::Gone { holder: true };
         drop(self.cancel_in_flight(|_, _| true, gone, cx));
@@ -4828,7 +5126,7 @@ impl Agents {
                 let own = (task.token().to_string(), task.agent.clone());
                 std::iter::once(own).chain(task.helpers.tokens())
             });
-        *self.tokens.lock().unwrap() = tokens.chain(tasks).collect();
+        *self.tokens.lock().unwrap() = tokens.chain(tasks).chain(self.local_access.tickets()).collect();
     }
 
     fn save(&self) {
@@ -4842,6 +5140,7 @@ impl Agents {
             })
             .collect();
         let grants: serde_json::Map<String, Value> = (self.grants.iter())
+            .filter(|(agent, _)| !is_task_id(agent))
             .map(|(agent, sites)| {
                 let sites = (sites.iter()).map(|(site, &may)| {
                     (site.clone(), json!(if may { "always" } else { "never" }))
@@ -4870,6 +5169,8 @@ impl Agents {
             .collect();
         let tasks = json!({
             "default": self.tasks.default.map(runner::Cli::id),
+            "connections": self.tasks.personal.saved(),
+            "usage": self.tasks.usage.saved(),
             "models": models,
             "found": found,
             "last": last,
@@ -4880,6 +5181,7 @@ impl Agents {
             "notify": self.notify.id(),
             "mid_turn": if self.goes_in_now { "goes_in" } else { "waits" },
             "sound": self.sound,
+            "alerts": self.alerts,
             "installed": (self.tasks.sign_ins.installed.iter())
                 .map(|cli| cli.id())
                 .collect::<Vec<_>>(),
@@ -4891,6 +5193,7 @@ impl Agents {
             "page_tools": self.page_tools(),
             "agents": agents,
             "grants": grants,
+            "tool_rules": self.tool_policy.rules,
             "fenced": self.legacy_fenced,
             "fenced_in": self.fenced,
             "sensitive_removed": self.sensitive.saved_removed(),
@@ -4899,6 +5202,8 @@ impl Agents {
             "scripts": self.scripts,
             "notes": !self.notes_off,
             "profiles_off": self.profiles.saved(),
+            "command_profile": self.profiles.command,
+            "save_command_tasks": self.save_command_tasks(),
             "folders": self.folders.saved(),
             "hooks": self.hooks.saved(),
             "saved_logins": self.saved_logins.saved(),
@@ -4951,6 +5256,7 @@ pub enum Failure {
     NoOption,
     NotSecure,
     WentOnNotSecure,
+    NotSignedIn,
     NoSavedLogin,
 }
 
@@ -5195,7 +5501,7 @@ fn act_of(
         field: String::new(),
         download: 0,
         started_in: 0,
-        file: None,
+        upload_scope: None,
         give: Vec::new(),
         requests: Vec::new(),
         wait: None,
@@ -5299,7 +5605,8 @@ impl Waits {
 }
 const UNSAVED: &str = "Its page may have unsaved changes, which closing it loses.";
 const FENCED: &str = "fenced";
-const FENCE_ASKS: [&str; 17] = [
+const FENCE_ASKS: [&str; 18] = [
+    tools::SIGN_IN,
     "read_page",
     "page_log",
     offered::LIST,
@@ -5379,12 +5686,16 @@ const PASSWORDS: &str = "Password fields are off limits to agents: signing in is
 const UNSHOWN: &str = "It doesn't show it as chosen, so the page may have changed it back.";
 const PASSKEY: &str = "The page asks for your passkey. Sign in, then hand the tab back.";
 
-fn sign_in_why(from: &str, agent: &str) -> String {
+fn sign_in_why(from: &str, agent: &str, explicit: bool) -> String {
     let asks = match site(from) {
         host if web_site(&host) => host,
         _ => "A proxy".into(),
     };
-    format!("{asks} asks you to sign in. {agent} goes on once you’re signed in.")
+    if explicit {
+        format!("{asks} asks you to sign in. Hand the tab back when you’re ready.")
+    } else {
+        format!("{asks} asks you to sign in. {agent} goes on once you’re signed in.")
+    }
 }
 
 const SIGNED_IN: &str = "A browser sign-in dialog opened on the tab, so the browser handed the \
@@ -5403,6 +5714,27 @@ pub fn off_limits(url: &str, pinned: &str) -> Option<&'static str> {
 
 fn is_start_page(url: &str) -> bool {
     url.split(['#', '?']).next() == Some("about:blank")
+}
+
+pub(crate) fn non_web_address(text: &str) -> bool {
+    let Some((prefix, rest)) = text.split_once(':') else {
+        return false;
+    };
+    let scheme = prefix.trim().replace(['\r', '\n', '\t'], "").to_ascii_lowercase();
+    if !scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        || !scheme.bytes().all(|b| b.is_ascii_alphanumeric() || b"+.-".contains(&b))
+        || matches!(scheme.as_str(), "http" | "https")
+    {
+        return false;
+    }
+    if rest.starts_with(['/', '\\']) {
+        return true;
+    }
+    if matches!(scheme.as_str(), "site" | "filetype" | "intitle" | "inurl" | "intext") {
+        return false;
+    }
+    let port = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    !(port.parse::<u16>().is_ok() && (scheme == "localhost" || scheme.contains('.')))
 }
 
 fn is_web(url: &str) -> bool {

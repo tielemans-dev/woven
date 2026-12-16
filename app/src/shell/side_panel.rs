@@ -42,6 +42,8 @@ impl Shell {
         }
         if panel.is_none() {
             self.side_panel_resize = None;
+        } else {
+            self.suspend_ask_preview(cx);
         }
         self.side_panel = panel;
         cx.notify();
@@ -60,6 +62,7 @@ impl Shell {
         let card_left = self.card_left();
         let card = page_frame(viewport, card_left, self.card_rim(), self.card_push());
         let card = self.little_card(super::sidebar::mirrored(self.right, viewport.width, card));
+        let card = self.below_toolbar(card);
         match self.side_panel.is_some() && !self.page_fullscreen {
             true => {
                 let (page, panel) = split_card(card, panel_width(self.side_panel_width));

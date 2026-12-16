@@ -29,7 +29,10 @@ use gpui::{
 use unicode_segmentation::*;
 
 pub mod clipboard;
+mod editing;
+pub use editing::EditCommand;
 pub mod keys;
+mod history;
 mod lines;
 pub mod menu;
 pub mod pastes;
@@ -111,6 +114,7 @@ pub struct Away;
 impl EventEmitter<Away> for TextInput {}
 
 pub enum Kept {
+    Paths(Vec<std::path::PathBuf>),
     Long(String),
     Images(Vec<crate::pastes::Offered>),
 }
@@ -160,7 +164,7 @@ thread_local! {
 }
 
 thread_local! {
-    static TYPING: RefCell<HashMap<WindowId, WeakFocusHandle>> = RefCell::default();
+    static TYPING: RefCell<HashMap<WindowId, (WeakFocusHandle, WeakEntity<TextInput>)>> = RefCell::default();
 }
 
 pub fn drawing(window: &Window) {
@@ -174,7 +178,7 @@ pub fn typing_in(window: &Window, cx: &App) -> bool {
     TYPING.with_borrow(|typing| {
         typing
             .get(&window.window_handle().window_id())
-            .is_some_and(|field| *field == focused)
+            .is_some_and(|(focus, _)| *focus == focused)
     })
 }
 
@@ -396,6 +400,7 @@ pub struct TextInput {
     spoken: Option<SharedString>,
     keyboard_drawn: bool,
     after_caret: bool,
+    history: Option<Box<history::History>>,
     undo_passes: bool,
     edited: bool,
     blink: Blink,
@@ -433,6 +438,7 @@ impl TextInput {
             spoken: None,
             keyboard_drawn: false,
             after_caret: false,
+            history: None,
             undo_passes: false,
             edited: false,
             blink: Blink::default(),
@@ -448,6 +454,7 @@ impl TextInput {
         if self.multi_line == rows.map(|rows| rows.max(1)) {
             return;
         }
+        self.clear_history();
         self.multi_line = rows.map(|rows| rows.max(1));
         if rows.is_none() && self.content.contains('\n') {
             self.content = self.content.replace('\n', " ").into();
@@ -494,6 +501,7 @@ impl TextInput {
 
     pub fn secure(mut self, secure: bool) -> Self {
         self.secure = secure;
+        if secure { self.history=None; }
         self
     }
 
@@ -1118,6 +1126,14 @@ impl TextInput {
         let window = window.window_handle();
         crate::clipboard::read(cx, move |item, cx| {
             let Some(item) = item else { return };
+            let paths=item.entries().iter().filter_map(|entry|match entry{
+                gpui::ClipboardEntry::ExternalPaths(files)=>Some(files.paths()),
+                _=>None,
+            }).flatten().take(501).cloned().collect::<Vec<_>>();
+            if !paths.is_empty(){
+                _=field.update(cx,|_,cx|cx.emit(Kept::Paths(paths)));
+                return;
+            }
             let images = crate::pastes::offered(&item);
             let text = item.text().filter(|text| !text.is_empty());
             window
@@ -1359,6 +1375,7 @@ impl TextInput {
     }
 
     pub fn reset(&mut self, text: SharedString, window: &Window, cx: &mut Context<Self>) {
+        self.clear_history();
         self.selected_range = 0..text.len();
         self.content = text;
         self.selection_reversed = false;
@@ -1385,6 +1402,7 @@ impl TextInput {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
+        self.clear_history();
         self.selected_range = caret..caret;
         self.selection_reversed = false;
         self.undirected = false;
@@ -1412,6 +1430,7 @@ impl TextInput {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
+        self.clear_history();
         self.selected_range = typed..text.len();
         self.selection_reversed = true;
         self.undirected = false;
@@ -1496,6 +1515,8 @@ impl EntityInputHandler for TextInput {
             .map(|range_utf16| self.range_from_utf16(range_utf16))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
+        let typing=(range.is_empty() && range==self.selected_range && new_text.chars().count()==1 && !new_text.starts_with(char::is_whitespace)).then_some(range.start+new_text.len());
+        self.checkpoint(typing);
         let new_text = self.fitted(new_text);
         let new_text = new_text.as_ref();
 
@@ -1524,6 +1545,7 @@ impl EntityInputHandler for TextInput {
             .map(|range_utf16| self.range_from_utf16(range_utf16))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
+        self.checkpoint(None);
         let new_text = self.fitted(new_text);
         let new_text = new_text.as_ref();
 
@@ -2082,7 +2104,9 @@ impl TextElement {
         });
         if focused {
             let window_id = window.window_handle().window_id();
-            TYPING.with_borrow_mut(|typing| typing.insert(window_id, focus_handle.downgrade()));
+            TYPING.with_borrow_mut(|typing| {
+                typing.insert(window_id, (focus_handle.downgrade(), self.input.downgrade()))
+            });
         }
     }
 }
@@ -2173,15 +2197,11 @@ impl Render for TextInput {
             }))
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::copy))
-            .on_action(cx.listener(|field, _: &Undo, _, cx| {
-                if field.undo_passes_now() {
-                    cx.propagate()
-                }
+            .on_action(cx.listener(|field, _: &Undo, window, cx| {
+                if field.undo_passes_now() {cx.propagate()} else {field.step_edit(false,window,cx);}
             }))
-            .on_action(cx.listener(|field, _: &Redo, _, cx| {
-                if field.undo_passes_now() {
-                    cx.propagate()
-                }
+            .on_action(cx.listener(|field, _: &Redo, window, cx| {
+                if field.undo_passes_now() {cx.propagate()} else {field.step_edit(true,window,cx);}
             }))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_mouse_down))
@@ -2372,6 +2392,106 @@ mod model_tests {
             return Some(format!("a single-line field holds a line break: {text:?}"));
         }
         None
+    }
+
+    #[gpui::test]
+    fn edit_menu_checks_focus_selection_history_and_marked_text(cx: &mut TestAppContext) {
+        use EditCommand as Edit;
+        let (root, cx) = cx.add_window_view(|_, cx| Root {
+            field: cx.new(|cx| TextInput::new("Draft", cx).with_history()),
+        });
+        let field = root.read_with(cx, |root, _| root.field.clone());
+        field.update_in(cx, |field, window, cx| {
+            window.focus(&field.focus_handle, cx);
+            field.reset("straße 日本, mOOn".into(), window, cx);
+        });
+        cx.run_until_parked();
+        root.update_in(cx, |_, window, cx| {
+            assert!(Edit::Uppercase.route(false, window, cx));
+            assert!(!Edit::Undo.route(true, window, cx));
+            assert!(Edit::Uppercase.route(true, window, cx));
+            assert_eq!(field.read(cx).text(), "STRASSE 日本, MOON");
+            assert!(Edit::Undo.route(true, window, cx));
+            assert_eq!(field.read(cx).text(), "straße 日本, mOOn");
+            assert!(Edit::Redo.route(true, window, cx));
+            assert!(Edit::Lowercase.route(true, window, cx));
+            assert_eq!(field.read(cx).text(), "strasse 日本, moon");
+            assert!(Edit::Capitalize.route(true, window, cx));
+            assert_eq!(field.read(cx).text(), "Strasse 日本, Moon");
+            assert!(Edit::Delete.route(true, window, cx));
+            assert_eq!(field.read(cx).text(), "");
+            assert!(!Edit::Delete.route(true, window, cx));
+            field.update(cx, |field, cx| {
+                field.replace_and_mark_text_in_range(None, "にほん", None, window, cx);
+            });
+            for action in [Edit::Undo, Edit::SelectAll, Edit::Paste, Edit::Delete, Edit::Uppercase] {
+                assert!(!action.route(true, window, cx));
+            }
+            assert!(field.read(cx).composing());
+            assert_eq!(field.read(cx).text(), "にほん");
+            window.blur(cx);
+            assert!(!Edit::SelectAll.route(false, window, cx));
+        });
+    }
+
+    #[gpui::test]
+    fn secure_fields_never_offer_copy_or_transform(cx: &mut TestAppContext) {
+        use EditCommand as Edit;
+        let (root, cx) = cx.add_window_view(|_, cx| Root {
+            field: cx.new(|cx| TextInput::new("Private", cx).secure(true).with_history()),
+        });
+        let field = root.read_with(cx, |root, _| root.field.clone());
+        field.update_in(cx, |field, window, cx| {
+            window.focus(&field.focus_handle, cx);
+            field.reset("example".into(), window, cx);
+        });
+        cx.run_until_parked();
+        root.update_in(cx, |_, window, cx| {
+            for action in [Edit::Copy, Edit::Cut, Edit::Undo, Edit::Uppercase, Edit::Lowercase, Edit::Capitalize] {
+                assert!(!action.route(false, window, cx));
+            }
+            assert_eq!(field.read(cx).text(), "example");
+            assert!(Edit::Delete.route(true, window, cx));
+            assert_eq!(field.read(cx).text(), "");
+        });
+    }
+
+    #[test]
+    fn history_groups_composition_and_forgets_sent_or_secure_text() {
+        let mut cx = TestAppContext::single();
+        let (root,cx):(Entity<Root>,&mut VisualTestContext)=cx.add_window_view(|_,cx|Root {
+            field: cx.new(|cx|TextInput::new("Draft",cx).multi_line(3).with_history()),
+        });
+        let field=root.read_with(cx,|root,_|root.field.clone());
+        field.update_in(cx,|field,window,cx|{
+            field.replace_text_in_range(None,"😀",window,cx);
+            field.replace_and_mark_text_in_range(None,"に",None,window,cx);
+            field.replace_and_mark_text_in_range(None,"にほん",Some(3..3),window,cx);
+            field.step_edit(false,window,cx);
+            assert!(field.composing());
+            field.replace_text_in_range(None,"日本",window,cx);
+            assert_eq!(field.text(),"😀日本");
+            field.step_edit(false,window,cx);
+            assert_eq!(field.text(),"😀");
+            assert_eq!(field.selection(),4..4);
+            field.step_edit(true,window,cx);
+            assert_eq!(field.text(),"😀日本");
+            field.reset("".into(),window,cx);
+            field.step_edit(false,window,cx);
+            assert_eq!(field.text(),"");
+            field.replace_text_in_range(None,"a",window,cx);
+            field.replace_text_in_range(None,"b",window,cx);
+            field.step_edit(false,window,cx);
+            assert_eq!(field.text(),"");
+            field.replace_text_in_range(None,"c",window,cx);
+            field.step_edit(true,window,cx);
+            assert_eq!(field.text(),"c");
+        });
+        cx.new(|cx|{
+            let field=TextInput::new("Password",cx).secure(true).with_history();
+            assert!(field.history.is_none());
+            field
+        });
     }
 
     proptest! {

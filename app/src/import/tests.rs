@@ -715,6 +715,8 @@ struct State {
     addresses: Vec<(u64, Address)>,
     asked_access: usize,
     store_pages: Vec<String>,
+    windowless: bool,
+    refuse: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -743,6 +745,16 @@ impl State {
 
     fn space(&mut self, id: u64) -> &mut Space {
         self.spaces.iter_mut().find(|space| space.id == id).unwrap()
+    }
+
+    fn refused(&mut self, url: &str) -> bool {
+        match self.refuse.iter().position(|each| each == url) {
+            Some(at) => {
+                self.refuse.remove(at);
+                true
+            }
+            None => false,
+        }
     }
 }
 
@@ -803,6 +815,36 @@ impl Browser {
 
     fn spaces(&self) -> Vec<Space> {
         self.state.borrow().spaces.clone()
+    }
+
+    pub(crate) fn set_windowless(&self, windowless: bool) {
+        self.state.borrow_mut().windowless = windowless;
+    }
+
+    pub(crate) fn refuse(&self, url: &str) {
+        self.state.borrow_mut().refuse.push(url.into());
+    }
+
+    pub(crate) fn shapes(&self) -> Vec<(String, String, String)> {
+        let state = self.state.borrow();
+        let profile = |id: u64| {
+            (state.profiles.iter())
+                .find(|(each, _)| *each == id)
+                .map_or(String::new(), |(_, name)| name.clone())
+        };
+        (state.spaces.iter())
+            .map(|space| {
+                (
+                    space.name.clone(),
+                    profile(space.profile),
+                    shape(&space.rows),
+                )
+            })
+            .collect()
+    }
+
+    pub(crate) fn pages(&self) -> usize {
+        self.state.borrow().history.len()
     }
 
     pub(crate) fn reads_shell(&self, read: impl Fn(&App) + 'static) {
@@ -940,33 +982,44 @@ impl Host for Browser {
         id
     }
 
-    fn add_pinned(&self, space: u64, folder: u64, tab: &Tab) {
+    fn can_place(&self) -> bool {
+        !self.state.borrow().windowless
+    }
+
+    fn add_pinned(&self, space: u64, folder: u64, tab: &Tab) -> bool {
         let mut state = self.state.borrow_mut();
+        if state.refused(&tab.url) {
+            return false;
+        }
         folder_rows(&mut state.space(space).rows, folder)
             .unwrap()
             .push(FakeRow::Tab(tab.clone()));
+        true
     }
 
-    fn add_split(&self, space: u64, folder: u64, split: &Split) {
+    fn add_split(&self, space: u64, folder: u64, split: &Split) -> usize {
         let mut state = self.state.borrow_mut();
         folder_rows(&mut state.space(space).rows, folder)
             .unwrap()
             .push(FakeRow::Split(split.clone()));
+        split.tabs.len()
     }
 
-    fn add_favorite(&self, space: u64, tab: &Tab) {
+    fn add_favorite(&self, space: u64, tab: &Tab) -> bool {
         let mut state = self.state.borrow_mut();
         let profile =
             (state.spaces.iter().find(|each| each.id == space)).map_or(0, |each| each.profile);
         state.favorites.push((profile, tab.clone()));
+        true
     }
 
-    fn add_today(&self, space: u64, tab: &Tab) {
+    fn add_today(&self, space: u64, tab: &Tab) -> bool {
         self.state
             .borrow_mut()
             .space(space)
             .today
             .insert(0, tab.clone());
+        true
     }
 
     fn add_link_rules(&self, rules: &[Rule], otherwise: Option<u64>) {
@@ -1351,6 +1404,7 @@ fn a_space_already_here_gets_only_what_it_lacks(cx: &mut TestAppContext) {
     let counts = Counts {
         spaces: 1,
         pinned: 4,
+        folders: 1,
         today: 1,
         link_rules: 6,
         ..Counts::default()
@@ -1584,7 +1638,11 @@ fn escape_from_the_choices_goes_back_to_the_list_keeping_the_pick(cx: &mut TestA
     fs::remove_dir_all(made).unwrap();
 }
 
-fn view_of(browser: &Rc<Browser>, spaces: bool, cx: &mut TestAppContext) -> Entity<ImportView> {
+pub(crate) fn view_of(
+    browser: &Rc<Browser>,
+    spaces: bool,
+    cx: &mut TestAppContext,
+) -> Entity<ImportView> {
     let host: Rc<dyn Host> = browser.clone();
     cx.new(|_| ImportView::new(host, spaces))
 }
@@ -1918,12 +1976,27 @@ fn bookmarks_become_pinned_tabs_and_folders() {
                 children: vec![tab("https://example.com/a")],
             },
             Node::Folder {
+                name: "Empty".into(),
+                children: Vec::new(),
+            },
+            Node::Folder {
                 name: "Other bookmarks".into(),
                 children: vec![docs],
             },
         ]
     );
     assert!(chromium::bookmarks("{}").is_err());
+    let emptied = format!(
+        r#"{{"type": "folder", "name": "Bookmarklets", "children": [{}]}}"#,
+        bookmark("Bookmarklet", "javascript:alert(1)")
+    );
+    let pinned = chromium::bookmarks(&bookmarks_file(&emptied)).unwrap();
+    assert!(
+        !pinned
+            .iter()
+            .any(|node| matches!(node, Node::Folder { name, .. } if name == "Bookmarklets")),
+        "a folder emptied of what can't open here stays out: {pinned:?}"
+    );
 }
 
 #[test]
@@ -1949,7 +2022,11 @@ fn chromium_time(now: SystemTime, ago: u64) -> i64 {
     since_1970.as_micros() as i64 + 11_644_473_600_000_000
 }
 
-fn history_file(path: &Path, now: SystemTime, pages: &[(&str, Option<&str>, i64, i64, u64, bool)]) {
+pub(crate) fn history_file(
+    path: &Path,
+    now: SystemTime,
+    pages: &[(&str, Option<&str>, i64, i64, u64, bool)],
+) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     _ = fs::remove_file(path);
     let db = rusqlite::Connection::open(path).unwrap();
@@ -3313,17 +3390,18 @@ fn a_bookmark_folder_unticked_stays_out(cx: &mut TestAppContext) {
     let now = SystemTime::now();
     let home = chrome("chrome-folders", &[("Default", "Me")], now);
     let source = &super::importable(&Roots::under(&home, Os::Linux))[0];
+    let mut found = read::read(source, &[Kind::Bookmarks], now).unwrap();
+    let choices = read::folders(&found, source);
     assert_eq!(
-        read::folders(source, now).unwrap(),
+        choices.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(),
         ["Bookmarks Bar", "Other bookmarks"]
     );
-    let mut found = read::read(source, &[Kind::Bookmarks], now).unwrap();
-    read::leave_out(&mut found, &["Bookmarks Bar".into()], source.browser.family);
+    read::leave_out(&mut found, &[choices[0].folder.clone()].into());
     let nodes = node_shape(&found.spaces[0].pinned);
     assert_eq!(nodes, "Other bookmarks[Docs=https://docs.example.com/]");
     let mut found = read::read(source, &[Kind::Bookmarks], now).unwrap();
-    let both = ["Bookmarks Bar".into(), "Other bookmarks".into()];
-    read::leave_out(&mut found, &both, source.browser.family);
+    let both = choices.iter().map(|c| c.folder.clone()).collect();
+    read::leave_out(&mut found, &both);
     assert!(
         found.spaces.is_empty(),
         "a Space with nothing left doesn't come"
@@ -3337,12 +3415,8 @@ fn a_bookmark_folder_unticked_stays_out(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     view.update(cx, |view, cx| {
-        let names = view.folders.names.clone();
-        assert_eq!(
-            names.as_deref(),
-            Some(&["Bookmarks Bar".into(), "Other bookmarks".into()][..])
-        );
-        view.toggle_folder("Other bookmarks", cx);
+        assert_eq!(view.folders.names.as_deref(), Some(choices.as_slice()));
+        view.toggle_folder(1, cx);
         view.import(cx);
     });
     cx.run_until_parked();
@@ -3483,7 +3557,7 @@ fn a_bookmarks_file_comes_in_as_its_browser_kept_it() {
     assert_eq!(
         node_shape(&chrome),
         "Mail=https://mail.example.com/, \
-         Work[Docs & Sheets=https://docs.example.com/?a=1&b=2], \
+         Work[Docs & Sheets=https://docs.example.com/?a=1&b=2], Empty[], \
          Other bookmarks[Café — menu=https://example.com/]"
     );
     let firefox = super::html::bookmarks(FIREFOX_BOOKMARKS_HTML).unwrap();
@@ -3520,6 +3594,89 @@ fn a_long_bar_in_a_bookmarks_file_comes_as_a_folder() {
     let pinned = super::html::bookmarks(&html).unwrap();
     assert!(matches!(&pinned[..], [Node::Folder { name, children }]
         if name == "Bar" && children.len() == read::BAR_ROWS + 1));
+}
+
+#[test]
+fn empty_folders_in_a_bookmarks_file_come_but_emptied_ones_and_roots_dont() {
+    let html = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><p>\
+        <DT><H3 PERSONAL_TOOLBAR_FOLDER=\"true\">Bar</H3><DL><p>\
+          <DT><H3>Later</H3><DL><p></DL><p>\
+          <DT><H3>Later</H3><DL><p></DL><p>\
+          <DT><H3>Outer</H3><DL><p><DT><H3>Inner</H3><DL><p></DL><p></DL><p>\
+          <DT><H3>Scripts</H3><DL><p><DT><A HREF=\"javascript:go()\">Go</A></DL><p>\
+        </DL><p>\
+        <DT><H3 UNFILED_BOOKMARKS_FOLDER=\"true\">Other Bookmarks</H3><DL><p></DL><p>\
+        <DT><H3>Cut</H3><DL><p><DT><H3>Short</H3><DL><p>";
+    assert_eq!(
+        node_shape(&super::html::bookmarks(html).unwrap()),
+        "Later[], Later[], Outer[Inner[]]"
+    );
+}
+
+#[test]
+fn empty_folders_in_places_come_but_emptied_ones_and_roots_dont() {
+    let home = home("firefox-empty");
+    let db = places_file(&home.join("places.sqlite"));
+    let prefs = place(&db, "about:preferences", "Settings", 0, None);
+    mark(&db, 10, 3, "Later", None);
+    mark(&db, 11, 3, "Later", None);
+    mark(&db, 12, 3, "Outer", None);
+    mark(&db, 13, 12, "Inner", None);
+    mark(&db, 14, 3, "Settings", None);
+    mark(&db, 15, 14, "", Some(prefs));
+    mark(&db, 16, 2, "Menu", None);
+    assert_eq!(
+        node_shape(&firefox::bookmarks(&db).unwrap()),
+        "Later[], Later[], Outer[Inner[]], Bookmarks Menu[Menu[]]"
+    );
+    drop(db);
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
+fn empty_folders_in_safari_come_but_emptied_ones_and_roots_dont() {
+    let root = safari_list(
+        "",
+        vec![
+            safari_list(
+                "BookmarksBar",
+                vec![
+                    safari_list("Later", Vec::new()),
+                    safari_list("Later", Vec::new()),
+                    safari_list("Outer", vec![safari_list("Inner", Vec::new())]),
+                    safari_list("Scripts", vec![safari_leaf("Go", "javascript:go()")]),
+                ],
+            ),
+            safari_list("BookmarksMenu", Vec::new()),
+            safari_list("com.apple.ReadingList", Vec::new()),
+            safari_list("Trips", Vec::new()),
+        ],
+    );
+    let mut file = Vec::new();
+    root.to_writer_xml(&mut file).unwrap();
+    assert_eq!(
+        node_shape(&safari::bookmarks(&file, true, true).unwrap()),
+        "Later[], Later[], Outer[Inner[]], Trips[]"
+    );
+}
+
+#[gpui::test]
+fn empty_bookmark_folders_come_in_once(cx: &mut TestAppContext) {
+    let html = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><p>\
+        <DT><H3 PERSONAL_TOOLBAR_FOLDER=\"true\">Bar</H3><DL><p>\
+          <DT><H3>Later</H3><DL><p></DL><p><DT><H3>Later</H3><DL><p></DL><p>\
+          <DT><H3>Outer</H3><DL><p><DT><H3>Inner</H3><DL><p></DL><p></DL><p>\
+        </DL><p></DL><p>";
+    let mut found = sidebar();
+    found.spaces.truncate(1);
+    found.spaces[0].pinned = super::html::bookmarks(html).unwrap();
+    found.spaces[0].today.clear();
+    let browser = Browser::new(None);
+    cx.update(|cx| import(&browser, &found, cx));
+    let rows = browser.spaces().last().unwrap().rows.clone();
+    assert_eq!(shape(&rows), "Later[], Later[], Outer[Inner[]]");
+    let plan = plan::plan(&found, &profile_names(), &browser.here());
+    assert_eq!(plan.counts().folders, 0, "{plan:?}");
 }
 
 #[test]
@@ -3568,7 +3725,7 @@ fn a_bookmarks_file_comes_in_once(cx: &mut TestAppContext) {
     assert_eq!(
         shape(&space.rows),
         "Mail=https://mail.example.com/, Work[Docs & Sheets=https://docs.example.com/?a=1&b=2], \
-         Other bookmarks[Café — menu=https://example.com/]"
+         Empty[], Other bookmarks[Café — menu=https://example.com/]"
     );
     view.update(cx, |view, cx| view.refresh(cx));
     view.update(cx, |view, cx| view.choose_bookmarks(cx));

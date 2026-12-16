@@ -417,7 +417,7 @@ send key tab
 send key a cmd
 send type hunter2.sync
 send key return
-expect "^browser: offer $tab save check@example.test " "A's login brought no offer to save it"
+expect "^browser: offer $tab save [0-9][0-9]*\$" "A's login brought no offer to save it"
 expect "^browser: offer $tab takes input\$" "A's offer to save the login never took input"
 send layout
 offer_at=$(sed -n "/^browser: drive $step: /,\$p" "$log" | grep '^browser: layout child' |
@@ -425,7 +425,7 @@ offer_at=$(sed -n "/^browser: drive $step: /,\$p" "$log" | grep '^browser: layou
 [ -n "$offer_at" ] || fail "A's offer card isn't over its window"
 send click $((${offer_at% *} + 56)) $((${offer_at#* } + 70))
 send key return
-expect "^browser: offer $tab answered Accept check@example.test\$" "return didn't save A's login"
+expect "^browser: offer $tab answered Accept\$" "return didn't save A's login"
 send menu Settings…
 expect '^browser: settings shown ' "Settings… didn't show A's Settings"
 settings_keyboard

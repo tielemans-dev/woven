@@ -43,6 +43,15 @@ fn help_center_whats_new_and_privacy_open_the_sites_pages(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn diagnostics_opens_locally_without_filing_a_report(cx: &mut TestAppContext) {
+    let (shell, host) = window(cx);
+    shell.update(cx, |shell, cx| shell.run(Command::Diagnostics, "menu", cx));
+    assert_eq!(host.app_asks.take(), ["diagnostics"]);
+    assert!(host.copied.take().is_empty());
+    assert!(host.opened_pages.take().is_empty());
+}
+
+#[gpui::test]
 fn copy_build_info_copies_the_builds_details(cx: &mut TestAppContext) {
     let (shell, host) = window(cx);
     let here = cx.update(|cx| BuildInfo::here(cx));

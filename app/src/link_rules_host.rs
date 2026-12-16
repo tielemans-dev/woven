@@ -45,6 +45,7 @@ pub fn save() {
     }
     if let Err(error) = std::fs::write(path(), &text) {
         log!("couldn't save the link rules: {error}");
+        return;
     }
     WRITTEN.set(text);
 }
@@ -58,7 +59,7 @@ pub fn route(url: &str) -> u64 {
             0 => "the space in front".to_string(),
             space => format!("space {space}"),
         };
-        log!("browser: link rule {rule} sends {url} to {place}");
+        log!("browser: link rule {rule} sends a link to {place}");
     }
     space
 }
@@ -66,7 +67,7 @@ pub fn route(url: &str) -> u64 {
 pub fn preview_route(url: &str, shown: u64) -> u64 {
     let routed = RULES.with_borrow(|rules| rules.preview_route(url, &users_spaces(), shown));
     if let Some((space, rule)) = routed {
-        log!("browser: link rule {rule} sends {url} to space {space}");
+        log!("browser: link rule {rule} sends a preview to space {space}");
     }
     routed.map_or(0, |(space, _)| space)
 }

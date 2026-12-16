@@ -63,6 +63,44 @@ fn land(shell: &Entity<Shell>, cx: &mut TestAppContext, spaces: Vec<Entry>) {
 }
 
 #[gpui::test]
+fn profiles_menu_visits_a_space_without_moving_the_current_one(cx: &mut TestAppContext) {
+    let (shell, host) = window(cx);
+    host.shown.take();
+    shell.update(cx, |shell, cx| {
+        shell.switch_profile(1, cx);
+        shell.switch_profile(999, cx);
+        assert!(host.shown.borrow().is_empty());
+        shell.switch_profile(2, cx);
+        assert_eq!(host.shown.take(), [3]);
+        shell.switch_profile(3, cx);
+        assert_eq!(host.shown.take(), [7]);
+        shell.private = true;
+        shell.switch_profile(2, cx);
+        shell.add_profile(cx);
+        assert!(host.shown.borrow().is_empty() && host.told.borrow().is_empty());
+    });
+    assert!(host.take_edits().is_empty());
+}
+
+#[gpui::test]
+fn adding_a_profile_opens_a_new_space_and_refuses_a_stale_dialog(cx: &mut TestAppContext) {
+    let (shell, host) = window(cx);
+    host.shown.take();
+    shell.update(cx, |shell, cx| shell.add_profile(cx));
+    let accept = host.told_action.take().unwrap();
+    cx.update(|cx| accept(vec!["Studio".into()], cx));
+    assert_eq!(host.take_edits(), ["create profile Studio"]);
+    assert_eq!(host.shown.take(), [7]);
+    shell.update(cx, |shell, cx| {
+        shell.add_profile(cx);
+        shell.set_space(3, cx);
+    });
+    let stale = host.told_action.take().unwrap();
+    cx.update(|cx| stale(vec!["Studio 2".into()], cx));
+    assert!(host.take_edits().is_empty() && host.shown.borrow().is_empty());
+}
+
+#[gpui::test]
 fn a_space_with_tabs_moves_to_another_profile_and_undo_moves_it_back(cx: &mut TestAppContext) {
     let (shell, host) = window(cx);
     shell.update(cx, |shell, cx| {

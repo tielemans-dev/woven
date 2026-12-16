@@ -51,8 +51,16 @@ expect "^browser: title $a cookie set\$" "c in the cookie page didn't set a cook
 send key r cmd
 expect "^browser: title $a cookie c cache 1\$" \
   "⌘R lost the cookie or fetched the cached script again: $(grep '^browser: title' "$log" | tail -1)"
+confirm_site_cleanup() {
+  expect '^browser: dialog confirm at ' "Clear didn't offer a confirmation"
+  expect '^browser: dialog takes input$' "the site data dialog didn't take input"
+  clear_point=$(sed -n 's/^browser: dialog confirm at //p' "$log" | tail -1)
+  send click $clear_point
+  expect '^browser: dialog confirmed$' "the site data dialog didn't accept Clear"
+}
 send menu Clear Cache and Refresh
 expect '^browser: command clear-cache-and-refresh via ui$' "Clear Cache and Refresh didn't run"
+confirm_site_cleanup
 expect "^browser: title $a cookie c cache 2\$" \
   "Clear Cache and Refresh didn't fetch the script again, or lost the cookie: $(grep '^browser: title' "$log" | tail -1)"
 send key l cmd
@@ -63,6 +71,7 @@ expect '^browser: command bar commands "clear cookies": Clear Cookies and Refres
 send key return
 expect '^browser: command clear-cookies-and-refresh via command bar$' \
   "Clear Cookies and Refresh didn't run from the command bar"
+confirm_site_cleanup
 expect "^browser: title $a cookie none cache 2\$" \
   "Clear Cookies and Refresh didn't delete the cookie, or fetched the script again: $(grep '^browser: title' "$log" | tail -1)"
 ../tools/window-screenshot.sh "$pid" "$out/clear-site.png" || fail "no window to capture"
@@ -349,26 +358,32 @@ send title
 expect '^browser: key window titled Clear two$' "the window isn't titled by the tab shown"
 maybe='\( (disabled)\)\{0,1\}'
 send menubar Edit
-expect "^browser: menu bar Edit: .*, Paste$maybe, Paste and Match Style$maybe, Paste URL as New Tab$maybe, Select All" \
+delete=""
+if [ "$(uname)" = Darwin ]; then
+  delete="Delete$maybe, "
+fi
+expect "^browser: menu bar Edit: .*, Paste$maybe, Paste and Match Style$maybe, Paste URL as New Tab$maybe, ${delete}Select All" \
   "the Edit menu has no Paste and Match Style and Paste URL as New Tab after Paste"
 send menubar View
-expect "^browser: menu bar View: \(Appearance › [^,]*, \)*Hide Sidebar$maybe, " "View doesn't name ⌘S Hide Sidebar"
+expect "^browser: menu bar View: .*, Tab Layout › Vertical Tabs (checked)$maybe, .*, Hide Sidebar$maybe, " "View doesn't name ⌘S Hide Sidebar"
 send menubar Tabs
 expect "^browser: menu bar Tabs: .*, Pin Tab$maybe, .*, Reveal Tab in Sidebar$maybe, Focus Sidebar, Clear Today" \
   "Tabs doesn't name ⌘D Pin Tab for a Today tab, or lacks Reveal Tab in Sidebar, Focus Sidebar or Clear Today"
 send menubar File
-expect "^browser: menu bar File: .*, Open Command Bar$maybe, New Profile (disabled), Close Window" \
-  "File has no New Profile after Open Command Bar, dimmed while the Space has tabs"
+expect "^browser: menu bar File: .*, Open Command Bar$maybe, New Profile…, Close Window" \
+  "File has no New Profile after Open Command Bar"
 send menubar Spaces
-expect "^browser: menu bar Spaces: New Space…$maybe, Rename Space$maybe, Change Profile › Default (checked)$maybe, Change Profile › New Profile (disabled), Next Space" \
+expect "^browser: menu bar Spaces: New Space…$maybe, Rename Space$maybe, Change Profile › Default (checked)$maybe, Change Profile › New Profile, Change Profile › Delete Profile…$maybe, Next Space" \
   "Spaces has no Change Profile after Rename Space, with the Space's profile checked"
-send menubar Archive
-expect "^browser: menu bar Archive: .*, View Archive…$maybe, " "Archive has no View Archive…"
+send menubar Profiles
+expect "^browser: menu bar Profiles: Default (checked), Edit Profiles…, Add Profile…" "Profiles has no active profile and management commands"
+send menubar History
+expect "^browser: menu bar History: Home, .*, Recently Closed › View Archive…$maybe, .*, Recently Visited, Show Full History, " "History is missing a visit or archive route"
 send menubar Window
-expect "^browser: menu bar Window: .*, Open Library…$maybe, View Downloads…" \
-  "Window has no Open Library… and View Downloads…"
+expect "^browser: menu bar Window: .*, View Downloads…$maybe, View Media…" \
+  "Window has no Downloads or Media command"
 send menubar Help
-expect "^browser: menu bar Help: Welcome to [^,]*, Help Center$maybe, What's New$maybe, Essential Keyboard Shortcuts$maybe, Report a Problem…$maybe, \(Restore Earlier Sidebar.*, \)\?Troubleshooting › Copy Build Info$maybe, Troubleshooting › Open Task Manager" \
+expect "^browser: menu bar Help: Welcome to [^,]*, Help Center$maybe, What's New$maybe, Essential Keyboard Shortcuts$maybe, Report a Problem…$maybe, \(Restore Earlier Sidebar.*, \)\?Troubleshooting › Diagnostics…$maybe, Troubleshooting › Copy Build Info$maybe, Troubleshooting › Open Task Manager" \
   "Help lacks Help Center, What's New, the shortcuts, Report a Problem… or Troubleshooting"
 help_menu=
 if [ "$(uname)" = Darwin ]; then

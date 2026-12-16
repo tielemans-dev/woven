@@ -442,11 +442,11 @@ impl AgentTool for HandOff {
             ));
             return;
         }
-        log!("browser: agent {agent} hands off {tab}: {why}");
+        log!("browser: agent {agent} hands off {tab}");
         let question = agents.next_request;
         agents.next_request += 1;
         let why = page::clip(&why, 200);
-        let wait = match is_task(&agent) {
+        let wait = match is_task(&agent) && !agents.explicit_return(&agent) {
             true => {
                 _ = reply.send(ToolResult::text(handed_off_now(tab)));
                 Waiter::Thread
@@ -454,6 +454,7 @@ impl AgentTool for HandOff {
             false => Waiter::Call(reply),
         };
         let held = Held {
+            guard: Default::default(),
             agent,
             connection,
             call: id,
@@ -464,7 +465,7 @@ impl AgentTool for HandOff {
             timer: None,
             step: Step::HandOff,
         };
-        agents.hold(tab, held);
+        agents.hold(tab, held, cx);
         agents.carry(tab, held::Event::HandOff, life, actions, cx);
     }
 }
@@ -487,6 +488,10 @@ impl AgentTool for AskForTab {
             ..
         } = called;
         let tab = self.tab;
+        if agents.held.get(&tab).is_some_and(|h|h.guard.popup() || h.agent!=*agent) {
+            _=reply.send(ToolResult::failed(tools::Kind::Yours,NOT_HELD));
+            return None;
+        }
         if let Some(why) = (agents.held.contains_key(&tab))
             .then(|| agents.off_limits(agent, tab, cx))
             .flatten()
@@ -539,7 +544,7 @@ impl AgentTool for AskForTab {
             });
             return;
         }
-        log!("browser: agent {agent} asks for {tab} back: {why}");
+        log!("browser: agent {agent} asks for {tab} back");
         let question = agents.next_request;
         agents.next_request += 1;
         let held = agents.held.get_mut(&tab).expect("held, as matched");

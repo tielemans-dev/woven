@@ -82,6 +82,17 @@ pub mod ad_block;
 pub mod address_wrap;
 pub mod agent_history;
 pub mod agents;
+pub(crate) mod local_store;
+mod local_files;
+#[cfg(target_os="macos")]
+#[path="../platform/mac/dictation.rs"]
+mod dictation;
+#[cfg(target_os = "linux")]
+#[path = "../platform/linux/dictation.rs"]
+mod dictation;
+#[cfg(target_os="macos")]
+#[path="../platform/mac/window_picker.rs"]
+mod window_picker;
 pub mod awake;
 pub mod bc_safe;
 pub mod boards;
@@ -144,6 +155,9 @@ pub mod product;
 #[cfg(test)]
 mod properties;
 pub mod recent;
+#[cfg(target_os = "linux")]
+#[path = "../platform/linux/recognition.rs"]
+pub mod recognition;
 pub mod report_problem;
 pub mod safe_start;
 pub mod selectable;

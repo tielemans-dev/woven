@@ -762,6 +762,23 @@ impl Agents {
         }
     }
 
+    pub fn protects_tab(&self, tab:u64)->bool {
+        let f=&self.in_flight;
+        self.held.contains_key(&tab)
+            ||self.tasks.handed.held.iter().any(|h|h.tab==tab)
+            ||self.tasks.handed.waiting.iter().any(|h|h.tab==tab)
+            ||f.reading.values().any(|r|r.tab==tab)
+            ||f.attached.values().any(|r|r.tab==tab)
+            ||f.closing.contains_key(&tab)
+            ||f.acting.values().any(|r|r.tab==tab)
+            ||f.describing.values().any(|r|r.tab==tab)
+            ||f.pointing.values().any(|r|r.tab==tab)
+            ||f.sending.values().any(|r|r.tab==tab)
+            ||f.putting.values().any(|r|r.act.tab==tab)
+            ||f.runs.iter().any(|r|r.tab==tab)
+            ||f.watching.values().any(|r|r.tab==Some(tab))
+    }
+
     pub fn is_handed(&self, agent: &str, tab: u64) -> bool {
         let held = &self.tasks.handed.held;
         held.iter()

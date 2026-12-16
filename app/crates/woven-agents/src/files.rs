@@ -106,6 +106,7 @@ pub enum Refused {
     Guarded,
     Needs(Tier),
     Attached,
+    ReadOnly,
     OtherNames,
     Changed,
     Gone,
@@ -128,6 +129,7 @@ pub fn decide(tier: Tier, at: At, op: Op, other_names: bool) -> Decision {
         At::Never => return Decision::Refuse(Refused::Never),
         At::Guarded => return Decision::Refuse(Refused::Guarded),
         At::Attached if !reads => return Decision::Refuse(Refused::Attached),
+        At::Folder(Row::Read) if !reads => return Decision::Refuse(Refused::ReadOnly),
         _ => {}
     }
     let Some(decided) = by_level(tier, at, op) else {
@@ -148,12 +150,7 @@ fn by_level(tier: Tier, at: At, op: Op) -> Option<Decision> {
         At::Never | At::Guarded => None,
         At::Attached => table(Place::Attached),
         At::Folder(Row::Change) => table(Place::Folder),
-        At::Folder(Row::Read) => match (op, tier) {
-            (Op::Read | Op::Search, _) => Some(Decision::Allow),
-            (_, Tier::Look) => None,
-            (_, Tier::Work) => outside(tier, op),
-            (_, Tier::Full) => table(Place::Folder),
-        },
+        At::Folder(Row::Read) => table(Place::Attached),
         At::Outside => outside(tier, op),
     }
 }
@@ -319,6 +316,10 @@ impl Never {
         self.home.join("Library")
     }
 
+    pub fn within(&self, path: &Path, root: &Path) -> bool {
+        self.fold(path).starts_with(self.fold(root))
+    }
+
     pub fn at(&self, real: &Path, folders: &[Listed], attached: Option<&Path>) -> At {
         let folded = &self.fold(real);
         let real = &key(real);
@@ -334,7 +335,7 @@ impl Never {
             return At::Never;
         }
         let folder = (folders.iter().filter(|folder| folded_in(folder.root())))
-            .max_by_key(|folder| folder.root().components().count());
+            .max_by_key(|folder| (folder.root().components().count(), folder.row == Row::Read));
         match folder {
             Some(folder) => At::Folder(folder.row),
             None if self.guarded.iter().any(|place| folded_in(place)) => At::Guarded,
@@ -729,6 +730,7 @@ pub mod words {
             Refused::Guarded => "add its folder first".into(),
             Refused::Needs(level) => format!("needs {}", level.label()),
             Refused::Attached => "attached files can only be read".into(),
+            Refused::ReadOnly => "this folder is read-only".into(),
             Refused::OtherNames => "it's linked to another file".into(),
             Refused::Gone if makes => "its folder isn't there".into(),
             Refused::Gone => "it isn't there".into(),
@@ -831,6 +833,7 @@ pub mod words {
             Refused::Attached => {
                 "Not done: an attached file is only for reading. Go on without changing it.".into()
             }
+            Refused::ReadOnly => "Not done: the user made this folder read-only. Go on without changing it.".into(),
             Refused::OtherNames => "Not done: this file also exists under another name \
                                     elsewhere, so it can only be read. Go on without changing it."
                 .into(),
@@ -1223,7 +1226,7 @@ mod tests {
             (At::Guarded, ["GGGGGGG", "GGGGGGG", "GGGGGGG"]),
             (At::Attached, ["AAaaaaa", "AAaaaaa", "AAaaaaa"]),
             (folder, ["AAwwfff", "AAAAfff", "AAAAAAA"]),
-            (read, ["AAwwfff", "AA??fff", "AAAAAAA"]),
+            (read, ["AArrrrr", "AArrrrr", "AArrrrr"]),
             (At::Outside, ["wwwwfff", "????fff", "AAAAAAA"]),
         ];
         for (at, by_tier) in cells {
@@ -1237,6 +1240,7 @@ mod tests {
                         Decision::Refuse(Refused::Never) => 'N',
                         Decision::Refuse(Refused::Guarded) => 'G',
                         Decision::Refuse(Refused::Attached) => 'a',
+                        Decision::Refuse(Refused::ReadOnly) => 'r',
                         Decision::Refuse(other) => panic!("{other:?}"),
                     })
                     .collect();
@@ -1431,6 +1435,32 @@ mod tests {
 
     #[cfg(not(windows))]
     #[test]
+    fn overlapping_folders_are_decided_by_the_deepest_and_a_tie_is_can_view() {
+        let never = on_a_mac();
+        let at = |path: &str, folders: &[Listed]| never.at(Path::new(path), folders, None);
+        let edit_above = [
+            listed("/Users/sam/code", Row::Change),
+            listed("/Users/sam/code/site", Row::Read),
+        ];
+        let (site, code) = ("/Users/sam/code/site/a.md", "/Users/sam/code/b.md");
+        assert_eq!(at(site, &edit_above), At::Folder(Row::Read));
+        assert_eq!(at(code, &edit_above), At::Folder(Row::Change));
+        let (view, edit) = (Row::Read, Row::Change);
+        for (first, second) in [
+            (("code", view), ("code", edit)),
+            (("code", edit), ("code", view)),
+            (("code", edit), ("CODE", view)),
+        ] {
+            let root = |(name, row): (&str, Row)| listed(&format!("/Users/sam/{name}"), row);
+            let both = [root(first), root(second)];
+            assert_eq!(at("/Users/sam/code/a.md", &both), At::Folder(Row::Read));
+        }
+        let sibling = [listed("/Users/sam/code", Row::Change)];
+        assert_eq!(at("/Users/sam/codebase/a.md", &sibling), At::Outside);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
     fn a_folder_is_found_by_any_case_of_its_name_where_the_disk_folds_it() {
         let never = on_a_mac();
         let folders = [
@@ -1565,6 +1595,7 @@ mod tests {
             (Refused::Needs(Tier::Work), "needs Work on pages".into()),
             (Refused::Needs(Tier::Full), "needs Full access".into()),
             (Refused::Attached, "attached files can only be read".into()),
+            (Refused::ReadOnly, "this folder is read-only".into()),
             (Refused::OtherNames, "it's linked to another file".into()),
             (Refused::Gone, "it isn't there".into()),
             (

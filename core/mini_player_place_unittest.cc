@@ -27,6 +27,17 @@ TEST(MiniPlayerPlaceTest, OneOfAnotherShapeKeepsTheCornerTheLastWasLeftAt) {
             gfx::Rect(1728 - 10 - 258, 47, 258, 194));
 }
 
+TEST(MiniPlayerPlaceTest, APositionOnAnotherDisplayDoesNotMoveTheNextPlayerThere) {
+  constexpr gfx::Rect kOther(-1440, 30, 1440, 870);
+  const gfx::Size size(320, 180);
+  EXPECT_EQ(FirstMiniPlayerPlace(size, gfx::Rect(200, 180, 320, 180), kOther),
+            gfx::Rect(-330, 40, 320, 180));
+  EXPECT_EQ(FirstMiniPlayerPlace(size, gfx::Rect(-330, 40, 320, 180), kWorkArea),
+            gfx::Rect(1398, 47, 320, 180));
+  EXPECT_EQ(FirstMiniPlayerPlace(size, gfx::Rect(-860, 80, 320, 180), kOther),
+            gfx::Rect(-860, 80, 320, 180));
+}
+
 TEST(MiniPlayerPlaceTest, ItsKeptOnTheScreen) {
   EXPECT_EQ(FirstMiniPlayerPlace(gfx::Size(345, 194), gfx::Rect(1600, 500, 345, 194), kWorkArea),
             gfx::Rect(1728 - 345, 500, 345, 194));

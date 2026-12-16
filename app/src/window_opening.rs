@@ -144,12 +144,22 @@ pub(crate) fn open_window_as(
     at: Option<bc_safe::Rect>,
     cx: &mut App,
 ) -> Option<bc_safe::Id> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if let Some(Own::Private(profile)) = own
+        && crate::temporary::reserved(profile, cx)
+    {
+        return None;
+    }
     #[cfg(not(target_os = "linux"))]
     let ui_view = unsafe { platform::host_ui_view() };
     #[cfg(target_os = "linux")]
     let ui_view = gpui_linux::new_host_window().unwrap_or(0) as usize as *mut c_void;
     let after = from.as_ref().map(|from| from.ui_view);
     let id = open_browser_window(ui_view, after, own, saved, at)?;
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if let Some(Own::Private(profile)) = own {
+        crate::temporary::private_opened(profile, id);
+    }
     if let Some(index) =
         window_frames::saved_at(from.is_none(), own.is_none() && at.is_none(), saved)
         && bc_safe::saved_window_maximized(index)
@@ -580,6 +590,19 @@ pub(crate) fn finish_opening(
         platform::host_watch_ui_keyboard(ui_keyboard_left);
         platform::host_watch_resigning_active(resigning_active);
         platform::host_watch_active(became_active);
+        #[cfg(not(target_os = "linux"))]
+        platform::host_watch_session_lock(session_locked);
+    }
+    settings::woven2::restore_mini();
+    #[cfg(any(target_os="macos",target_os="linux"))]
+    {
+        let prefs=browser::shell::quick::Preferences::load();
+        #[cfg(target_os="macos")]
+        {
+            let (text,modifier)=prefs.watcher();
+            unsafe{platform::host_selection_actions(text,modifier,text_selected,select_region);}
+        }
+        cx.set_global(prefs);
     }
     follow_reduce_motion(cx);
     if let Some((on, off)) = platform::caret_blink() {
@@ -592,7 +615,10 @@ pub(crate) fn finish_opening(
         platform::host_watch_reduce_motion(reduce_motion_changed)
     };
     #[cfg(target_os = "linux")]
-    reduce_motion::watch(cx);
+    {
+        reduce_motion::watch(cx);
+        session_lock::watch(cx);
+    }
     if let Some(view) = woven2::open_modal(cx) {
         make_room(view, Level::Popover);
     }
@@ -801,6 +827,8 @@ pub(crate) fn elevate(overlay: c_int, level: Level) {
 }
 
 pub(crate) unsafe extern "C" fn window_closed(_: *mut c_void, id: bc_safe::Id) {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    crate::temporary::closed(id);
     let (window, left) = WINDOWS.with_borrow_mut(|windows| {
         let index = windows.iter().position(|window| window.id == id);
         (index.map(|index| windows.remove(index)), windows.len())
@@ -818,6 +846,7 @@ pub(crate) unsafe extern "C" fn window_closed(_: *mut c_void, id: bc_safe::Id) {
         unsafe { platform::host_forget_window(window.ui_view) };
         woven2::closed(id);
         update_app(|cx| {
+            dialog::window_closed(id, cx);
             offer::window_closed(id, cx);
             broom_host::window_closed(id, cx);
             for child in window.children {
@@ -828,6 +857,8 @@ pub(crate) unsafe extern "C" fn window_closed(_: *mut c_void, id: bc_safe::Id) {
                     .shell
                     .update(cx, |shell, cx| shell.became_key(cx))
                     .ok();
+            } else if !bc_safe::quitting() {
+                crate::menu_bar::without_window(cx);
             }
             if browser::woven2_onboarding::is_open() {
                 browser::woven2_onboarding::bring_to_front(cx);

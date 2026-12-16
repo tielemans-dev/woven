@@ -7,6 +7,7 @@
 
 #include "base/functional/callback_forward.h"
 #include "browser_core/public/browser_core.h"
+#include "content/public/browser/weak_document_ptr.h"
 
 namespace content {
 class WebContents;
@@ -33,10 +34,9 @@ void FillSignIn(content::WebContents* contents,
                 std::string given,
                 SignInFilled filled);
 
-void EmptySignIn(content::WebContents* contents,
+void EmptySignIn(content::WeakDocumentPtr document,
                  std::vector<int64_t> fields,
                  base::OnceCallback<void(bool left)> emptied);
-
 }
 
 #endif

@@ -167,8 +167,21 @@ impl Past {
     }
 }
 
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
+pub struct Labels {
+    pub saved:bool,
+    pub listed: bool,
+    pub pinned: bool,
+    pub unread: bool,
+    pub renamed: bool,
+    pub restricted: bool,
+    pub explicit_return: bool,
+    pub project: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Record {
+    pub labels: Labels,
     pub task: Option<String>,
     pub road: Road,
     pub id: Id,
@@ -239,6 +252,7 @@ impl Kept {
         past: Option<Past>,
     ) {
         self.records.push(Record {
+            labels: Labels::default(),
             task: task.map(String::from),
             road,
             id,
@@ -265,6 +279,10 @@ impl Kept {
             profile,
             Some(under_way),
         );
+    }
+
+    pub fn saved(&self,id:&Id)->bool {
+        self.records.iter().any(|r|&r.id==id && r.labels.saved)
     }
 
     pub fn left(&self) -> Vec<(Id, Road, Past)> {
@@ -392,6 +410,14 @@ impl Kept {
             let card = text("card").and_then(CardId::parse).unwrap_or_default();
             self.hold_for(None, road, id, card, profile.unwrap_or_default(), None);
             if let Some(record) = self.records.last_mut() {
+                let mark = |key: &str| each.get(key).and_then(Value::as_bool).unwrap_or_default();
+                record.labels = Labels{
+                    explicit_return:mark("explicit_return"),
+                    saved:mark("saved") || mark("listed") || mark("pinned"),
+                    listed: mark("listed"), pinned: mark("pinned"),
+                    unread: mark("unread"), renamed: mark("renamed"), restricted:mark("restricted"),
+                    project: text("workspace").filter(|id| id.len()==32 && id.bytes().all(|b|b.is_ascii_hexdigit())).map(str::to_owned),
+                };
                 record.projects = (each.get("projects").and_then(Value::as_array).into_iter())
                     .flatten()
                     .filter_map(Value::as_str)
@@ -455,6 +481,10 @@ impl Kept {
                     row["ended"] = json!(past.at);
                     row["profile"] = json!(record.profile);
                     row["card"] = json!(record.card.as_str());
+                    for (key,on) in [("saved",record.labels.saved),("listed",record.labels.listed),("pinned",record.labels.pinned),("unread",record.labels.unread),("renamed",record.labels.renamed),("restricted",record.labels.restricted),("explicit_return",record.labels.explicit_return)] {
+                        if on { row[key]=json!(true); }
+                    }
+                    if let Some(project)=&record.labels.project { row["workspace"]=json!(project); }
                     if !record.left.is_empty() {
                         row["left"] = json!(record.left);
                     }

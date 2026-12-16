@@ -63,9 +63,23 @@ fn launch() -> Launch {
         instructions: "Work in the browser.".into(),
         tools: vec!["open_tab".into(), "finish".into()],
         wall: None,
-        reads: Vec::new(),
         pictures: Vec::new(),
     }
+}
+
+#[test]
+fn explicit_return_survives_reopening_a_cli_task(){
+    let root=profile("explicit-return").join(FOLDER);
+    let mut before=Kept::default();
+    let id=Id::new();
+    before.hold("task-1",Cli::Claude,id.clone(),"Default",STARTED);
+    before.of_mut("task-1").unwrap().labels.explicit_return=true;
+    before.write(&root);
+    let mut after=Kept::default();
+    assert!(after.read(&root));
+    after.give(&id,"task-2");
+    assert!(after.of("task-2").unwrap().labels.explicit_return);
+    std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
 }
 
 #[test]

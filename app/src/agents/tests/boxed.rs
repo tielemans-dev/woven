@@ -237,29 +237,66 @@ fn a_box_the_system_refuses_fails_the_run(cx: &mut TestAppContext) {
 #[gpui::test]
 fn where_there_is_no_box_claude_code_never_starts(cx: &mut TestAppContext) {
     let (run, boxes) = (Run::new("no-box", cx), Boxes::default());
-    (run.agents).update(cx, |agents, _| {
+    use crate::agents::task::local::RunnerAccess;
+    run.agents.update(cx, |agents, cx| {
+        agents.tasks.trust_fixture = false;
         agents.tasks.box_available = Some(Err(Unavailable::NotBuilt));
         agents.tasks.wall = Some(boxes.maker());
+        assert_eq!(agents.runner_access(Cli::Claude), RunnerAccess::Unavailable);
+        assert!(agents.runner_candidate(Cli::Claude).is_none());
+        assert!(agents.ask_agents().is_empty());
+        assert!(agents.start_task(Cli::Claude, ASKED, None, 1, Tier::Full, cx).is_none());
+        assert!(agents.tasks.tasks.is_empty());
+        assert_eq!(agents.runner_access(Cli::Agy), RunnerAccess::NeedsTrust);
     });
-    let agent = run.start(Cli::Claude, cx);
-    assert!(!ran(&run, 1), "Claude Code started with no box");
+    assert!(!ran(&run, 1));
     assert!(boxes.asked().is_empty());
-    assert_eq!(why_failed(&run, &agent, cx), "Claude couldn't start.");
-    let agy = crate::agents::wall::runs(Cli::Agy, Err(Unavailable::NotBuilt));
-    assert_eq!(agy, crate::agents::wall::Runs::Unboxed);
 }
 
 #[gpui::test]
-fn where_there_is_no_sandbox_claude_code_starts_unboxed(cx: &mut TestAppContext) {
+fn an_unboxed_command_requires_separate_revocable_trust_even_at_full_access(cx: &mut TestAppContext) {
+    use crate::agents::task::local::RunnerAccess;
     let (run, boxes) = (Run::new("no-sandbox", cx), Boxes::default());
-    (run.agents).update(cx, |agents, _| {
+    let cli = Cli::Claude;
+    run.agents.update(cx, |agents, cx| {
+        agents.tasks.trust_fixture = false;
         agents.tasks.box_available = Some(Err(Unavailable::NoSandbox));
         agents.tasks.wall = Some(boxes.maker());
+        assert_eq!(agents.runner_access(cli), RunnerAccess::NeedsTrust);
+        assert!(agents.ask_agents().is_empty());
+        assert!(agents.start_task(cli, ASKED, None, 1, Tier::Full, cx).is_none());
+        assert!(agents.tasks.tasks.is_empty());
+        assert!(!ran(&run, 1));
+        let candidate = agents.runner_candidate(cli).unwrap();
+        assert_eq!(candidate.path(), run.program);
+        assert!(!agents.trust_runner(Cli::Agy, &candidate, cx));
+        run.configs.looked.lock().unwrap().push((cli, agents.tasks.found[&cli].clone()));
+        assert!(agents.trust_runner(cli, &candidate, cx));
     });
-    run.start(Cli::Claude, cx);
+    cx.run_until_parked();
+    let agent = run.start(cli, cx);
     let (args, _) = run.ran(1);
     assert!(!boxed(&args), "{args:?}");
     assert!(boxes.asked().is_empty());
+    run.agents.update(cx, |agents, cx| {
+        assert_eq!(agents.runner_access(cli), RunnerAccess::Trusted);
+        let token = agents.task(&agent).unwrap().token().to_owned();
+        let pending = agents.tasks.trust[&cli].clone();
+        agents.look_up_assistant(cli, cx);
+        agents.revoke_runner(cli, cx);
+        assert!(!pending.active());
+        assert_ne!(token, agents.task(&agent).unwrap().token());
+        agents.set_tier(&agent, Tier::Full, cx);
+        assert!(!agents.command_allowed(cli));
+        assert!(agents.start_task(cli, ASKED, None, 1, Tier::Full, cx).is_none());
+    });
+    cx.run_until_parked();
+    run.agents.read_with(cx, |agents, _| {
+        assert!(agents.ask_agents().is_empty());
+        assert_eq!(agents.runner_access(cli), RunnerAccess::NeedsTrust);
+        assert_ne!(agents.task(&agent).unwrap().state, State::Working);
+    });
+    assert!(!ran(&run, 2));
 }
 
 fn in_use(run: &Run, cx: &mut TestAppContext) -> Vec<(String, String)> {
@@ -268,6 +305,42 @@ fn in_use(run: &Run, cx: &mut TestAppContext) -> Vec<(String, String)> {
             .map(|held| (held.folder.to_string(), held.agent.to_string()))
             .collect()
     })
+}
+
+#[gpui::test]
+fn idle_tabs_wait_for_questions_messages_and_downloads_and_skip_private_tasks(cx: &mut TestAppContext) {
+    use crate::agents::task::Queued;
+    let (run,_,id) = started("idle-tabs", Given::default(), cx);
+    let history = || run.browser.working.borrow().iter().map(|(_,working)| *working).collect::<Vec<_>>();
+    run.agents.update(cx, |a, _| {
+        let task = a.task_mut(&id).unwrap();
+        task.private = true;
+        a.sync_tab_cleanup();
+        assert!(history().is_empty());
+        a.task_mut(&id).unwrap().private = false;
+        a.sync_tab_cleanup();
+        a.sync_tab_cleanup();
+        assert_eq!(history(), [true]);
+        a.task_mut(&id).unwrap().state = State::Asking {
+            question:"Which page?".into(), answers:Vec::new(),
+        };
+        a.sync_tab_cleanup();
+        let task = a.task_mut(&id).unwrap();
+        task.state = State::Stopped;
+        task.queued.push(Queued{text:"Resume".into(),pictures:Vec::new(),pages:Vec::new()});
+        a.sync_tab_cleanup();
+        a.task_mut(&id).unwrap().queued.clear();
+        a.own_downloads.insert(99,(format!("{id}-1"),10));
+        a.sync_tab_cleanup();
+        assert_eq!(history(), [true]);
+        a.own_downloads.clear();
+        a.sync_tab_cleanup();
+        a.sync_tab_cleanup();
+        assert_eq!(history(), [true,false]);
+        a.task_mut(&id).unwrap().state = State::Working;
+        a.sync_tab_cleanup();
+        assert_eq!(history(), [true,false,true]);
+    });
 }
 
 #[gpui::test]
@@ -344,6 +417,7 @@ fn a_folders_name_is_in_ilos_line_and_nowhere_else(cx: &mut TestAppContext) {
                 tier: Tier::default(),
                 model: None,
                 effort: None,
+                speed: None,
                 pages: Vec::new(),
                 files: Picked {
                     pages: Vec::new(),
@@ -503,6 +577,7 @@ fn files_ilo_couldnt_copy_are_said_and_the_start_counts_them(cx: &mut TestAppCon
         tier: Tier::default(),
         model: None,
         effort: None,
+        speed: None,
         pages: Vec::new(),
         files: Picked {
             pages: Vec::new(),
@@ -571,6 +646,7 @@ fn a_folder_ilo_doesnt_give_starts_the_task_without_it_and_says_why(cx: &mut Tes
             tier: Tier::default(),
             model: None,
             effort: None,
+            speed: None,
             pages: Vec::new(),
             files: Picked {
                 pages: Vec::new(),

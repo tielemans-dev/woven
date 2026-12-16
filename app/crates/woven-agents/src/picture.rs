@@ -36,7 +36,7 @@ impl std::fmt::Debug for Picture {
 }
 
 impl Picture {
-    fn data(&self) -> String {
+    pub(crate) fn data(&self) -> String {
         base64::engine::general_purpose::STANDARD.encode(&self.bytes)
     }
 

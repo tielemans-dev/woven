@@ -21,6 +21,7 @@ struct Made {
     window_updating: std::cell::Cell<bool>,
     agent_spaces: RefCell<HashMap<String, u64>>,
     tabs: RefCell<Vec<(u64, u64, &'static str, &'static str)>>,
+    context: std::cell::Cell<Option<(u64, bool)>>,
     made: RefCell<Vec<(String, String)>>,
     reads: RefCell<Vec<(u64, u64)>>,
     disconnected: RefCell<Vec<String>>,
@@ -31,6 +32,7 @@ struct Made {
     checked: RefCell<Vec<String>>,
     app: RefCell<Option<gpui::AsyncApp>>,
     task_spaces: RefCell<Vec<u64>>,
+    refuse_task_space: std::cell::Cell<bool>,
     deleted: RefCell<Vec<u64>>,
     pinned: RefCell<HashSet<u64>>,
     asks: RefCell<HashSet<u64>>,
@@ -44,6 +46,7 @@ struct Made {
     splits: RefCell<Vec<Vec<u64>>>,
     muted: RefCell<Vec<(u64, bool)>>,
     paused: RefCell<Vec<String>>,
+    working: RefCell<Vec<(String, bool)>>,
     unlisted: RefCell<HashSet<u64>>,
     dropped: RefCell<Vec<u64>>,
     reworded: RefCell<Option<&'static str>>,
@@ -82,6 +85,7 @@ struct Made {
     page_tool_answers: RefCell<HashMap<String, Option<String>>>,
     page_tool_runs: RefCell<Vec<(u64, String, String)>>,
     default_browser: std::cell::Cell<bool>,
+    legacy_sign_in: std::cell::Cell<bool>,
 }
 
 impl Made {
@@ -104,6 +108,14 @@ impl Made {
 }
 
 impl Browser for Made {
+    fn document_bound_sign_in(&self) -> bool {
+        !self.legacy_sign_in.get()
+    }
+
+    fn context_tab(&self, automatic: bool) -> Option<u64> {
+        self.context.get().and_then(|(id, active)| (!automatic || active).then_some(id))
+    }
+
     fn is_default_browser(&self) -> bool {
         self.default_browser.get()
     }
@@ -334,6 +346,8 @@ impl Browser for Made {
         self.held.borrow_mut().insert(tab)
     }
 
+    fn tab_held(&self,tab:u64)->bool{self.held.borrow().contains(&tab)}
+
     fn hand_back(&self, tab: u64) -> bool {
         self.held.borrow_mut().remove(&tab)
     }
@@ -525,11 +539,16 @@ impl Browser for Made {
         self.muted.borrow_mut().push((tab, muted));
     }
 
+    fn set_working(&self, agent: &str, working: bool) {
+        self.working.borrow_mut().push((agent.into(), working));
+    }
+
     fn pause_media(&self, agent: &str) {
         self.paused.borrow_mut().push(agent.into());
     }
 
     fn make_task_space(&self, agent: &str, name: &str, from: TaskSpace, _: &mut App) -> u64 {
+        if self.refuse_task_space.get() { return 0; }
         self.task_from.borrow_mut().push(from);
         let like = match from {
             TaskSpace::ProfileOf(like) => like,
@@ -899,7 +918,7 @@ impl Clients for Configs {
         crate::agents::skill::at(&made_up_home(), kept.program, &kept.name)
     }
 
-    fn look_for_task_cli(&self, cli: crate::agents::runner::Cli) -> crate::agents::ready::Found {
+    fn look_for_task_cli(&self, cli: crate::agents::runner::Cli, _: Option<&crate::agents::ready::Trust>) -> crate::agents::ready::Found {
         self.looks.fetch_add(1, Ordering::SeqCst);
         let looked = self.looked.lock().unwrap();
         let found = looked.iter().find(|(each, _)| *each == cli);
@@ -991,6 +1010,7 @@ fn agents_running(
     let socket = address(&folder);
     let agents = cx.new(|_| Agents::new(browser, configs, path, socket, bridge));
     agents.update(cx, |agents, _| {
+        agents.tasks.trust_fixture = true;
         (agents.switches.others).store(true, std::sync::atomic::Ordering::SeqCst)
     });
     agents
@@ -1068,6 +1088,7 @@ fn stand_in_configs(
     let (browser, clients) = (Made::with_agent_space(), configs.clone());
     let bridge = vec!["/app/mcp-bridge".into()];
     let agents = cx.new(|_| Agents::new(browser, clients, None, address(&folder), bridge));
+    agents.update(cx, |agents, _| agents.tasks.trust_fixture = true);
     cx.set_global(GlobalAgents(agents.clone()));
     let looks =
         move || configs.looks.load(Ordering::SeqCst) / crate::agents::runner::Cli::ALL.len();
@@ -1161,6 +1182,14 @@ fn session_key(agents: &Entity<Agents>, agent: &str, cx: &mut TestAppContext) ->
             .map(|task| task.agent.clone())
             .unwrap_or_else(|| panic!("{agent} has no session under way"))
     })
+}
+
+fn review(agents:&Entity<Agents>,button:&str,accept:bool,cx:&mut TestAppContext){
+    let reviews=agents.read_with(cx,|v,_|v.tool_reviews(None));
+    assert_eq!(reviews.len(),1,"expected one {button} prompt");
+    assert_eq!(reviews[0].confirm,button);
+    agents.update(cx,|v,cx|v.answer_tool(reviews[0].id,accept,cx));
+    cx.run_until_parked();
 }
 
 fn give(agents: &Entity<Agents>, tier: Tier, cx: &mut TestAppContext) {
@@ -1772,6 +1801,14 @@ fn a_tab_the_user_holds_is_listed_without_its_page(cx: &mut TestAppContext) {
 
     agents.update(cx, |agents, cx| {
         agents.let_go(21, held::Event::HandBack, cx)
+    });
+    let returned = list(cx);
+    assert!(returned.contains("https://en.wikipedia.org"), "{returned}");
+    assert!(!returned.contains("Wiki") && !returned.contains("/wiki/Rust"), "{returned}");
+    agents.update(cx, |agents, cx| {
+        let url = "https://en.wikipedia.org/wiki/Rust";
+        agents.tab_state(21, url, true, true, cx);
+        agents.tab_loaded(21, url, cx);
     });
     assert!(list(cx).contains("21  Wiki  https://en.wikipedia.org/wiki/Rust"));
 }
@@ -3716,7 +3753,7 @@ fn a_names_direction_marks_dont_reach_the_refusals(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn an_order_is_refused_until_the_user_gives_full_access(cx: &mut TestAppContext) {
+fn an_order_needs_full_access_and_still_leaves_the_final_click_to_the_user(cx: &mut TestAppContext) {
     let (agents, browser, _) = connected(cx);
     let answer = call(&agents, "claude-code", "snapshot", json!({ "tab": 20 }), cx);
     page_done(&agents, &browser, answer, shop_tree(), cx);
@@ -3779,19 +3816,24 @@ fn an_order_is_refused_until_the_user_gives_full_access(cx: &mut TestAppContext)
         "click “Place order”",
         cx,
     );
-    let shown = stops(&agents, cx);
-    assert_eq!(shown.len(), 1, "{shown:?}");
-    assert_eq!(shown[0].count, 2);
+    let held = stops(&agents, cx);
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!(held[0].count, 2);
 
     give(&agents, Tier::Full, cx);
     assert!(
         stops(&agents, cx).is_empty(),
         "the raise left the refusal unsettled"
     );
-    let answer = order(cx);
-    assert_eq!(browser.pages.borrow().last().unwrap().3, 51);
-    let clicked = page_done(&agents, &browser, answer, shop_tree(), cx);
-    assert!(clicked.text.starts_with("Clicked button “Place order”."));
+    let answer=order(cx);
+    assert!(answer.try_recv().is_err());
+    review(&agents,"Review on page",true,cx);
+    assert_eq!(browser.pages.borrow().len(),pages);
+    assert!(browser.held.borrow().contains(&20));
+    assert!(shown(&agents,cx).unwrap().why.contains("Nothing was submitted"));
+    agents.update(cx,|v,cx|v.hand_back(20,cx));
+    assert!(!answer.try_recv().unwrap().text.contains("Clicked"));
+    assert_eq!(browser.pages.borrow().len(),pages);
 }
 
 #[test]
@@ -3876,12 +3918,18 @@ fn only_the_model_menus_click_picks_a_threads_model() {
         }
     }
     made.sort();
-    assert_eq!(made.len(), 2, "{made:#?}");
-    assert!(
-        made[0].starts_with("agents/task.rs: TaskAction::PickModel(on, id) =>"),
-        "{made:#?}"
-    );
-    assert!(made[1].starts_with("woven2_thread.rs: "), "{made:#?}");
+    assert_eq!(made.len(), 4, "{made:#?}");
+    assert!(made[0].starts_with("agents/task.rs: TaskAction::PickModel(..)"),"{made:#?}");
+    assert!(made[1].starts_with("agents/task.rs: TaskAction::PickModel(on, id) =>"),"{made:#?}");
+    assert!(made[2].starts_with("shell/ask/review.rs: "),"{made:#?}");
+    assert!(made[3].starts_with("woven2_thread.rs: "), "{made:#?}");
+    let review = std::fs::read_to_string(src.join("shell/ask/review.rs")).unwrap();
+    let pre=&review[..review.find("TaskAction::PickModel(").unwrap()];
+    let handler=&pre[pre.rfind("fn ").unwrap()..];
+    assert!(handler.starts_with("fn switch_model(") && handler.contains("self.review.switch.take()")
+        && handler.contains("can_edit_model") && handler.contains("task_in_profile"));
+    assert_eq!(review.matches(".switch_model(").count(),1);
+    assert!(pre.contains("ask-switch\""));
     let thread = std::fs::read_to_string(src.join("woven2_thread.rs")).unwrap();
     let at = thread.find("TaskAction::PickModel(").unwrap();
     let routed = thread[..at]
@@ -3953,7 +4001,7 @@ fn every_tool_and_step_is_in_one_class() {
         "sort_tabs_by_site",
         crate::agents::keep::GIVE_TO_USER,
     ];
-    const ASKS: [&str; 4] = ["hand_off", "upload", "ask_for_tab", "ask"];
+    const ASKS: [&str; 5] = ["hand_off", "upload", "edit_file", "ask_for_tab", "ask"];
     const ENDS: [&str; 3] = ["done", "title", "finish"];
     let classes: [&[&str]; 5] = [&READS, &ACTS_ON, &ARRANGES, &ASKS, &ENDS];
     let mut every: Vec<String> = ["claude-code", "task-1"]
@@ -4140,11 +4188,18 @@ fn a_site_set_to_never_is_refused_at_every_tier_until_revoked(cx: &mut TestAppCo
         );
     }
     let answer = call(&agents, "claude-code", "snapshot", json!({ "tab": 20 }), cx);
-    assert!(!page_done(&agents, &browser, answer, shop_tree(), cx).error);
-
+    assert!(answer.try_recv().unwrap().error);
+    assert_eq!(browser.pages.borrow().len(), pages);
+    let list = call(&agents, "claude-code", "list_tabs", json!({}), cx).try_recv().unwrap();
+    assert!(!list.text.contains("Example Domain"));
+    assert!(!list.text.contains("example.com"));
+    let open = call(&agents, "claude-code", "open_tab", json!({"url":"https://example.com/"}), cx);
+    assert!(open.try_recv().unwrap().error);
     agents.update(cx, |agents, cx| {
         agents.revoke("claude-code", Some("example.com"), cx)
     });
+    let answer = call(&agents, "claude-code", "snapshot", json!({ "tab": 20 }), cx);
+    assert!(!page_done(&agents, &browser, answer, shop_tree(), cx).error);
     give(&agents, Tier::Look, cx);
     refused(
         &agents,
@@ -5011,19 +5066,29 @@ fn a_step_thats_no_click_whose_tab_closed_as_its_page_went_on_to_http_is_told_it
 ) {
     let (agents, browser, _) = connected(cx);
     let snapshot = call(&agents, "claude-code", "snapshot", json!({ "tab": 20 }), cx);
-    let outline = page_done(&agents, &browser, snapshot, size_picker(false, 1), cx).text;
-    let size = outline.split("combobox \"Size\" [").nth(1).unwrap();
-    let size = size.split(']').next().unwrap();
+    let tree = focusing(vec![
+        json!({"nodeId":"1", "role":{"value":"RootWebArea"}, "childIds":["2","3"]}),
+        json!({"nodeId":"2", "role":{"value":"searchbox"}, "name":{"value":"Search"}, "backendDOMNodeId":20}),
+        json!({"nodeId":"3", "role":{"value":"combobox"}, "name":{"value":"Size"}, "backendDOMNodeId":30}),
+    ], None);
+    page_done(&agents, &browser, snapshot, tree, cx);
+    let (search, size) = agents.read_with(cx, |v, _| {
+        let refs = &v.refs[&20];
+        let name = |node| format!("e{}", refs.number(node).unwrap());
+        (name(20), name(30))
+    });
     let steps = [
         ("press_key", json!({ "tab": 20, "key": "Tab" })),
         (
             "type",
-            json!({ "tab": 20, "ref": size, "text": "M", "submit": true }),
+            json!({ "tab": 20, "ref": search, "text": "shirt", "submit": true }),
         ),
         ("select", json!({ "tab": 20, "ref": size, "option": "M" })),
     ];
     for (tool, arguments) in steps {
+        let before = browser.pages.borrow().len();
         let answer = call(&agents, "claude-code", tool, arguments, cx);
+        assert_eq!(browser.pages.borrow().len(), before + 1, "{tool}");
         let request = browser.pages.borrow().last().unwrap().1;
         let closed = json!({ "closed": "not_secure" }).to_string();
         agents.update(cx, |agents, cx| {
@@ -5933,7 +5998,11 @@ fn a_tab_the_user_had_stays_until_discarded(cx: &mut TestAppContext) {
     assert_eq!(*browser.closes.borrow(), [(30, false), (30, false)]);
 
     give(&agents, Tier::Full, cx);
-    let closed = close_30(&agents, &browser, true, cx);
+    let answer=call(&agents,"claude-code","close_tab",json!({"tab":30,"discard":true}),cx);
+    page_answers(&agents,&browser,30,Closed::Asks,cx);
+    assert!(answer.try_recv().is_err());
+    review(&agents,"Discard changes",true,cx);
+    let closed=answer.try_recv().unwrap();
     assert_eq!(closed.text, "Closed tab 30 without saving.");
     assert!(browser.tabs.borrow().iter().all(|tab| tab.0 != 30));
     let entry = log(&agents, "claude-code", cx).remove(0);
@@ -6433,7 +6502,9 @@ fn a_page_the_user_gave_showing_its_dialog_is_discarded_only_at_full_access(
         cx,
     );
     cx.run_until_parked();
-    let closed = closed.recv().unwrap();
+    assert!(closed.try_recv().is_err());
+    review(&agents,"Discard changes",true,cx);
+    let closed=closed.try_recv().unwrap();
     assert_eq!(closed.text, "Closed tab 10 without saving.");
     assert_eq!(*browser.closes.borrow(), [(10, true)]);
 }
@@ -6644,7 +6715,9 @@ fn discarding_a_page_the_user_gave_needs_full_access(cx: &mut TestAppContext) {
     give(&agents, Tier::Full, cx);
     let closed = call(&agents, "claude-code", "close_tab", discard, cx);
     page_answers(&agents, &browser, 10, Closed::Asks, cx);
-    let closed = closed.recv().unwrap();
+    assert!(closed.try_recv().is_err());
+    review(&agents,"Discard changes",true,cx);
+    let closed=closed.try_recv().unwrap();
     assert_eq!(closed.text, "Closed tab 10 without saving.");
     assert!(browser.tabs.borrow().iter().all(|tab| tab.0 != 10));
     let entry = log(&agents, "claude-code", cx).remove(0);
@@ -7644,7 +7717,11 @@ mod requests {
 
         give(&agents, Tier::Full, cx);
         let answer = call(&agents, "claude-code", "request", changes, cx);
-        assert_eq!(shown(&agents, cx), None, "a change asked");
+        assert_eq!(sent(&browser).len(),1,"a request started before approval");
+        let reviews=agents.read_with(cx,|v,_|v.tool_reviews(None));
+        assert_eq!(reviews.len(),1);
+        for term in ["Milk","DELETE","POST","/api/items/7","GET"]{assert!(reviews[0].detail.contains(term));}
+        review(&agents,"Send once",true,cx);
         for status in [200, 201, 204] {
             answered(&agents, &browser, status, "", cx);
         }
@@ -7657,6 +7734,64 @@ mod requests {
         ];
         assert_eq!(lines, expected);
         assert_eq!(browser.requests.borrow()[2].2.body, r#"{"title":"Milk"}"#);
+    }
+
+    #[gpui::test]
+    fn read_batches_drop_all_results_and_stop_sending_when_the_grant_is_revoked(cx:&mut TestAppContext){
+        let (a,b,_)=connected(cx);
+        let host=site("https://www.example.com/");
+        a.update(cx,|v,_|{v.grants.entry("claude-code".into()).or_default().insert(host.clone(),true);});
+        let read=json!({"tab":20,"requests":[{"method":"GET","path":"/one"},{"method":"GET","path":"/two"},{"method":"GET","path":"/three"}]});
+        let answer=call(&a,"claude-code","request",read,cx);
+        answered(&a,&b,200,r#"{"title":"first private value"}"#,cx);
+        assert_eq!(sent(&b).len(),2);
+        a.update(cx,|v,cx|v.revoke("claude-code",Some(&host),cx));
+        answered(&a,&b,200,r#"{"title":"second private value"}"#,cx);
+        assert_eq!(sent(&b).len(),2);
+        let result=answer.try_recv().unwrap();
+        assert!(result.error && !result.text.contains("private value"));
+        assert!(answer.try_recv().is_err());
+    }
+
+    #[gpui::test]
+    fn a_read_rechecks_its_page_on_reply_even_without_a_navigation_event(cx:&mut TestAppContext){
+        let (a,b,_)=connected(cx);
+        let read=json!({"tab":20,"requests":[{"method":"GET","path":"/one"},{"method":"GET","path":"/two"}]});
+        let answer=call(&a,"claude-code","request",read,cx);
+        b.tabs.borrow_mut().iter_mut().find(|t|t.0==20).unwrap().3="https://www.example.com/moved";
+        answered(&a,&b,200,r#"{"title":"private value"}"#,cx);
+        let result=answer.try_recv().unwrap();
+        assert!(result.error && !result.text.contains("private value"));
+        assert_eq!(sent(&b).len(),1);
+    }
+
+    #[gpui::test]
+    fn consent_is_scoped_to_the_origin_and_stops_a_batch_if_the_page_moves(cx:&mut TestAppContext){
+        let (agents,browser,_)=connected(cx);
+        let change=json!({"tab":20,"requests":[{"method":"POST","path":"/draft","body":{"body":"Hello"},"what":"Create the draft."},{"method":"POST","path":"/final","body":{"body":"Hello"},"what":"Send it."}]});
+        let read=call(&agents,"claude-code","snapshot",json!({"tab":20}),cx);
+        assert!(!page_done(&agents,&browser,read,shop_tree(),cx).error);
+        let key=session_key(&agents,"claude-code",cx);
+        agents.update(cx,|a,cx|{
+            a.allow_site(&key,"example.com",cx);
+            assert!(a.grants("claude-code").is_empty());
+            a.grants.entry("claude-code".into()).or_default().insert("example.com".into(),true);
+        });
+        let attempt=||change.clone();
+        let without=call(&agents,"claude-code","request",attempt(),cx);
+        assert!(without.try_recv().unwrap().error);
+        give(&agents,Tier::Full,cx);
+        let first=call(&agents,"claude-code","request",attempt(),cx);
+        review(&agents,"Send once",false,cx);
+        assert!(first.try_recv().unwrap().error);
+        let next=call(&agents,"claude-code","request",attempt(),cx);
+        assert!(browser.requests.borrow().is_empty());
+        review(&agents,"Send once",true,cx);
+        assert_eq!(sent(&browser),["POST https://www.example.com/draft"]);
+        agents.update(cx,|a,cx|a.tab_state(20,"https://www.example.com/",true,true,cx));
+        answered(&agents,&browser,200,"{}",cx);
+        assert!(next.try_recv().unwrap().error);
+        assert_eq!(sent(&browser).len(),1);
     }
 
     #[gpui::test]
@@ -8597,6 +8732,408 @@ mod tasks {
         );
     }
 
+    fn desktop_step(cx:&mut TestAppContext) -> (Entity<Agents>, Rc<Made>, String) {
+        let (agents,browser)=ready(None,cx);
+        let id=start(&agents,"Check availability",cx);
+        let space=agents.update(cx,|a,_|{
+            a.require_explicit_return(&id);
+            let task=a.task_mut(&id).unwrap();
+            task.state=State::Working;
+            task.space
+        });
+        browser.tabs.borrow_mut().extend([(31,space,"Sign in","https://example.com/login"),(32,space,"Menu","https://example.com/menu")]);
+        (agents,browser,id)
+    }
+
+
+    #[gpui::test]
+    fn desktop_preview_only_discloses_the_selected_address_and_resets_on_reload(cx: &mut TestAppContext) {
+        let (agents, browser, id) = desktop_step(cx);
+        agents.update(cx, |a, cx| {
+            a.current.insert((id.clone(), 0), 32);
+            let page = a.private_tab(&id, 1, Some(32), cx).unwrap();
+            let other = a.private_tab(&id, 1, Some(31), cx).unwrap();
+            assert!(a.preview_address(&other, cx).is_none());
+            assert_eq!(a.preview_address(&page, cx).as_deref(), Some("https://example.com/menu"));
+            assert!(a.begin_preview(&page, 100, cx));
+            a.tab_state(32, "https://example.com/menu", true, true, cx);
+            assert!(!a.preview_current(&page, 100, cx));
+            browser.tabs.borrow_mut().iter_mut().find(|t| t.0 == 32).unwrap().3 = "https://example.com/menu?next=1#notes";
+            assert!(a.preview_address(&page, cx).is_none());
+            let next = a.private_tab(&id, 1, Some(32), cx).unwrap();
+            assert_eq!(a.preview_address(&next, cx).as_deref(), Some("https://example.com/menu?next=1#notes"));
+            a.current.insert((id.clone(), 0), 31);
+            assert!(a.preview_address(&next, cx).is_none());
+            let held = a.take_tab(&other, 1, cx).unwrap();
+            assert!(a.preview_address(&held, cx).is_none());
+            assert!(a.preview_address(&other, cx).is_none());
+            a.current.insert((id.clone(), 0), 32);
+            assert!(a.preview_address(&next, cx).is_none());
+        });
+    }
+
+    #[gpui::test]
+    fn desktop_preview_tracks_the_selected_tab_and_one_window_until_the_page_changes(cx: &mut TestAppContext) {
+        let (agents, browser, id) = desktop_step(cx);
+        browser.profiles.borrow_mut().push((555, "Other"));
+        browser.profile_list.borrow_mut().extend([(1, "Default", "Home"), (555, "Other", "Work")]);
+        agents.update(cx, |a, cx| {
+            assert!(a.private_tab(&id, 555, Some(31), cx).is_none());
+            a.current.insert((id.clone(), 0), 32);
+            let page = a.private_tab(&id, 1, Some(32), cx).unwrap();
+            assert!(a.begin_preview(&page, 100, cx));
+            assert!(!a.begin_preview(&page, 101, cx));
+            a.end_preview(&id, 32, 101);
+            assert!(a.preview_current(&page, 100, cx));
+            assert!(!a.preview_current(&page, 101, cx));
+            a.task_mut(&id).unwrap().state = State::Stopped;
+            let conversation = a.conversation(&id, cx).unwrap();
+            assert_eq!(a.current_task_tab(&conversation), Some(32));
+            assert!(a.preview_current(&page, 100, cx));
+            assert!(a.pointer_allowed(32, cx));
+            browser.tabs.borrow_mut().iter_mut().find(|t| t.0 == 32).unwrap().3 = "https://example.com/other";
+            assert!(!a.preview_current(&page, 100, cx));
+            a.end_preview(&id, 32, 100);
+            let next = a.private_tab(&id, 1, Some(32), cx).unwrap();
+            assert!(!a.begin_preview(&page, 100, cx));
+            assert!(a.begin_preview(&next, 101, cx));
+            a.set_profile_allowed(profiles::THREADS, "Default", false, cx);
+            assert!(!a.preview_current(&next, 101, cx));
+            a.end_preview(&id, 32, 101);
+            assert!(!a.begin_preview(&next, 101, cx));
+        });
+    }
+
+    #[gpui::test]
+    fn desktop_preview_ends_without_another_draw_when_its_tab_changes(cx: &mut TestAppContext) {
+        let (agents, browser, id) = desktop_step(cx);
+        agents.update(cx, |a, cx| {
+            a.task_mut(&id).unwrap().state = State::Stopped;
+            let space = a.task(&id).unwrap().space;
+            let stopped = Rc::new(std::cell::Cell::new(0));
+            for reason in 0..5 {
+                let page = a.private_tab(&id, 1, Some(32), cx).unwrap();
+                let count = stopped.clone();
+                assert!(a.show_preview(&page, 100, move || count.set(count.get() + 1), cx));
+                assert_eq!(browser.working.borrow().last(), Some(&(id.clone(), true)));
+                a.tab_at(32, "https://example.com/menu", cx);
+                a.space_changed(space, cx);
+                assert!(a.preview_current(&page, 100, cx));
+                match reason {
+                    0 => a.tab_at(32, "https://example.com/redirect", cx),
+                    1 => {
+                        a.page_dialog(32, Some(super::DialogKind::SignIn), "Private", cx);
+                        a.page_dialog(32, None, "", cx);
+                    }
+                    2 => a.tab_state(32, "https://example.com/menu", false, false, cx),
+                    3 => {
+                        let tab = browser.tabs.borrow_mut().pop().unwrap();
+                        a.space_changed(space, cx);
+                        browser.tabs.borrow_mut().push(tab);
+                    }
+                    _ => a.tab_closed(32, cx),
+                }
+                assert_eq!(stopped.get(), reason + 1);
+                assert_eq!(browser.working.borrow().last(), Some(&(id.clone(), false)));
+                assert!(!a.preview_current(&page, 100, cx));
+                a.end_preview(&id, 32, 100);
+                assert_eq!(stopped.get(), reason + 1);
+            }
+        });
+    }
+
+    #[gpui::test]
+    fn desktop_preview_blocks_private_spaces_fenced_pages_and_any_active_handoff(cx: &mut TestAppContext) {
+        let (agents, browser, id) = desktop_step(cx);
+        agents.update(cx, |a, cx| {
+            let page = a.private_tab(&id, 1, Some(32), cx).unwrap();
+            let space = a.task(&id).unwrap().space;
+            browser.private.borrow_mut().push(space);
+            assert!(!a.begin_preview(&page, 100, cx));
+            assert!(!a.pointer_allowed(32, cx));
+            browser.private.borrow_mut().retain(|id| *id != space);
+            assert!(a.begin_preview(&page, 100, cx));
+        });
+        let answer = call(&agents, &id, "hand_off", json!({"tab":31,"reason":"Confirm"}), cx);
+        agents.update(cx, |a, cx| {
+            let page = a.private_tab(&id, 1, Some(32), cx).unwrap();
+            assert!(!a.preview_current(&page, 100, cx));
+            assert!(!a.pointer_allowed(31, cx));
+            a.end_preview(&id, 32, 100);
+            assert!(!a.begin_preview(&page, 100, cx));
+            let held = a.private_tab(&id, 1, Some(31), cx).unwrap();
+            assert!(!a.begin_preview(&held, 100, cx));
+            assert!(a.resolve_tab(&held, 1, false, cx).is_ok());
+            a.fence("Default", "https://example.com", cx);
+            assert!(!a.begin_preview(&page, 100, cx));
+            assert!(!a.pointer_allowed(32, cx));
+        });
+        assert!(answer.try_recv().is_ok());
+    }
+
+    #[gpui::test]
+    fn desktop_step_rechecks_the_request_profile_and_current_document(cx:&mut TestAppContext){
+        let (agents,browser,id)=desktop_step(cx);
+        browser.profiles.borrow_mut().push((555,"Different"));
+        let answer=call(&agents,&id,"hand_off",json!({"reason":"Sign in","tab":31}),cx);
+        agents.update(cx,|a,cx|{
+            let first=a.private_tab(&id,1,None,cx).unwrap();
+            assert!(a.private_tab(&id,555,None,cx).is_none());
+            assert!(a.resolve_tab(&first,555,true,cx).is_err());
+            assert!(!a.private_tab(&id,1,Some(32),cx).unwrap().protected());
+            a.held_page(31,HeldPage{document:1,one_time_code:true,..Default::default()},cx);
+            let blocked=a.private_tab(&id,1,None,cx).unwrap();
+            assert!(a.resolve_tab(&blocked,1,true,cx).is_err());
+            a.held_page(31,HeldPage{document:2,..Default::default()},cx);
+            assert!(a.resolve_tab(&first,1,true,cx).is_err());
+            let still_here=a.private_tab(&id,1,None,cx).unwrap();
+            browser.tabs.borrow_mut().iter_mut().find(|t|t.0==31).unwrap().3="https://example.com/next?ticket=a#b";
+            assert!(a.resolve_tab(&still_here,1,true,cx).is_err());
+            let token=a.private_tab(&id,1,None,cx).unwrap();
+            assert_eq!(token.origin.as_deref(),Some("https://example.com"));
+            a.tab_state(31,"https://example.com/next?ticket=a#b",true,true,cx);
+            assert!(a.resolve_tab(&token,1,true,cx).is_err());
+            let loading=a.private_tab(&id,1,None,cx).unwrap();
+            assert!(a.resolve_tab(&loading,1,true,cx).is_err());
+            a.tab_state(31,"https://example.com/next?ticket=a#b",false,true,cx);
+            a.fence("Default","https://example.com",cx);
+            let fenced=a.private_tab(&id,1,None,cx).unwrap();
+            assert!(fenced.blocked.is_some());
+            assert!(a.resolve_tab(&fenced,1,true,cx).is_err());
+            browser.tabs.borrow_mut().iter_mut().find(|t|t.0==31).unwrap().3="chrome://settings";
+            let settings=a.private_tab(&id,1,None,cx).unwrap();
+            assert!(settings.origin.is_none());
+            assert!(a.resolve_tab(&settings,1,true,cx).is_err());
+            assert!(answer.try_recv().is_err());
+            a.tab_closed(31,cx);
+            assert!(a.private_tab(&id,1,None,cx).is_none());
+            assert!(a.resolve_tab(&settings,1,false,cx).is_err());
+        });
+        assert_eq!(answer.try_recv().unwrap(),answer_of(31,held::Event::Closed));
+    }
+
+    #[gpui::test]
+    fn desktop_step_takes_an_active_tab_and_cancels_only_its_read(cx:&mut TestAppContext){
+        let (agents,browser,id)=desktop_step(cx);
+        let read=call(&agents,&id,"snapshot",json!({"tab":31}),cx);
+        assert!(read.try_recv().is_err());
+        agents.update(cx,|a,cx|{
+            let available=a.private_tab(&id,1,Some(31),cx).unwrap();
+            let held=a.take_tab(&available,1,cx).unwrap();
+            assert!(held.protected() && !held.waiting);
+            assert!(a.take_tab(&available,1,cx).is_err());
+            assert!(!a.keeps_picture(31,cx));
+            assert!(a.keeps_picture(32,cx));
+            assert!(browser.held.borrow().contains(&31));
+            assert!(read.try_recv().unwrap().error);
+            assert!(a.resolve_tab(&held,1,false,cx).is_err());
+            a.resolve_tab(&held,1,true,cx).unwrap();
+            assert!(!a.keeps_picture(31,cx));
+            let take=a.private_tab(&id,1,Some(31),cx).unwrap();
+            let newer=a.take_tab(&take,1,cx).unwrap();
+            assert!(a.resolve_tab(&held,1,true,cx).is_err());
+            assert!(a.resolve_tab(&newer,1,true,cx).is_ok());
+            browser.held.borrow_mut().insert(31);
+            a.session_ended(&id,31,"passkey",cx);
+            let passkey=a.private_tab(&id,1,None,cx).unwrap();
+            assert!(!passkey.waiting);
+            assert!(a.resolve_tab(&passkey,1,true,cx).is_ok());
+            assert!(!browser.held.borrow().contains(&31));
+        });
+    }
+
+    #[gpui::test]
+    fn desktop_step_popup_stays_private_after_decline_and_close(cx:&mut TestAppContext){
+        let (agents,browser,id)=desktop_step(cx);
+        let reply=call(&agents,&id,"hand_off",json!({"reason":"Sign in","tab":31}),cx);
+        agents.update(cx,|a,cx|{
+            let first=a.private_tab(&id,1,None,cx).unwrap();
+            a.tab_opened(32,31,cx);
+            a.tab_opened(32,31,cx);
+            assert!(browser.held.borrow().contains(&32));
+            a.tab_state(32,"https://example.com/menu",true,true,cx);
+            a.tab_loaded(32,"https://example.com/menu",cx);
+            assert!(!a.keeps_picture(32,cx));
+            let child=a.private_tab(&id,1,Some(32),cx).unwrap();
+            assert!(child.popup);
+            assert!(a.resolve_tab(&child,1,true,cx).is_err());
+            assert!(a.resolve_tab(&first,1,true,cx).is_err());
+            let parent=a.private_tab(&id,1,None,cx).unwrap();
+            assert_eq!(parent.child,Some(32));
+            assert!(a.resolve_tab(&parent,1,true,cx).is_err());
+            a.resolve_tab(&parent,1,false,cx).unwrap();
+            assert!(a.may_act(&id,32,"snapshot",cx).is_err());
+            assert!(a.tabs_listed(&id,cx).iter().all(|t|t.url.is_empty()));
+            a.tab_closed(31,cx);
+            let leftover=a.private_tab(&id,1,None,cx).unwrap();
+            assert_eq!(leftover.tab,32);
+            assert!(a.resolve_tab(&leftover,1,true,cx).is_err());
+            assert!(a.close_popup(&leftover,1,cx).is_ok());
+            a.tab_closed(32,cx);
+            assert!(a.private_tab(&id,1,None,cx).is_none());
+        });
+        assert_eq!(reply.try_recv().unwrap(),answer_of(31,held::Event::NotNow));
+    }
+
+    #[gpui::test]
+    fn desktop_step_keeps_nested_popups_private_if_the_middle_tab_closes(cx:&mut TestAppContext){
+        let (agents,browser,id)=desktop_step(cx);
+        let reply=call(&agents,&id,"hand_off",json!({"reason":"Sign in","tab":31}),cx);
+        agents.update(cx,|a,cx|{
+            let space=a.task(&id).unwrap().space;
+            browser.tabs.borrow_mut().push((33,space,"Secret title","https://secret.invalid/ticket?proof=value"));
+            a.tab_opened(32,31,cx);
+            a.tab_opened(33,32,cx);
+            let root=a.private_tab(&id,1,Some(31),cx).unwrap();
+            let popup=a.private_tab(&id,1,Some(32),cx).unwrap();
+            assert_eq!(root.child,Some(32));
+            assert_eq!(popup.child,Some(33));
+            assert!(a.close_popup(&popup,1,cx).is_err());
+            a.tab_closed(32,cx);
+            let current=a.private_tab(&id,1,Some(31),cx).unwrap();
+            assert_eq!(current.child,Some(33));
+            assert!(a.resolve_tab(&current,1,true,cx).is_err());
+            assert!(a.resolve_tab(&root,1,true,cx).is_err());
+        });
+        let ask=call(&agents,&id,"ask_for_tab",json!({"tab":33,"reason":"Let me in"}),cx);
+        assert!(ask.try_recv().unwrap().error);
+        agents.update(cx,|a,cx|{
+            let nested=a.private_tab(&id,1,Some(33),cx).unwrap();
+            assert!(!nested.waiting && nested.popup);
+            assert!(a.log.iter().all(|e|!e.site.contains("secret.invalid")));
+            assert!(a.may_act(&id,33,"snapshot",cx).is_err());
+            a.close_popup(&nested,1,cx).unwrap();
+            a.tab_closed(33,cx);
+            let parent=a.private_tab(&id,1,Some(31),cx).unwrap();
+            assert!(parent.child.is_none());
+            a.resolve_tab(&parent,1,true,cx).unwrap();
+        });
+        assert_eq!(reply.try_recv().unwrap(),answer_of(31,held::Event::HandBack));
+    }
+
+    #[gpui::test]
+    fn desktop_step_stopping_requires_new_consent_and_history_omits_held_pages(cx:&mut TestAppContext){
+        let (agents,browser,id)=desktop_step(cx);
+        agents.update(cx,|a,cx|{
+            let start=a.private_tab(&id,1,Some(31),cx).unwrap();
+            let running=a.take_tab(&start,1,cx).unwrap();
+            assert!(!running.inactive);
+            let task=a.task_mut(&id).unwrap();
+            task.state=State::Stopped;
+            task.ended=Some(std::time::SystemTime::now());
+            task.kept=None;
+            browser.tabs.borrow_mut().iter_mut().find(|t|t.0==31).unwrap().3="https://example.com/hidden?ticket=hidden";
+            let record=a.take_ended(cx).pop().unwrap().1;
+            assert_eq!(record.pages,vec![("Menu".into(),"https://example.com/menu".into())]);
+            let stopped=a.private_tab(&id,1,None,cx).unwrap();
+            assert!(stopped.inactive);
+            assert!(a.resolve_tab(&running,1,true,cx).is_err());
+            assert!(a.resolve_tab(&stopped,1,true,cx).is_err());
+            assert!(browser.held.borrow().contains(&31));
+            a.page_dialog(31,Some(DialogKind::Alert),"private alert",cx);
+            assert!(a.allow_when_resumed(&stopped,1,cx).is_err());
+            let prompt=a.private_tab(&id,1,None,cx).unwrap();
+            assert!(prompt.blocked.is_some());
+            a.page_dialog(31,None,"",cx);
+            let reviewed=a.private_tab(&id,1,None,cx).unwrap();
+            assert!(reviewed.blocked.is_none());
+            a.allow_when_resumed(&reviewed,1,cx).unwrap();
+            assert_eq!(a.task(&id).unwrap().state,State::Stopped);
+            assert!(!browser.held.borrow().contains(&31));
+            assert!(a.allow_when_resumed(&reviewed,1,cx).is_err());
+            let page=a.for_tool(a.browser.tab(31,cx));
+            assert_eq!(&*page.url,"https://example.com");
+            assert!(!page.title.contains("Sign in"));
+        });
+    }
+
+    #[gpui::test]
+    fn a_desktop_task_waits_for_explicit_return_after_sign_in(cx:&mut TestAppContext){
+        let (agents,browser)=ready(None,cx);
+        let id=start(&agents,"Check availability",cx);
+        let space=agents.update(cx,|a,_|{
+            a.require_explicit_return(&id);
+            let task=a.task_mut(&id).unwrap();
+            task.state=State::Working;
+            task.space
+        });
+        browser.tabs.borrow_mut().push((31,space,"Sign in","https://example.com/login"));
+        let waiting=call(&agents,&id,"hand_off",json!({"reason":"Sign in, please.","tab":31}),cx);
+        assert!(waiting.try_recv().is_err());
+        agents.update(cx,|a,cx|{
+            assert!(!a.keeps_picture(31,cx));
+            a.held_page(31,HeldPage{document:1,password:true,..Default::default()},cx);
+            a.held_page(31,HeldPage{document:2,..Default::default()},cx);
+            a.tab_loaded(31,"https://example.com/welcome",cx);
+            a.reply(&id,"Just a draft",cx);
+            assert!(a.send_from_composer(&id,"Still a draft","",Vec::new(),false,cx).is_err());
+            assert_eq!(a.question().unwrap().tab,31);
+            assert!(browser.held.borrow().contains(&31));
+            assert!(waiting.try_recv().is_err());
+            let token=a.private_tab(&id,1,None,cx).unwrap();
+            a.hand_back(31,cx);
+            assert!(waiting.try_recv().is_err());
+            assert!(a.resolve_tab(&token,1,true,cx).is_ok());
+            assert!(a.resolve_tab(&token,1,true,cx).is_err());
+        });
+        assert_eq!(waiting.try_recv().unwrap(),answer_of(31,held::Event::HandBack));
+        assert!(!browser.held.borrow().contains(&31));
+        let timed=call(&agents,&id,"hand_off",json!({"reason":"Verify, please.","tab":31}),cx);
+        agents.update(cx,|a,cx|{
+            a.let_go(31,held::Event::Timer,cx);
+            a.held_page(31,HeldPage::default(),cx);
+            a.reply(&id,"Leave this private",cx);
+            a.hand_back(31,cx);
+            assert!(!a.keeps_picture(31,cx));
+        });
+        assert_eq!(timed.try_recv().unwrap(),answer_of(31,held::Event::Timer));
+        assert!(browser.held.borrow().contains(&31));
+        agents.update(cx,|a,cx|{
+            let control=a.private_tab(&id,1,None,cx).unwrap();
+            assert!(!control.waiting);
+            assert!(control.inactive);
+            assert!(a.resolve_tab(&control,1,true,cx).is_err());
+            assert!(a.allow_when_resumed(&control,1,cx).is_ok());
+        });
+        assert!(!browser.held.borrow().contains(&31));
+    }
+
+    #[gpui::test]
+    fn question_replies_are_one_time_profile_bound_and_separate_from_drafts(cx:&mut TestAppContext){
+        let (agents,browser)=ready(None,cx);
+        let id=start(&agents,"Compare dates",cx);
+        agents.update(cx,|a,_|a.task_mut(&id).unwrap().state=State::Working);
+        browser.profiles.borrow_mut().push((555,"Different"));
+        let private=call(&agents,&id,"ask",json!({"question":"Type your password"}),cx);
+        assert!(private.try_recv().unwrap().error);
+        let asked=call(&agents,&id,"ask",json!({"question":"Which day?","answers":["Friday","Saturday"]}),cx);
+        let first=agents.update(cx,|a,cx|{
+            let first=a.clarification(&id,1).unwrap();
+            assert!(a.clarification(&id,555).is_none());
+            assert_eq!(first.answers.len(),2);
+            assert!(a.send_from_composer(&id,"Unrelated draft","",Vec::new(),false,cx).is_err());
+            assert!(a.reply_to_question(&id,555,first.number,Some("Friday"),cx).is_err());
+            assert!(a.reply_to_question(&id,1,first.number,Some("836 248"),cx).is_err());
+            assert!(asked.try_recv().is_err());
+            a.reply_to_question(&id,1,first.number,Some("Friday"),cx).unwrap();
+            assert!(a.reply_to_question(&id,1,first.number,Some("Saturday"),cx).is_err());
+            first
+        });
+        assert_eq!(asked.try_recv().unwrap(),ToolResult::text("The user answered: Friday"));
+        let next=call(&agents,&id,"ask",json!({"question":"Which day?"}),cx);
+        agents.update(cx,|a,cx|{
+            let second=a.clarification(&id,1).unwrap();
+            assert_ne!(first.number,second.number);
+            assert!(a.reply_to_question(&id,1,first.number,Some("Saturday"),cx).is_err());
+            assert!(next.try_recv().is_err());
+            a.reply_to_question(&id,1,second.number,None,cx).unwrap();
+            assert!(a.clarification(&id,1).is_none());
+            let task=a.task(&id).unwrap();
+            assert!(!task.messages.iter().any(|m|m.text.contains("Unrelated")||m.text.contains("836")||m.text.contains("Saturday")));
+        });
+        assert!(next.try_recv().unwrap().error);
+    }
+
     #[gpui::test]
     fn title_ask_and_finish_show_on_the_card_and_in_the_log(cx: &mut TestAppContext) {
         let (agents, browser) = ready(None, cx);
@@ -8702,6 +9239,8 @@ mod tasks {
         let (agents, browser) = ready(None, cx);
         let posted = Rc::new(Posted::default());
         cx.update(|cx| needs_you::open(posted.clone(), cx));
+        cx.update(|cx|cx.set_global(crate::agents::GlobalAgents(agents.clone())));
+        agents.update(cx,|a,cx|a.set_alerts(needs_you::Preferences{titles:true,..Default::default()},cx));
         let agent = start(&agents, "Find a flight to Lisbon on shop.example", cx);
         agents.update(cx, |agents, _| {
             agents.task_mut(&agent).unwrap().state = State::Working
@@ -10146,9 +10685,11 @@ mod tasks {
         use crate::agents::task::{Line, TraceItem};
         let (agents, browser) = ready(None, cx);
         let agent = start(&agents, "Buy the basket", cx);
-        agents.update(cx, |agents, cx| {
-            agents.task_mut(&agent).unwrap().state = State::Working;
-            agents.set_tier(&agent, crate::agents::tier::Tier::Full, cx);
+        agents.update(cx, |agents, _| {
+            let task = agents.task_mut(&agent).unwrap();
+            task.tier = Tier::Full;
+            task.ended = None;
+            task.state = State::Working;
         });
         browser
             .tabs
@@ -10175,20 +10716,14 @@ mod tasks {
             cx,
         );
         let order = json!({ "tab": 30, "ref": "e3", "note": "Just checking the basket" });
-        let clicked = traced(
-            &agents,
-            &browser,
-            &agent,
-            "click",
-            order,
-            Some(shop_tree()),
-            cx,
-        );
-        assert!(
-            clicked.text.starts_with("Clicked button “Place order”."),
-            "{}",
-            clicked.text
-        );
+        let clicked = traced_by(&agents,&agent,"click",order,cx,|answer,cx|{
+            let reviews=agents.read_with(cx,|v,_|v.tool_reviews(None));
+            assert_eq!(reviews.len(), 1, "placing an order always needs review");
+            assert!(!reviews[0].detail.contains("Just checking the basket"));
+            review(&agents,"Review on page",false,cx);
+            answer.try_recv().unwrap()
+        });
+        assert!(clicked.error && clicked.text.contains("declined"),"{}",clicked.text);
         let conversation =
             agents.read_with(cx, |agents, cx| agents.conversation(&agent, cx).unwrap());
         let trace = (conversation.lines.iter())
@@ -10231,7 +10766,7 @@ mod tasks {
                     "type",
                     json!({ "tab": 30, "ref": "e1", "text": "SPRING10", "note": notes[0] }),
                 ),
-                ("click", json!({ "tab": 30, "ref": "e3", "note": notes[1] })),
+                ("click", json!({ "tab": 30, "ref": "e1", "note": notes[1] })),
             ];
             for (tool, arguments) in steps {
                 traced(
@@ -12878,7 +13413,7 @@ mod tasks {
     }
 
     #[gpui::test]
-    fn claudes_models_come_from_claude_and_one_it_drops_runs_on_its_default(
+    fn a_retired_program_model_requires_an_explicit_new_choice(
         cx: &mut TestAppContext,
     ) {
         use crate::agents::ready::Models;
@@ -12940,10 +13475,14 @@ mod tasks {
         *configs.looked.lock().unwrap() = vec![(Cli::Claude, listing(Some(Models::default())))];
         agents.update(cx, |agents, cx| agents.look_for_task_agents(cx));
         cx.run_until_parked();
-        assert_eq!(
-            model_menu(&agents, Cli::Claude, cx),
-            "Claude Code (checked)"
-        );
+        assert_eq!(model_menu(&agents, Cli::Claude, cx), "Claude Code");
+        agents.update(cx, |a, cx| {
+            assert_eq!(a.task_model(Cli::Claude), "fable");
+            assert_eq!(a.task_model_words(Cli::Claude).as_ref(), "Choose an available model");
+            assert!(a.start_task(Cli::Claude, "Hold", None, 1, Tier::Look, cx).is_none());
+            a.set_task_model(Cli::Claude, "", cx);
+            assert!(a.start_task(Cli::Claude, "Default", None, 1, Tier::Look, cx).is_some());
+        });
     }
 
     #[test]
@@ -13306,8 +13845,9 @@ mod tasks {
         let default = agents.update(cx, |agents, cx| {
             agents.start_task(Cli::Claude, "Default", None, 1, start(Some("")), cx)
         });
-        let [picked, settings, unknown, default] =
-            [picked, settings, unknown, default].map(|agent| agent.expect("a task started"));
+        assert!(unknown.is_none(), "a withdrawn pick must never start on a different model");
+        let [picked, settings, default] =
+            [picked, settings, default].map(|agent| agent.expect("a task started"));
         agents.read_with(cx, |agents, _| {
             let run = |agent: &str| agents.launch_model(agent, Cli::Claude);
             let named = |agent: &str| agents.task(agent).unwrap().model.to_string();
@@ -13323,17 +13863,17 @@ mod tasks {
                 "the next starts on Settings'"
             );
             assert_eq!(named(&settings), "Sonnet 5.5");
-            assert_eq!(
-                run(&unknown),
-                None,
-                "a model not offered runs on the default"
-            );
             assert_eq!(run(&default), None, "the default picked passes no model");
             assert_eq!(
                 agents.task_model(Cli::Claude),
                 "sonnet",
                 "Settings' Model untouched"
             );
+        });
+        agents.update(cx, |agents, cx| {
+            agents.set_task_model(Cli::Claude, "haiku", cx);
+            assert_eq!(agents.launch_model(&settings, Cli::Claude).as_deref(), Some("sonnet"));
+            assert_eq!(agents.launch_model(&default, Cli::Claude), None);
         });
     }
 
@@ -13509,6 +14049,7 @@ fn the_scripts_switch_comes_back_with_the_settings(cx: &mut TestAppContext) {
 
 mod sessions {
     use super::*;
+    mod expiry;
     use crate::agents::task::{
         Card, Conversation, Dot, IDLE, Line, NAMED_RECENTLY, Opens, QUIET, RENAMING, TITLE_KEPT,
         TaskAction, TraceStep, Word,
@@ -14946,7 +15487,8 @@ mod sessions {
         answered(&agents, 3, cx);
         give(&agents, Tier::Full, cx);
         let placed = order(1, 4, cx);
-        assert!(!page_done(&agents, &browser, placed, shop_tree(), cx).error);
+        review(&agents,"Review on page",false,cx);
+        assert!(placed.try_recv().unwrap().error);
         answered(&agents, 4, cx);
         bye(&agents, cx);
         assert_eq!(card(&agents, &first, cx).dot, Dot::Done);
@@ -15479,7 +16021,7 @@ mod sessions {
     }
 
     #[gpui::test]
-    fn a_sessions_receipt_counts_its_pages_and_the_orders_it_placed(cx: &mut TestAppContext) {
+    fn a_sessions_receipt_cannot_count_a_reviewed_page_as_a_completed_order(cx: &mut TestAppContext) {
         let (agents, browser, _) = connected(cx);
         hello(&agents, "claude-code", "claude-code", cx);
         let looked = call_as(&agents, 1, "snapshot", json!({ "tab": 20 }), cx);
@@ -15492,20 +16034,16 @@ mod sessions {
         assert!(refused.recv().unwrap().error);
         answered(&agents, 2, cx);
         give(&agents, Tier::Full, cx);
-        let placed = order(3, cx);
-        assert!(!page_done(&agents, &browser, placed, shop_tree(), cx).error);
+        let pages=browser.pages.borrow().len();
+        let held = order(3, cx);
+        review(&agents,"Review on page",true,cx);
+        agents.update(cx,|v,cx|v.hand_back(20,cx));
+        assert!(!held.try_recv().unwrap().text.contains("Clicked"));
         answered(&agents, 3, cx);
         let failed = order(4, cx);
-        let request = browser.pages.borrow().last().unwrap().1;
-        agents.update(cx, |agents, cx| {
-            agents.page_done(
-                request,
-                "The button went away.".into(),
-                Some(Failure::Other),
-                cx,
-            )
-        });
-        assert!(failed.recv().unwrap().error);
+        review(&agents,"Review on page",false,cx);
+        assert!(failed.try_recv().unwrap().error);
+        assert_eq!(browser.pages.borrow().len(),pages);
         answered(&agents, 4, cx);
         assert_eq!(
             cards(&agents, cx)[0].dot,
@@ -15516,12 +16054,7 @@ mod sessions {
         bye(&agents, cx);
         let card = cards(&agents, cx).remove(0);
         assert_eq!(card.dot, Dot::Done);
-        let (at, did) = (card.status.split_once(" · ")).expect("a time, then what it did");
-        assert!(
-            at.contains(':') && did == "1 order placed",
-            "{}",
-            card.status
-        );
+        assert!(!card.status.contains("order placed"),"{}",card.status);
         let kept = agents.update(cx, |agents, cx| agents.take_ended(cx));
         assert_eq!(kept.len(), 1);
         let (_, past) = &kept[0];
@@ -15532,15 +16065,14 @@ mod sessions {
                 past.messages,
                 past.pages.len()
             ),
-            ("Claude Code", 1, 0, 1)
+            ("Claude Code", 0, 0, 1)
         );
         assert!(past.ended >= past.started);
         assert_eq!(past.answers, "claude-code");
         let actions: Vec<&str> = past.steps.iter().map(|step| step.action.as_str()).collect();
         assert!(actions.contains(&"snapshot"), "{actions:?}");
         assert!(
-            (past.steps.iter()).any(|step| step.action == "click"
-                && step.refused.is_empty()
+            (past.steps.iter()).any(|step| step.action == "Review requested"
                 && step.tier == "Full access"),
             "{:?}",
             past.steps
@@ -15684,7 +16216,8 @@ mod sessions {
         };
         give(&agents, Tier::Full, cx);
         let placed = order(4, cx);
-        assert!(!page_done(&agents, &browser, placed, shop_tree(), cx).error);
+        review(&agents,"Review on page",false,cx);
+        assert!(placed.try_recv().unwrap().error);
         answered(&agents, 4, cx);
         let said = call_as(&agents, 5, "done", json!({}), cx).recv().unwrap();
         assert!(!said.error, "{}", said.text);
@@ -15692,12 +16225,7 @@ mod sessions {
         answered(&agents, 5, cx);
         let card = cards(&agents, cx).remove(0);
         assert_eq!(card.dot, Dot::Done);
-        let (at, did) = (card.status.split_once(" · ")).expect("a time, then what it did");
-        assert!(
-            at.contains(':') && did == "1 order placed",
-            "{}",
-            card.status
-        );
+        assert!(!card.status.contains("order placed"),"{}",card.status);
         assert_eq!(card.open, vec![(20, "example.com".into())]);
         assert!(
             (log(&agents, "claude-code", cx).iter()).any(|entry| entry.0 == "done"),
@@ -15943,7 +16471,10 @@ mod sessions {
     fn the_commands_session_lasts_over_its_connections(cx: &mut TestAppContext) {
         let (browser, configs) = (Made::with_agent_space(), Arc::new(Configs::default()));
         let agents = agents(&browser, &configs, None, cx);
-        agents.update(cx, |agents, cx| agents.connect(Client::Command, cx));
+        agents.update(cx, |agents, cx| {
+            agents.set_save_command_tasks(true, cx);
+            agents.connect(Client::Command, cx);
+        });
         cx.run_until_parked();
         assert_eq!(
             agents.read_with(cx, |agents, _| agents.command_state()),
@@ -16011,7 +16542,7 @@ mod sessions {
             .count();
         assert_eq!(connected, 2, "Add's line and the first command's");
 
-        cx.executor().advance_clock(IDLE + Duration::from_secs(1));
+        cx.executor().advance_clock(super::task::COMMAND_IDLE + Duration::from_secs(1));
         let shown = cards(&agents, cx);
         assert_eq!(shown.len(), 1);
         assert_eq!(shown[0].dot, Dot::Done);
@@ -16086,6 +16617,7 @@ mod sessions {
     #[gpui::test]
     fn one_conversation_keeps_one_thread_over_its_commands(cx: &mut TestAppContext) {
         let (agents, _) = typing(cx);
+        agents.update(cx, |agents, cx| agents.set_save_command_tasks(true, cx));
         let researcher = (server::CONVERSATIONS + 1, "Researcher");
         let mut thread = None;
         for id in 1..=20 {
@@ -16103,7 +16635,7 @@ mod sessions {
                 assert_eq!(said, crate::agents::task::SaidDone::CarriesOn.answer());
             }
             match id {
-                12 => cx.executor().advance_clock(IDLE + Duration::from_secs(1)),
+                12 => cx.executor().advance_clock(super::task::COMMAND_IDLE + Duration::from_secs(1)),
                 17 => cx.executor().advance_clock(QUIET + Duration::from_secs(1)),
                 _ => {}
             }
@@ -16125,6 +16657,7 @@ mod sessions {
     #[gpui::test]
     fn two_conversations_keep_two_threads(cx: &mut TestAppContext) {
         let (agents, browser) = typing(cx);
+        agents.update(cx, |agents, cx| agents.set_save_command_tasks(true, cx));
         let researcher = (server::CONVERSATIONS + 1, "Researcher");
         let writer = (server::CONVERSATIONS + 2, "Writer");
         let reads = |tab: u64| json!({ "tab": tab });
@@ -16134,7 +16667,7 @@ mod sessions {
         typed(&agents, writer, 4, "done", json!({}), cx);
         assert!(agents.read_with(cx, |agents, _| agents.is_live(Client::Command)));
         assert!(browser.disconnected.borrow().is_empty());
-        cx.executor().advance_clock(IDLE + Duration::from_secs(1));
+        cx.executor().advance_clock(super::task::COMMAND_IDLE + Duration::from_secs(1));
         typed(&agents, writer, 5, "read_page", reads(21), cx);
         typed(&agents, researcher, 6, "snapshot", reads(20), cx);
         let shown = cards(&agents, cx);
@@ -17203,7 +17736,7 @@ fn an_agent_sorts_its_own_today_tabs_by_site(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn a_threads_hand_off_returns_at_once_and_an_outside_clients_waits() {
+fn tasks_wait_for_explicit_confirmation_and_outside_clients_wait_on_the_call() {
     let description = |agent: &str| {
         let tools = tools::list(agent);
         let tools = tools.as_array().unwrap();
@@ -17213,7 +17746,10 @@ fn a_threads_hand_off_returns_at_once_and_an_outside_clients_waits() {
             .unwrap();
         hand_off["description"].as_str().unwrap().to_string()
     };
-    assert!(description("task-1").contains("this returns at once"));
+    let task = description("task-1");
+    assert!(task.contains("Wait for confirmation from the browser"));
+    assert!(task.contains("Never ask for secrets in chat"));
+    assert!(!task.contains("this returns at once"));
     assert!(description("claude-code").contains("this waits until"));
 }
 
@@ -17221,9 +17757,11 @@ fn a_threads_hand_off_returns_at_once_and_an_outside_clients_waits() {
 mod boxed;
 mod chatgpt;
 mod composer_default;
+mod tool_policy;
 mod fenced;
 #[cfg(unix)]
 mod file_tools;
+mod local_clients;
 mod folders;
 #[cfg(unix)]
 pub(crate) mod handed;
@@ -17461,6 +17999,7 @@ mod in_flight {
                 call: 0,
                 tab,
                 answered: false,
+                target: (0, String::new()),
                 sent: None,
                 left: Default::default(),
                 answers: Vec::new(),
@@ -17691,10 +18230,11 @@ mod in_flight {
         made.tabs
             .borrow_mut()
             .push((20, 2, "Login", "https://example.com/login"));
-        agents.update(cx, |agents, _| {
+        agents.update(cx, |agents, cx| {
             agents.hold(
                 20,
                 Held {
+                    guard: Default::default(),
                     agent: "claude-code".into(),
                     connection: 1,
                     call: 0,
@@ -17705,6 +18245,7 @@ mod in_flight {
                     timer: None,
                     step: Step::HandOff,
                 },
+                cx,
             );
         });
         assert!(!made.held.borrow().contains(&20));

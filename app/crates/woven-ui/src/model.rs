@@ -79,6 +79,12 @@ impl ActivityEntry {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AgentSummary {
+    pub created:Option<std::time::SystemTime>,
+    pub updated:Option<std::time::SystemTime>,
+    pub origin:Arc<str>,
+    pub unread:bool,
+    pub pinned:bool,
+    pub editable: bool,
     pub id: Arc<str>,
     pub name: Arc<str>,
     pub title: Arc<str>,
@@ -88,6 +94,7 @@ pub struct AgentSummary {
     pub tab: Option<u64>,
     pub site: Arc<str>,
     pub ask: Option<Ask>,
+    pub awaiting_reply: bool,
     pub handover: Option<Handover>,
     pub log: Vec<ActivityEntry>,
 }
@@ -118,8 +125,7 @@ pub struct SpaceSummary {
     pub id: u64,
     pub name: Arc<str>,
     pub profile: Arc<str>,
-    pub tabs: Vec<TabInfo>,
-    pub selected: u64,
+    pub tab_count: usize,
 }
 
 impl SpaceSummary {
@@ -129,14 +135,6 @@ impl SpaceSummary {
             name: name.into(),
             ..Default::default()
         }
-    }
-
-    pub fn shown(&self) -> Option<&TabInfo> {
-        self.tabs.iter().find(|tab| tab.id == self.selected)
-    }
-
-    pub fn monogram(&self) -> String {
-        space_monogram(&self.name)
     }
 }
 
@@ -227,9 +225,13 @@ pub struct PageState {
     pub extensions: Vec<Arc<str>>,
     pub pinned_extensions: Vec<Arc<str>>,
     pub cookies: Option<u32>,
+    pub blocking: Option<(bool, Arc<str>)>,
     pub camera: SiteValue,
     pub notifications: SiteValue,
     pub popups: SiteValue,
+    pub auto_picture_in_picture: Option<SiteValue>,
+    pub picture_in_picture: Option<bool>,
+    pub system_engine: Option<bool>,
     pub asking_quietly: bool,
     pub blocked_popups: usize,
     pub camera_embargoed: bool,
@@ -263,9 +265,13 @@ impl Default for PageState {
             extensions: Vec::new(),
             pinned_extensions: Vec::new(),
             cookies: None,
+            blocking: None,
             camera: SiteValue::Ask,
             notifications: SiteValue::Ask,
             popups: SiteValue::Ask,
+            auto_picture_in_picture: None,
+            picture_in_picture: None,
+            system_engine: None,
             asking_quietly: false,
             blocked_popups: 0,
             camera_embargoed: false,
@@ -338,11 +344,27 @@ impl Download {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MediaNotice {
+    pub tab: u64,
+    pub source: u64,
+    pub message: &'static str,
+    pub offer: Option<(&'static str, &'static str)>,
+    pub close: &'static str,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Media {
     pub tab: u64,
     pub title: Arc<str>,
     pub playing: bool,
+    pub controllable: bool,
+    pub previous: bool,
+    pub next: bool,
+    pub float: bool,
+    pub muted: bool,
+    pub volume: Option<u8>,
+    pub video: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -382,10 +404,26 @@ pub const NEW_TAB: u64 = 0;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
+    pub private: bool,
+    pub horizontal: bool,
+    pub sections: crate::settings::SectionOrder,
+    pub hide_favorites: bool,
+    pub hide_pins:bool,
+    pub pins_closed:bool,
+    pub personal_profile:u64,
+    pub tab_groups:Vec<u64>,
+    pub chosen: Vec<u64>,
+    pub home_visible: bool,
+    pub away_from_saved: Vec<u64>,
+    pub new_tab_last: bool,
+    pub hide_tasks: bool,
+    pub task_order:crate::settings::TaskOrder,
+    pub task_density:crate::settings::TaskDensity,
     pub space: Arc<str>,
     pub tabs: Vec<TabInfo>,
     pub favorites: Vec<u64>,
     pub splits: Vec<Vec<u64>>,
+    pub mixed_splits: bool,
     pub favicons: HashMap<u64, Favicon>,
     pub selected: u64,
     pub keyed: Option<u64>,
@@ -397,15 +435,22 @@ pub struct Snapshot {
     pub folders: Vec<Folder>,
     pub page: PageState,
     pub downloads: Vec<Download>,
-    pub media: Option<Media>,
+    pub media: Vec<Media>,
+    pub media_notice: Option<MediaNotice>,
+    pub tab_sound: HashMap<u64, bool>,
     pub archive: Vec<Archived>,
     pub surface: SurfaceStyle,
+    pub tab_bar_color: Option<u32>,
     pub slimming: Slimming,
     pub window_width: f32,
     pub window_buttons: bool,
 }
 
 impl Snapshot {
+    pub fn highlighted(&self, tab: u64) -> bool {
+        !self.home_visible && tab == self.selected && tab != NEW_TAB
+    }
+
     pub fn pinned(&self) -> impl Iterator<Item = &TabInfo> {
         self.tabs.iter().filter(|tab| tab.pinned)
     }
@@ -443,6 +488,12 @@ impl Snapshot {
 
     pub fn on_call(&self, tab: u64) -> bool {
         self.calling.contains(&tab)
+    }
+
+    pub fn can_split(&self,tab:u64)->bool{
+        self.selected!=0&&self.selected!=tab&&tab!=0&&self.split_of(tab).is_none()&&
+            !self.is_favorite(tab)&&!self.is_favorite(self.selected)&&
+            self.split_of(self.selected).is_none_or(|split|split.len()<woven_state::panes::capacity(self.mixed_splits))
     }
 
     pub fn split_of(&self, tab: u64) -> Option<&[u64]> {
@@ -595,6 +646,21 @@ mod tests {
         assert_eq!(snapshot.split_of(4), Some(&[4, 6][..]));
         assert_eq!(snapshot.split_of(8), None);
         assert_eq!(snapshot.split_of(5), None);
+    }
+
+    #[test]
+    fn a_fourth_pane_is_offered_only_when_the_engine_can_place_it() {
+        let mut snapshot = Snapshot {
+            selected: 4,
+            splits: vec![vec![4, 6, 8]],
+            ..Default::default()
+        };
+        assert!(!snapshot.can_split(10));
+        snapshot.mixed_splits = true;
+        assert!(snapshot.can_split(10));
+        assert!(!snapshot.can_split(6));
+        snapshot.splits[0].push(10);
+        assert!(!snapshot.can_split(12));
     }
 
     #[test]

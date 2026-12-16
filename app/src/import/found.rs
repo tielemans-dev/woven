@@ -1,4 +1,5 @@
 use super::extensions::Extension;
+use super::read::Kind;
 use crate::link_rules::Condition;
 use crate::theme::Theme;
 
@@ -90,6 +91,14 @@ pub struct Found {
     pub profiles: Vec<(String, String)>,
     pub left_out: Vec<LeftOut>,
     pub note: Option<Note>,
+    pub failed: Vec<Failed>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failed {
+    pub profile: Option<String>,
+    pub kind: Kind,
+    pub error: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]

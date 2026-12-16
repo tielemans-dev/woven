@@ -344,3 +344,53 @@ fn a_press_on_a_row_counts_only_its_tab_as_shown(cx: &mut TestAppContext) {
     run(&shell, cx, Command::RecentTabBack);
     assert_eq!(asked(&host), ["watch control", "select 11"]);
 }
+
+#[gpui::test]
+fn tab_order_wraps_both_directions_and_updates_an_open_preview(cx:&mut TestAppContext){
+    let (shell,host)=walked_window(cx);
+    cx.update(|cx|cx.set_global(crate::woven2_settings::Ui2Prefs{
+        tab_cycle:woven_ui::settings::TabCycle::Order,..Default::default()
+    }));
+    run(&shell,cx,Command::RecentTab);
+    shows(&shell,cx,10);
+    wait(cx,DELAY*2);
+    assert_eq!(asked(&host),["watch control","select 10","tab switcher show 10 11 12 13 at 0"]);
+    shell.update(cx,|me,cx|me.set_tabs(1,vec![],vec![10,11,13],vec![],Folders::default(),cx));
+    assert_eq!(asked(&host),["tab switcher show 10 11 13 at 0"]);
+    run(&shell,cx,Command::RecentTabBack);
+    assert_eq!(asked(&host),["tab switcher select 2"]);
+    release(&shell,cx);
+    assert_eq!(asked(&host),["tab switcher close","select 13"]);
+}
+
+#[gpui::test]
+fn without_preview_steps_immediately_and_escape_restores_the_original_tab(cx:&mut TestAppContext){
+    let (shell,host)=walked_window(cx);
+    cx.update(|cx|cx.set_global(crate::woven2_settings::Ui2Prefs{
+        tab_preview:false,..Default::default()
+    }));
+    run(&shell,cx,Command::RecentTab);
+    shows(&shell,cx,12);
+    wait(cx,DELAY*2);
+    run(&shell,cx,Command::RecentTab);
+    shows(&shell,cx,11);
+    assert_eq!(asked(&host),["watch control","select 12","select 11"]);
+    assert!(host.tab_switcher.borrow().is_none());
+    assert!(shell.update(cx,|shell,cx|shell.cancel_walk(cx)));
+    assert_eq!(asked(&host),["select 13"]);
+    assert!(!shell.update(cx,|shell,cx|shell.cancel_walk(cx)));
+    release(&shell,cx);
+    assert!(asked(&host).is_empty());
+}
+
+#[gpui::test]
+fn starting_from_the_sidebar_holds_until_the_platform_releases_control(cx:&mut TestAppContext){
+    let (shell,host)=walked_window(cx);
+    shell.update(cx,|shell,cx|shell.run(Command::RecentTab,"ui",cx));
+    shows(&shell,cx,12);
+    wait(cx,DELAY*2);
+    assert_eq!(asked(&host),["watch control","select 12","tab switcher show 13 12 11 10 at 1"]);
+    release(&shell,cx);
+    assert_eq!(asked(&host),["tab switcher close"]);
+    assert_eq!(recent(&shell,cx)[..2],[12,13]);
+}

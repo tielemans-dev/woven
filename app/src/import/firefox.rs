@@ -101,8 +101,9 @@ fn nodes(folder: i64, children: &HashMap<i64, Vec<Entry>>, depth: usize) -> Vec<
     entries
         .filter_map(|entry| {
             if entry.folder {
+                let made_empty = children.get(&entry.id).is_none_or(Vec::is_empty);
                 let children = nodes(entry.id, children, depth + 1);
-                return (!children.is_empty()).then(|| Node::Folder {
+                return (!children.is_empty() || made_empty).then(|| Node::Folder {
                     name: folder_name(&entry.title),
                     children,
                 });

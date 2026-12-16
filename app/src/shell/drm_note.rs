@@ -333,6 +333,40 @@ impl Shell {
         }
     }
 
+    pub fn media_notice(&self) -> Option<woven_ui::model::MediaNotice> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let key = self.drm_note()?;
+        if self.new_tab || self.page_fullscreen || !self.user_media_tab(self.selected) {
+            return None;
+        }
+        let mut source = DefaultHasher::new();
+        (&self.page(self.selected).url, key).hash(&mut source);
+        let (message, offer) = self.note_offer();
+        Some(woven_ui::model::MediaNotice {
+            tab: self.selected,
+            source: source.finish(),
+            message,
+            offer: offer.map(|(offer, label)| (offer.id(), label)),
+            close: if self.safaris_note() { OUTPUT_CLOSE_TIP } else { CLOSE_TIP },
+        })
+    }
+
+    pub fn act_on_media_notice(
+        &mut self,
+        notice: woven_ui::model::MediaNotice,
+        accept: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.media_notice() != Some(notice) {
+            return;
+        }
+        if !accept {
+            self.close_drm_note(cx);
+        } else if let Some((action, _)) = self.note_offer().1 {
+            action.take(self, cx);
+        }
+    }
+
     pub(super) fn drm_note_card(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         if self.drm_note().is_none() {
             if self.drm_drawn.take().is_some() {
@@ -428,6 +462,33 @@ mod tests {
             shell.set_selected(10, cx);
         });
         (shell, host)
+    }
+
+    #[gpui::test]
+    fn rail_actions_require_the_same_tab_site_and_current_offer(cx: &mut TestAppContext) {
+        let (shell, host) = window_with_tabs(cx);
+        host.system_engine.set(true);
+        shell.update(cx, |shell, cx| {
+            shell.set_media_unsupported(10, "com.microsoft.playready", cx);
+            let notice = shell.media_notice().unwrap();
+            assert_eq!(notice.offer, Some((Offer::Switch.id(), SWITCH)));
+            shell.set_selected(11, cx);
+            assert_eq!(shell.media_notice(), None);
+            shell.act_on_media_notice(notice, false, cx);
+            shell.set_selected(10, cx);
+            assert_eq!(shell.media_notice(), Some(notice));
+            shell.set_page(10, Page { url: "https://changed.test/".into(), ..Default::default() }, cx);
+            shell.set_media_unsupported(10, "com.microsoft.playready", cx);
+            assert_ne!(shell.media_notice(), Some(notice));
+            shell.act_on_media_notice(notice, false, cx);
+            let changed = shell.media_notice().unwrap();
+            host.system_engine.set(false);
+            shell.act_on_media_notice(changed, false, cx);
+            let updated = shell.media_notice().unwrap();
+            assert_ne!(updated.offer, changed.offer);
+            shell.act_on_media_notice(updated, false, cx);
+            assert_eq!(shell.media_notice(), None);
+        });
     }
 
     #[gpui::test]

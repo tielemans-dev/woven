@@ -31,6 +31,8 @@ pub(crate) unsafe extern "C" fn quit_going_ahead(_: *mut c_void, restarting: boo
 }
 
 pub(crate) unsafe extern "C" fn private_session_ended(_: *mut c_void, profile: bc::bc_id) {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    crate::temporary::private_ended(profile);
     log!("browser: private session ended {profile}");
 }
 
