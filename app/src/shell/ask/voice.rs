@@ -1,100 +1,175 @@
 use super::*;
-use crate::{dictation::{self,Event},woven2_settings::panels::{line,note,title}};
+use crate::{
+    dictation::{self, Event},
+    woven2_settings::panels::{line, note, title},
+};
 use futures::StreamExt;
-use gpui::{EntityInputHandler,Window};
-use woven_ui::{button::{button,Weight},tokens::Theme};
+use gpui::{EntityInputHandler, Window};
+use woven_ui::{
+    button::{Weight, button},
+    tokens::Theme,
+};
 
 #[derive(Default)]
-pub(super) enum Voice{
-    #[default] Off,
+pub(super) enum Voice {
+    #[default]
+    Off,
     Ready,
     Failed(String),
-    Capturing{
-        session:dictation::Session,stamp:u64,caption:&'static str,words:String,
-        finishing:bool,
+    Capturing {
+        session: dictation::Session,
+        stamp: u64,
+        caption: &'static str,
+        words: String,
+        finishing: bool,
         #[cfg(target_os = "linux")]
-        _activation:gpui::Subscription,
+        _activation: gpui::Subscription,
     },
     Review(String),
 }
 
-impl Composer{
-    pub(super) fn dictate(&mut self,cx:&mut Context<Self>){
-        if self.input.read(cx).composing()||self.private()||self.sending||self.draft_owner(cx).is_err(){return;}
-        self.menu=None;
-        self.mention=None;
-        self.notice=None;
-        self.voice=Voice::Ready;
-        self.focus=false;
+impl Composer {
+    pub(super) fn dictate(&mut self, cx: &mut Context<Self>) {
+        if self.input.read(cx).composing()
+            || self.private()
+            || self.sending
+            || self.draft_owner(cx).is_err()
+        {
+            return;
+        }
+        self.menu = None;
+        self.mention = None;
+        self.notice = None;
+        self.voice = Voice::Ready;
+        self.focus = false;
         cx.notify();
     }
-    pub(super) fn silence(&mut self,cx:&mut Context<Self>){
-        self.voice=Voice::Off;
-        self.focus=true;
+    pub(super) fn silence(&mut self, cx: &mut Context<Self>) {
+        self.voice = Voice::Off;
+        self.focus = true;
         cx.notify();
     }
-    fn begin_speech(&mut self,_window:&mut Window,cx:&mut Context<Self>){
-        if !matches!(self.voice,Voice::Ready) || self.input.read(cx).composing(){return;}
-        if self.private() || self.draft_owner(cx).is_err(){self.silence(cx);return;}
+    fn begin_speech(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.voice, Voice::Ready) || self.input.read(cx).composing() {
+            return;
+        }
+        if self.private() || self.draft_owner(cx).is_err() {
+            self.silence(cx);
+            return;
+        }
         #[cfg(target_os = "linux")]
         if !_window.is_window_active() {
             self.voice = Voice::Failed("Return to this window to start dictation.".into());
             cx.notify();
             return;
         }
-        let (session,mut incoming)=match dictation::begin(){
-            Ok(pair)=>pair,
-            Err(e)=>{self.voice=Voice::Failed(e.into());cx.notify();return;}
+        let (session, mut incoming) = match dictation::begin() {
+            Ok(pair) => pair,
+            Err(e) => {
+                self.voice = Voice::Failed(e.into());
+                cx.notify();
+                return;
+            }
         };
         self.invalidate();
-        let id=self.version;
-        self.voice=Voice::Capturing {
-            session,stamp:id,caption:"Checking microphone access…",words:String::new(),finishing:false,
+        let id = self.version;
+        self.voice = Voice::Capturing {
+            session,
+            stamp: id,
+            caption: "Checking microphone access…",
+            words: String::new(),
+            finishing: false,
             #[cfg(target_os = "linux")]
-            _activation:cx.observe_window_activation(_window, |v, window, cx| {
-                if !window.is_window_active() { v.silence(cx); }
+            _activation: cx.observe_window_activation(_window, |v, window, cx| {
+                if !window.is_window_active() {
+                    v.silence(cx);
+                }
             }),
         };
         cx.notify();
-        cx.spawn(async move|view,cx|{
-            while let Some(event)=incoming.next().await{
-                let still=view.update(cx,|v,cx|{
-                    if !matches!(v.voice,Voice::Capturing{stamp,..} if stamp==id){return false;}
-                    if v.draft_owner(cx).is_err(){v.silence(cx);return false;}
-                    let Voice::Capturing{caption,finishing,..}=&mut v.voice else{return false;};
-                    match event{
-                        Event::Listening=>if !*finishing{*caption="Listening on this device…";},
+        cx.spawn(async move |view, cx| {
+            while let Some(event) = incoming.next().await {
+                let still = view.update(cx, |v, cx| {
+                    if !matches!(v.voice,Voice::Capturing{stamp,..} if stamp==id) {
+                        return false;
+                    }
+                    if v.draft_owner(cx).is_err() {
+                        v.silence(cx);
+                        return false;
+                    }
+                    let Voice::Capturing {
+                        caption, finishing, ..
+                    } = &mut v.voice
+                    else {
+                        return false;
+                    };
+                    match event {
+                        Event::Listening => {
+                            if !*finishing {
+                                *caption = "Listening on this device…";
+                            }
+                        }
                         #[cfg(target_os = "macos")]
-                        Event::Words(text)=>if let Voice::Capturing{words,..}=&mut v.voice{*words=text;},
+                        Event::Words(text) => {
+                            if let Voice::Capturing { words, .. } = &mut v.voice {
+                                *words = text;
+                            }
+                        }
                         #[cfg(target_os = "linux")]
-                        Event::Transcribing=>{*finishing=true;*caption="Transcribing on this device…";},
-                        Event::Review(text)=>v.voice=Voice::Review(text),
-                        Event::Error(e)=>v.voice=Voice::Failed(e),
-                        Event::Cancelled=>v.silence(cx),
+                        Event::Transcribing => {
+                            *finishing = true;
+                            *caption = "Transcribing on this device…";
+                        }
+                        Event::Review(text) => v.voice = Voice::Review(text),
+                        Event::Error(e) => v.voice = Voice::Failed(e),
+                        Event::Cancelled => v.silence(cx),
                     }
                     cx.notify();
-                    matches!(v.voice,Voice::Capturing{..})
+                    matches!(v.voice, Voice::Capturing { .. })
                 });
-                if !still.unwrap_or(false){break;}
+                if !still.unwrap_or(false) {
+                    break;
+                }
             }
-        }).detach();
+        })
+        .detach();
     }
 
-    fn insert_speech(&mut self,window:&mut Window,cx:&mut Context<Self>){
-        let Voice::Review(text)=&self.voice else{return};
-        if self.input.read(cx).composing(){return;}
-        if self.private() || self.draft_owner(cx).is_err(){self.silence(cx);return;}
-        let field=self.input.read(cx);
-        let pos=field.selection().start;
-        let space=field.text().get(..pos).and_then(|s|s.chars().next_back()).is_some_and(|c|c.is_alphanumeric());
-        let input=format!("{}{}",if space{" "}else{""},text.trim());
-        self.input.update(cx,|field,cx|field.replace_text_in_range(None,&input,window,cx));
+    fn insert_speech(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Voice::Review(text) = &self.voice else {
+            return;
+        };
+        if self.input.read(cx).composing() {
+            return;
+        }
+        if self.private() || self.draft_owner(cx).is_err() {
+            self.silence(cx);
+            return;
+        }
+        let field = self.input.read(cx);
+        let pos = field.selection().start;
+        let space = field
+            .text()
+            .get(..pos)
+            .and_then(|s| s.chars().next_back())
+            .is_some_and(|c| c.is_alphanumeric());
+        let input = format!("{}{}", if space { " " } else { "" }, text.trim());
+        self.input.update(cx, |field, cx| {
+            field.replace_text_in_range(None, &input, window, cx)
+        });
         self.silence(cx);
     }
 
-    pub(super) fn voice_view(&self,t:&'static Theme,cx:&Context<Self>)->AnyElement{
-        let cancel=button("ask-voice-cancel",t,"Cancel",Weight::Plain).on_press(cx.listener(|me,_,_,cx|me.silence(cx)));
-        let mut card=div().flex().flex_none().flex_col().gap(px(7.)).p(px(7.)).w_full();
+    pub(super) fn voice_view(&self, t: &'static Theme, cx: &Context<Self>) -> AnyElement {
+        let cancel = button("ask-voice-cancel", t, "Cancel", Weight::Plain)
+            .on_press(cx.listener(|me, _, _, cx| me.silence(cx)));
+        let mut card = div()
+            .flex()
+            .flex_none()
+            .flex_col()
+            .gap(px(7.))
+            .p(px(7.))
+            .w_full();
         card=match &self.voice{
             Voice::Off=>card,
             Voice::Failed(problem)=>card.child(title("Dictation stopped"))

@@ -191,10 +191,19 @@ impl Reader for Events {
                 .unwrap_or_default()
                 .to_string()
         };
-        let end=|stop|{
-            let count=|pointer:&str|event.pointer(pointer).and_then(Value::as_u64).and_then(|n|u32::try_from(n).ok());
-            count("/response/usage/input_tokens").zip(count("/response/usage/output_tokens"))
-                .map(|(input,output)|Delta::Usage{input,output}).into_iter().chain([Delta::Ended(stop)]).collect()
+        let end = |stop| {
+            let count = |pointer: &str| {
+                event
+                    .pointer(pointer)
+                    .and_then(Value::as_u64)
+                    .and_then(|n| u32::try_from(n).ok())
+            };
+            count("/response/usage/input_tokens")
+                .zip(count("/response/usage/output_tokens"))
+                .map(|(input, output)| Delta::Usage { input, output })
+                .into_iter()
+                .chain([Delta::Ended(stop)])
+                .collect()
         };
         match event
             .get("type")
@@ -235,7 +244,7 @@ impl Reader for Events {
                 }
                 _ => Vec::new(),
             },
-            "response.completed" => end(if self.calls{Stop::Calls}else{Stop::Done}),
+            "response.completed" => end(if self.calls { Stop::Calls } else { Stop::Done }),
             "response.incomplete" => end(Stop::Length),
             "response.failed" => vec![Delta::Failed(failure(
                 &text("/response/error/code"),

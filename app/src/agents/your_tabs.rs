@@ -1,6 +1,6 @@
 use gpui::App;
-use sha2::{Digest, Sha256};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use super::{Agents, TabInfo, is_web, sensitive, site, tools};
 use crate::broom;
@@ -16,7 +16,9 @@ impl Agents {
         let profile = self.browser.space_profile(task.space);
         (self.browser.user_spaces(&profile).into_iter())
             .flat_map(|space| self.browser.space_tabs(space, cx))
-            .filter(|tab| self.listable(&profile, &tab.url) && !self.said_never(agent, &site(&tab.url)))
+            .filter(|tab| {
+                self.listable(&profile, &tab.url) && !self.said_never(agent, &site(&tab.url))
+            })
             .take(broom::MOST)
             .collect()
     }
@@ -38,7 +40,10 @@ impl Agents {
             })
             .collect();
         if let Some(task) = self.task_mut(agent) {
-            task.seen_tabs = tabs.iter().map(|tab| (tab.id, Sha256::digest(tab.url.as_bytes()).into())).collect();
+            task.seen_tabs = tabs
+                .iter()
+                .map(|tab| (tab.id, Sha256::digest(tab.url.as_bytes()).into()))
+                .collect();
         }
         let listed = match rows.is_empty() {
             true => NONE.to_string(),
@@ -67,8 +72,15 @@ impl Agents {
         })
     }
 
-    pub(super) fn copy_target(&self, agent: &str, arguments: &Value, cx: &App) -> Option<(u64, u64, String)> {
-        if !self.your_tabs() { return None; }
+    pub(super) fn copy_target(
+        &self,
+        agent: &str,
+        arguments: &Value,
+        cx: &App,
+    ) -> Option<(u64, u64, String)> {
+        if !self.your_tabs() {
+            return None;
+        }
         let n = arguments.get("n")?.as_u64()?;
         let at = usize::try_from(n).ok()?.checked_sub(1)?;
         let (tab, address) = *self.task(agent)?.seen_tabs.get(at)?;
@@ -78,8 +90,10 @@ impl Agents {
             .find(|seen| seen.id == tab)?;
         let space = self.browser.space_of(tab, cx);
         let fresh: [u8; 32] = Sha256::digest(now.url.as_bytes()).into();
-        (space != 0 && !self.browser.private_space(space) && address == fresh
+        (space != 0
+            && !self.browser.private_space(space)
+            && address == fresh
             && !self.browser.posted(tab, cx))
-            .then(|| (tab, space, now.url.to_string()))
+        .then(|| (tab, space, now.url.to_string()))
     }
 }

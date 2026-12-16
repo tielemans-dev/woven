@@ -83,58 +83,95 @@ pub(crate) struct Approval {
 
 fn private_line(lower: &str) -> bool {
     let paths = [
-        "file:/", "/users/", "/home/", "/private/var/", "/run/user/", "/tmp/", "/root/",
-        "$home/", "%userprofile%", "\\\\",
+        "file:/",
+        "/users/",
+        "/home/",
+        "/private/var/",
+        "/run/user/",
+        "/tmp/",
+        "/root/",
+        "$home/",
+        "%userprofile%",
+        "\\\\",
     ];
     if paths.iter().any(|needle| lower.contains(needle))
-        || lower.as_bytes().windows(3).any(|s| {
-            s[0].is_ascii_alphabetic() && s[1] == b':' && s[2] == b'\\'
-        })
+        || lower
+            .as_bytes()
+            .windows(3)
+            .any(|s| s[0].is_ascii_alphabetic() && s[1] == b':' && s[2] == b'\\')
     {
         return true;
     }
     let protected = [
-        "password", "passphrase", "api key", "api_key", "api-key", "access token", "secret",
-        "bearer ", "authorization:", "cookie:", "one-time code", "private key", "recovery code",
-        "verification code", "security code", "one time code", "sign-in code", "login code",
+        "password",
+        "passphrase",
+        "api key",
+        "api_key",
+        "api-key",
+        "access token",
+        "secret",
+        "bearer ",
+        "authorization:",
+        "cookie:",
+        "one-time code",
+        "private key",
+        "recovery code",
+        "verification code",
+        "security code",
+        "one time code",
+        "sign-in code",
+        "login code",
     ];
-    protected.iter().any(|needle| lower.contains(needle))
-        || super::request::hide_said(lower).1 != 0
+    protected.iter().any(|needle| lower.contains(needle)) || super::request::hide_said(lower).1 != 0
 }
 
 pub(super) fn private_copy(text: &str) -> bool {
     text.chars().any(hidden)
-        || text.lines().any(|line| private_line(&line.to_ascii_lowercase()) || line.contains("~/"))
+        || text
+            .lines()
+            .any(|line| private_line(&line.to_ascii_lowercase()) || line.contains("~/"))
 }
 
-pub(crate) fn redact(text:&str)->String{
-    let mut out=String::new();
-    let text=text.chars().filter(|c|!hidden(*c)).collect::<String>();
-    let lower=text.to_ascii_lowercase();
-    let rows=lower.lines().collect::<Vec<_>>();
-    let mut skip=0;
-    for (at,line) in text.lines().enumerate(){
-        if at<skip{continue;}
-        if let Some(end)=super::attachments::password_continuation(&rows,at)
-            .or_else(||super::attachments::code_end(&rows,at)){
-            skip=end+1;
+pub(crate) fn redact(text: &str) -> String {
+    let mut out = String::new();
+    let text = text.chars().filter(|c| !hidden(*c)).collect::<String>();
+    let lower = text.to_ascii_lowercase();
+    let rows = lower.lines().collect::<Vec<_>>();
+    let mut skip = 0;
+    for (at, line) in text.lines().enumerate() {
+        if at < skip {
+            continue;
+        }
+        if let Some(end) = super::attachments::password_continuation(&rows, at)
+            .or_else(|| super::attachments::code_end(&rows, at))
+        {
+            skip = end + 1;
             out.push_str("[line hidden]\n");
             continue;
         }
-        let low=rows[at];
-        if private_line(low){
+        let low = rows[at];
+        if private_line(low) {
             out.push_str("[line hidden]\n");
             continue;
         }
-        for word in line.split_inclusive(char::is_whitespace){
-            let clean=word.trim_end();
-            let trimmed=clean.trim_start_matches(['(','<','[','"','\'','\x60']);
-            if clean.contains('@') || clean.contains("://") || clean.contains("~/") || ["/","sk-","ghp_","github_pat_","www."].iter().any(|prefix|trimmed.starts_with(*prefix))
-                || clean.chars().filter(|c|c.is_numeric()).count()>=6 || (clean.len()>=32 && clean.is_ascii() && clean.chars().any(|c|c.is_ascii_digit())){
+        for word in line.split_inclusive(char::is_whitespace) {
+            let clean = word.trim_end();
+            let trimmed = clean.trim_start_matches(['(', '<', '[', '"', '\'', '\x60']);
+            if clean.contains('@')
+                || clean.contains("://")
+                || clean.contains("~/")
+                || ["/", "sk-", "ghp_", "github_pat_", "www."]
+                    .iter()
+                    .any(|prefix| trimmed.starts_with(*prefix))
+                || clean.chars().filter(|c| c.is_numeric()).count() >= 6
+                || (clean.len() >= 32
+                    && clean.is_ascii()
+                    && clean.chars().any(|c| c.is_ascii_digit()))
+            {
                 out.push_str("[hidden]");
                 out.push_str(&word[clean.len()..]);
-            }else{
-                out.extend(word.chars().filter(|c|!c.is_control() || *c=='\t'));
+            } else {
+                out.extend(word.chars().filter(|c| !c.is_control() || *c == '\t'));
             }
         }
         out.push('\n');
@@ -142,30 +179,42 @@ pub(crate) fn redact(text:&str)->String{
     out
 }
 
-pub(crate) fn conversation_text(convo:&super::task::Conversation)->Result<String,&'static str>{
-    const LIMIT:usize=wire::MAX_TEXT;
-    const TOO_LONG:&str="The text is over 512 KB. Select a smaller excerpt first.";
-    let mut data=String::new();
-    let mut append=|name:&str,value:&str|->Result<(),&'static str>{
-        if value.trim().is_empty(){return Ok(());}
-        if value.len()>LIMIT{return Err(TOO_LONG);}
-        let body=redact(value);
-        if !data.is_empty(){data.push('\n');}
+pub(crate) fn conversation_text(convo: &super::task::Conversation) -> Result<String, &'static str> {
+    const LIMIT: usize = wire::MAX_TEXT;
+    const TOO_LONG: &str = "The text is over 512 KB. Select a smaller excerpt first.";
+    let mut data = String::new();
+    let mut append = |name: &str, value: &str| -> Result<(), &'static str> {
+        if value.trim().is_empty() {
+            return Ok(());
+        }
+        if value.len() > LIMIT {
+            return Err(TOO_LONG);
+        }
+        let body = redact(value);
+        if !data.is_empty() {
+            data.push('\n');
+        }
         data.push_str(name);
         data.push('\n');
         data.push_str(&body);
-        if data.len()>LIMIT{return Err(TOO_LONG);}
+        if data.len() > LIMIT {
+            return Err(TOO_LONG);
+        }
         Ok(())
     };
-    if !matches!(convo.lines.first(),Some(Line::You(t,_)) if *t==convo.asked){append("You",&convo.asked)?;}
-    for line in &convo.lines{
-        match line{
-            Line::You(s,_)=>append("You",s)?,
-            Line::Said(s)=>append("Assistant",s)?,
-            _=>{}
+    if !matches!(convo.lines.first(),Some(Line::You(t,_)) if *t==convo.asked) {
+        append("You", &convo.asked)?;
+    }
+    for line in &convo.lines {
+        match line {
+            Line::You(s, _) => append("You", s)?,
+            Line::Said(s) => append("Assistant", s)?,
+            _ => {}
         }
     }
-    if data.is_empty(){return Err("No messages available yet.");}
+    if data.is_empty() {
+        return Err("No messages available yet.");
+    }
     Ok(data)
 }
 
@@ -256,7 +305,7 @@ impl Agents {
         cx.notify();
     }
 
-    pub(super) fn snapshot_card(&self,space:u64,agent:&str)->Result<(String,String),Error>{
+    pub(super) fn snapshot_card(&self, space: u64, agent: &str) -> Result<(String, String), Error> {
         let owner = self.library_profile(space)?;
         let task = self.task(agent).ok_or(CHANGED)?;
         if !self.task_in_profile(agent, space)
@@ -277,7 +326,7 @@ impl Agents {
             .filter(|r| !r.gone && r.profile == owner)
             .ok_or(PRIVATE)?;
         let card = kept.card.as_str().to_owned();
-        Ok((owner,card))
+        Ok((owner, card))
     }
 
     pub(crate) fn snapshot_origin(
@@ -286,7 +335,7 @@ impl Agents {
         agent: &str,
         cx: &App,
     ) -> Result<Origin, Error> {
-        let (owner,card)=self.snapshot_card(space,agent)?;
+        let (owner, card) = self.snapshot_card(space, agent)?;
         let conversation = self.conversation(agent, cx).ok_or(CHANGED)?;
         let mut hash = Sha256::new();
         hash.update(card.as_bytes());

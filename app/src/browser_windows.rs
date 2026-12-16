@@ -58,7 +58,11 @@ pub(crate) extern "C" fn swiped(ui_view: *mut c_void, x: f64, y: f64, back: bool
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) extern "C" fn edit_field(view: *mut c_void, action: *const c_char, perform: bool) -> bool {
+pub(crate) extern "C" fn edit_field(
+    view: *mut c_void,
+    action: *const c_char,
+    perform: bool,
+) -> bool {
     use woven_text_input::EditCommand::*;
     if action.is_null() || view.is_null() {
         return false;
@@ -81,17 +85,23 @@ pub(crate) extern "C" fn edit_field(view: *mut c_void, action: *const c_char, pe
     try_update_app(|cx| {
         cx.windows().into_iter().any(|handle| {
             if let Some(settings) = handle.downcast::<woven_ui::settings::SettingsView>() {
-                settings.update(cx, |settings, window, cx| {
-                    ns_view(window) == view && (command.route(perform, window, cx)
-                        || settings.edit_field(command, perform, window, cx))
-                }).unwrap_or(false)
+                settings
+                    .update(cx, |settings, window, cx| {
+                        ns_view(window) == view
+                            && (command.route(perform, window, cx)
+                                || settings.edit_field(command, perform, window, cx))
+                    })
+                    .unwrap_or(false)
             } else {
-                handle.update(cx, |_, window, cx| {
-                    ns_view(window) == view && command.route(perform, window, cx)
-                }).unwrap_or(false)
+                handle
+                    .update(cx, |_, window, cx| {
+                        ns_view(window) == view && command.route(perform, window, cx)
+                    })
+                    .unwrap_or(false)
             }
         })
-    }).unwrap_or(false)
+    })
+    .unwrap_or(false)
 }
 
 #[cfg(target_os = "macos")]
@@ -100,16 +110,20 @@ pub(crate) extern "C" fn find_selection(ui_view: *mut c_void, perform: bool) -> 
     try_update_app(|cx| woven2::find_selection(window, perform, cx)).unwrap_or(false)
 }
 
-#[cfg(target_os="macos")]
-pub(crate) extern "C" fn text_selected(ui_view:*mut c_void,x:f64,y:f64){
-    let at=point(px(x as f32),px(y as f32));
-    let window=window_with_view(ui_view);
-    update_app_later(move|cx|{update_window_in(window,cx,|me,cx|me.selection_menu(at,cx));});
+#[cfg(target_os = "macos")]
+pub(crate) extern "C" fn text_selected(ui_view: *mut c_void, x: f64, y: f64) {
+    let at = point(px(x as f32), px(y as f32));
+    let window = window_with_view(ui_view);
+    update_app_later(move |cx| {
+        update_window_in(window, cx, |me, cx| me.selection_menu(at, cx));
+    });
 }
-#[cfg(target_os="macos")]
-pub(crate) extern "C" fn select_region(ui_view:*mut c_void){
-    let window=window_with_view(ui_view);
-    update_app_later(move|cx|{update_window_in(window,cx,|me,cx|me.lasso_hotkey(cx));});
+#[cfg(target_os = "macos")]
+pub(crate) extern "C" fn select_region(ui_view: *mut c_void) {
+    let window = window_with_view(ui_view);
+    update_app_later(move |cx| {
+        update_window_in(window, cx, |me, cx| me.lasso_hotkey(cx));
+    });
 }
 
 pub(crate) extern "C" fn option_tapped(ui_view: *mut c_void) {

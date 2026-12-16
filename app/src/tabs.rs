@@ -203,7 +203,7 @@ pub(crate) unsafe extern "C" fn tab_loaded(_: *mut c_void, tab: bc::bc_id, url: 
         }
         false if browser::title_log::protected(tab) => {
             log!("browser: loaded {tab} (private step)");
-            browser::drive_events::page_loaded(tab,None);
+            browser::drive_events::page_loaded(tab, None);
         }
         false => {
             log!("browser: loaded {tab} {url}");
@@ -473,17 +473,19 @@ pub(crate) unsafe extern "C" fn tab_opened(
     };
     log!("browser: tab {tab} opened by {opener} in the {side}");
     if opener != 0 {
-        let owner=agents_core::hold_child(tab,opener);
-        if let Some(agent)=owner.as_deref() {
+        let owner = agents_core::hold_child(tab, opener);
+        if let Some(agent) = owner.as_deref() {
             _ = try_update_app(|cx| {
                 if let Some(a) = browser::agents::global(cx) {
-                    a.update(cx, |a,cx| a.hold_popup(tab, opener, Some(agent), cx));
+                    a.update(cx, |a, cx| a.hold_popup(tab, opener, Some(agent), cx));
                 }
                 true
             });
         }
         agents_core::update(move |agents, cx| {
-            if let Some(agent)=owner.as_deref(){agents.hold_popup(tab,opener,Some(agent),cx);}
+            if let Some(agent) = owner.as_deref() {
+                agents.hold_popup(tab, opener, Some(agent), cx);
+            }
             agents.tab_opened(tab, opener, cx);
         });
     }

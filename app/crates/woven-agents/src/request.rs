@@ -943,7 +943,11 @@ pub fn sensitive_document(text: &str) -> bool {
     }
     for line in text.lines() {
         for (at, _) in line.match_indices(['=', ':']) {
-            let name = line[..at].trim_end().rsplit([' ', '\t', '=', ':', ',', ';']).next().unwrap_or_default();
+            let name = line[..at]
+                .trim_end()
+                .rsplit([' ', '\t', '=', ':', ',', ';'])
+                .next()
+                .unwrap_or_default();
             if !name.is_empty() && secret_name(name) {
                 return true;
             }
@@ -958,11 +962,18 @@ pub fn sensitive_document(text: &str) -> bool {
                 count += 1;
             } else if !matches!(byte, b' ' | b'-') {
                 if (13..=19).contains(&count) {
-                    let sum: u16 = digits[..count].iter().rev().enumerate().map(|(i, &d)| {
-                        let n = if i % 2 == 0 { d } else { d * 2 };
-                        u16::from(if n > 9 { n - 9 } else { n })
-                    }).sum();
-                    if sum % 10 == 0 { return true; }
+                    let sum: u16 = digits[..count]
+                        .iter()
+                        .rev()
+                        .enumerate()
+                        .map(|(i, &d)| {
+                            let n = if i % 2 == 0 { d } else { d * 2 };
+                            u16::from(if n > 9 { n - 9 } else { n })
+                        })
+                        .sum();
+                    if sum % 10 == 0 {
+                        return true;
+                    }
                 }
                 count = 0;
             }

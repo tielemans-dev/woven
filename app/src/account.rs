@@ -195,7 +195,13 @@ pub(crate) fn given(text: &str) -> String {
     const LONGEST: usize = 40;
     let line: String = text
         .chars()
-        .map(|c| if c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}') { ' ' } else { c })
+        .map(|c| {
+            if c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}') {
+                ' '
+            } else {
+                c
+            }
+        })
         .collect();
     let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
     match line.chars().count() > LONGEST {

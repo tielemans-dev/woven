@@ -184,7 +184,10 @@ impl LibraryView {
         if let Some(review) = &self.timer.worker {
             let device = &review.worker;
             let current = entry.pick() == review.entry
-                && agents.review_worker_run(space, &review.entry, &device.id).as_ref() == Ok(review);
+                && agents
+                    .review_worker_run(space, &review.entry, &device.id)
+                    .as_ref()
+                    == Ok(review);
             let name = format!("Run once on {}?", device.name);
             let destination = format!(
                 "{} · {} profile · {}",
@@ -488,16 +491,24 @@ impl LibraryView {
             let costs = agents.routine_usage(space, runs.iter().filter_map(|r| r.task.as_deref()));
             for (i, run) in runs.into_iter().enumerate() {
                 let id = run.task.clone();
-                let cost = id.as_ref().and_then(|key| costs.get(key)).map(|(counts, estimate)| {
-                    let cost = if counts.pending > 0 {
-                        "Cost pending".to_string()
-                    } else {
-                        estimate.map(|n| format!("Est. USD {}", agents::usage::cost(n)))
-                            .unwrap_or_else(|| "Cost unknown".into())
-                    };
-                    let requests = if counts.calls == 1 { "request" } else { "requests" };
-                    format!("{} {requests} · {cost}", counts.calls)
-                });
+                let cost = id
+                    .as_ref()
+                    .and_then(|key| costs.get(key))
+                    .map(|(counts, estimate)| {
+                        let cost = if counts.pending > 0 {
+                            "Cost pending".to_string()
+                        } else {
+                            estimate
+                                .map(|n| format!("Est. USD {}", agents::usage::cost(n)))
+                                .unwrap_or_else(|| "Cost unknown".into())
+                        };
+                        let requests = if counts.calls == 1 {
+                            "request"
+                        } else {
+                            "requests"
+                        };
+                        format!("{} {requests} · {cost}", counts.calls)
+                    });
                 let pick = entry.pick();
                 let run_id = run.id;
                 let available = !run.clipped && !run.text.trim().is_empty() && run.task.is_some();

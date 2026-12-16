@@ -89,7 +89,7 @@ pub struct Cell {
     label: SharedString,
     cue: Option<(SharedString, u32)>,
     look: Look,
-    disclosure:Option<bool>,
+    disclosure: Option<bool>,
     keyed: bool,
     reveal: f32,
     on_click: Option<OnClick>,
@@ -113,7 +113,7 @@ impl Cell {
             label: label.into(),
             cue: None,
             look: Look::Plain,
-            disclosure:None,
+            disclosure: None,
             keyed: false,
             reveal: 1.,
             on_click: None,
@@ -127,8 +127,8 @@ impl Cell {
         self
     }
 
-    pub fn disclosure(mut self,open:bool)->Self{
-        self.disclosure=Some(open);
+    pub fn disclosure(mut self, open: bool) -> Self {
+        self.disclosure = Some(open);
         self
     }
 
@@ -247,8 +247,16 @@ impl RenderOnce for Cell {
                         .child(cue),
                 )
             })
-            .when_some(self.disclosure.filter(|_|shown),|cell,open|{
-                cell.child(div().flex_none().opacity(reveal).child(icon(if open{Icon::ChevronDown}else{Icon::ChevronRight},12.,theme.ink3)))
+            .when_some(self.disclosure.filter(|_| shown), |cell, open| {
+                cell.child(div().flex_none().opacity(reveal).child(icon(
+                    if open {
+                        Icon::ChevronDown
+                    } else {
+                        Icon::ChevronRight
+                    },
+                    12.,
+                    theme.ink3,
+                )))
             })
             .when_some(self.on_close.filter(|_| closes), |cell, on_close| {
                 cell.child(

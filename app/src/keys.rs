@@ -43,10 +43,17 @@ pub(crate) fn run_page_shortcut(tab: bc::bc_id, key: *const bc::bc_key, reserved
         .flatten()
     });
     let Some(command) = command else {
-        return reserved && !key.editing &&
-            matches!(keystroke.as_str(),"cmd-z"|"ctrl-z") &&
-            CX.with_borrow(Clone::clone).is_some_and(|cx|cx.try_read_global(|keys:&shell::UserKeys,_|keys.command_for(&keystroke,false))==Some(Some(Command::Undo))) &&
-            update_tab_window(tab,|shell,cx|shell.undo_offer_visible(cx)&&shell.run_for_page(Command::Undo,cx)).unwrap_or(false);
+        return reserved
+            && !key.editing
+            && matches!(keystroke.as_str(), "cmd-z" | "ctrl-z")
+            && CX.with_borrow(Clone::clone).is_some_and(|cx| {
+                cx.try_read_global(|keys: &shell::UserKeys, _| keys.command_for(&keystroke, false))
+                    == Some(Some(Command::Undo))
+            })
+            && update_tab_window(tab, |shell, cx| {
+                shell.undo_offer_visible(cx) && shell.run_for_page(Command::Undo, cx)
+            })
+            .unwrap_or(false);
     };
     if command.ignores_key_repeat() && unsafe { platform::host_key_repeated() } {
         return true;

@@ -432,7 +432,7 @@ fn title_tool() -> Value {
     })
 }
 
-pub const FILE_TOOLS: [&str; 2] = ["read_file","edit_file"];
+pub const FILE_TOOLS: [&str; 2] = ["read_file", "edit_file"];
 
 pub fn handed(agent: &str) -> Vec<String> {
     names(agent)
@@ -1782,7 +1782,12 @@ fn words(did: &Did, tense: Tense, object: bool) -> String {
             "Couldn't sign in to",
             site("a site"),
         ),
-        "edit_file" => ("Proposing", "Edited", "Couldn’t edit", "a text file".to_string()),
+        "edit_file" => (
+            "Proposing",
+            "Edited",
+            "Couldn’t edit",
+            "a text file".to_string(),
+        ),
         "read_file" => (
             "Reading",
             "Read",

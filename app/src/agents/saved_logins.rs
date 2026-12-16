@@ -104,14 +104,16 @@ impl Agents {
         };
         if !on {
             for task in &mut self.tasks.tasks {
-                if task.saved_logins == Some(true) && self.browser.space_profile(task.space) == profile {
+                if task.saved_logins == Some(true)
+                    && self.browser.space_profile(task.space) == profile
+                {
                     task.saved_logins = None;
                     changed = true;
                 }
             }
         }
         if changed {
-            self.cancel_login_reviews(Some(profile),None,cx);
+            self.cancel_login_reviews(Some(profile), None, cx);
             self.save();
             cx.notify();
         }
@@ -132,7 +134,7 @@ impl Agents {
             return;
         }
         if self.saved_logins.vaults.set(profile, vault, on) {
-            self.cancel_login_reviews(Some(profile),None,cx);
+            self.cancel_login_reviews(Some(profile), None, cx);
             self.save();
             cx.notify();
         }
@@ -158,14 +160,18 @@ impl Agents {
         if on && !self.document_bound_sign_in() {
             return;
         }
-        if on && self.task(key).is_none_or(|task| {
-            task.private || task.labels.restricted || self.browser.private_space(task.space)
-        }) {
+        if on
+            && self.task(key).is_none_or(|task| {
+                task.private || task.labels.restricted || self.browser.private_space(task.space)
+            })
+        {
             return;
         }
-        if let Some(task) = self.task_mut(key) && task.saved_logins != Some(on) {
+        if let Some(task) = self.task_mut(key)
+            && task.saved_logins != Some(on)
+        {
             task.saved_logins = Some(on);
-            self.cancel_login_reviews(None,Some(key),cx);
+            self.cancel_login_reviews(None, Some(key), cx);
             cx.notify();
         }
     }
@@ -184,11 +190,18 @@ impl Agents {
         let space = self.browser.space_of(act.tab, cx);
         let url = self.browser.tab(act.tab, cx).url;
         let host = site(&url);
-        if !on || space == 0 || self.browser.private_space(space)
-            || task.is_some_and(|t| t.private || t.labels.restricted || self.browser.space_profile(t.space) != profile)
-            || self.held.contains_key(&act.tab) || self.in_field.contains(&act.tab)
-            || self.said_never(&act.agent, &host) || self.came_to(act.tab, cx).is_some()
-            || !url.starts_with("https://") || host.is_empty()
+        if !on
+            || space == 0
+            || self.browser.private_space(space)
+            || task.is_some_and(|t| {
+                t.private || t.labels.restricted || self.browser.space_profile(t.space) != profile
+            })
+            || self.held.contains_key(&act.tab)
+            || self.in_field.contains(&act.tab)
+            || self.said_never(&act.agent, &host)
+            || self.came_to(act.tab, cx).is_some()
+            || !url.starts_with("https://")
+            || host.is_empty()
         {
             return Some(Refused {
                 told: Some(OFF.into()),
@@ -212,8 +225,14 @@ impl Agents {
         }
     }
 
-    pub(super) fn start_sign_in(&mut self, act: Act, field: i64, chosen: Option<&str>, cx: &mut Context<Self>) {
-        self.cancel_edited_reviews(act.tab,cx);
+    pub(super) fn start_sign_in(
+        &mut self,
+        act: Act,
+        field: i64,
+        chosen: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        self.cancel_edited_reviews(act.tab, cx);
         let tried = tried_by(
             self.judged_task(&act).map(|task| task.agent.as_str()),
             &act.agent,
@@ -226,7 +245,11 @@ impl Agents {
             space: self.browser.space_of(act.tab, cx),
             looking_up: false,
             site: site(&url),
-            vaults: if chosen.is_some() { Vec::new() } else { self.saved_logins.vaults.of(&profile) },
+            vaults: if chosen.is_some() {
+                Vec::new()
+            } else {
+                self.saved_logins.vaults.of(&profile)
+            },
             agent: act.agent,
             connection: act.connection,
             call: act.call,
@@ -250,30 +273,58 @@ impl Agents {
 
     fn allowed_lookup(&self, signing: &Signing, cx: &mut Context<Self>) -> bool {
         let tab = signing.tab;
-        let act = sign_in_act(&signing.agent, signing.connection, signing.call, tab, signing.reply.clone());
+        let act = sign_in_act(
+            &signing.agent,
+            signing.connection,
+            signing.call,
+            tab,
+            signing.reply.clone(),
+        );
         self.may_call(&signing.agent)
             && signing.space != 0
             && self.browser.space_of(tab, cx) == signing.space
             && self.profile_of_tab(tab, cx) == signing.profile
             && self.browser.tab(tab, cx).url.as_ref() == signing.url
-            && self.entry_tier(&signing.agent, signing.connection, tab)
+            && self
+                .entry_tier(&signing.agent, signing.connection, tab)
                 .allows(self.sign_in_why(&act, &signing.site, cx))
             && self.saved_logins.vaults.of(&signing.profile) == signing.vaults
             && self.may_sign_in(&act, cx).is_none()
-            && self.may_act(&signing.agent, tab, tools::SIGN_IN, cx).is_ok()
+            && self
+                .may_act(&signing.agent, tab, tools::SIGN_IN, cx)
+                .is_ok()
     }
 
-    pub(super) fn cancel_sign_ins(&mut self, ids: &HashSet<u64>, navigating: bool, cx: &mut Context<Self>) {
-        let cancelled = self.in_flight.signing.extract_if(|id, s| {
-            if !ids.contains(id) { return false; }
-            if navigating && !s.looking_up {
-                s.vaults.clear();
-                return false;
-            }
-            true
-        }).collect::<Vec<_>>();
+    pub(super) fn cancel_sign_ins(
+        &mut self,
+        ids: &HashSet<u64>,
+        navigating: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let cancelled = self
+            .in_flight
+            .signing
+            .extract_if(|id, s| {
+                if !ids.contains(id) {
+                    return false;
+                }
+                if navigating && !s.looking_up {
+                    s.vaults.clear();
+                    return false;
+                }
+                true
+            })
+            .collect::<Vec<_>>();
         for (_, s) in cancelled {
-            self.as_call(s.call, |a| a.note_page(&s.agent, (s.connection, s.tab), tools::SIGN_IN, &s.site, LOGGED_NOT));
+            self.as_call(s.call, |a| {
+                a.note_page(
+                    &s.agent,
+                    (s.connection, s.tab),
+                    tools::SIGN_IN,
+                    &s.site,
+                    LOGGED_NOT,
+                )
+            });
             let _ = s.reply.send(ToolResult::error(NOT_SIGNED_IN));
             cx.notify();
         }
@@ -300,8 +351,12 @@ impl Agents {
             .await;
             agents
                 .update(cx, |agents, cx| {
-                    let Some(mut signing) = agents.in_flight.signing.remove(&request) else { return };
-                    if let Some(given) = given && agents.allowed_lookup(&signing, cx) {
+                    let Some(mut signing) = agents.in_flight.signing.remove(&request) else {
+                        return;
+                    };
+                    if let Some(given) = given
+                        && agents.allowed_lookup(&signing, cx)
+                    {
                         signing.vaults.clear();
                         signing.looking_up = false;
                         agents.sign_in_with(signing, given.as_str());
@@ -315,7 +370,9 @@ impl Agents {
     }
 
     pub(super) fn signing_in(&mut self, request: u64) -> Option<Signing> {
-        if self.in_flight.signing.get(&request)?.looking_up { return None; }
+        if self.in_flight.signing.get(&request)?.looking_up {
+            return None;
+        }
         self.in_flight.signing.remove(&request)
     }
 

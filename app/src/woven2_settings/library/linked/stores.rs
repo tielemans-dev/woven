@@ -218,8 +218,25 @@ impl LibraryView {
                 scope,
                 token,
             } => {
-                head=head.child(title(kind.label())).child(note(t,capabilities(*kind)))
-                    .child(note(t,if cfg!(target_os="macos"){concat!("Use a loopback HTTP address with an explicit port. ", env!("PRODUCT_TITLE"), " forgets the credential on lock, disconnect or quit.")}else{concat!("Use a loopback HTTP address with an explicit port. ", env!("PRODUCT_TITLE"), " forgets the credential on disconnect or quit.")}));
+                head = head
+                    .child(title(kind.label()))
+                    .child(note(t, capabilities(*kind)))
+                    .child(note(
+                        t,
+                        if cfg!(target_os = "macos") {
+                            concat!(
+                                "Use a loopback HTTP address with an explicit port. ",
+                                env!("PRODUCT_TITLE"),
+                                " forgets the credential on lock, disconnect or quit."
+                            )
+                        } else {
+                            concat!(
+                                "Use a loopback HTTP address with an explicit port. ",
+                                env!("PRODUCT_TITLE"),
+                                " forgets the credential on disconnect or quit."
+                            )
+                        },
+                    ));
                 if let Some(store) = existing {
                     head = head.child(descriptor(t, store));
                 } else {
@@ -258,7 +275,18 @@ impl LibraryView {
                     "Connect and check"
                 }
                 Action::AllowEdit(store, on) => {
-                    head=head.child(descriptor(t,store)).child(note(t,if *on{concat!("Review and approve the full text before ", env!("PRODUCT_TITLE"), " replaces a GBrain page. Tasks can’t make changes.")}else{"Remove editing controls and keep searching this source."}));
+                    head = head.child(descriptor(t, store)).child(note(
+                        t,
+                        if *on {
+                            concat!(
+                                "Review and approve the full text before ",
+                                env!("PRODUCT_TITLE"),
+                                " replaces a GBrain page. Tasks can’t make changes."
+                            )
+                        } else {
+                            "Remove editing controls and keep searching this source."
+                        },
+                    ));
                     if *on { "Ask first" } else { "Set to read only" }
                 }
                 Action::Disconnect(store) => {

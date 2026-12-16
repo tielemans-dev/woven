@@ -200,8 +200,10 @@ pub(crate) unsafe extern "C" fn window_open_link(
                 .cloned()
         });
         #[cfg(any(target_os = "macos", target_os = "linux"))]
-        if private && crate::temporary::active(window)
-            && bc_safe::space_profile(bc_safe::window_space(window)) == profile {
+        if private
+            && crate::temporary::active(window)
+            && bc_safe::space_profile(bc_safe::window_space(window)) == profile
+        {
             open_tab(window, &url);
             return;
         }

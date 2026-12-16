@@ -184,11 +184,34 @@ pub enum Command {
     Quit,
 }
 
-pub(super) fn private_step_allows(command:Command)->bool {
+pub(super) fn private_step_allows(command: Command) -> bool {
     use Command::*;
-    matches!(command,CloseTab|AskPage|Stop|NewTab|NewTask|SearchTabs|EditUrl|NewWindow|NewPrivateWindow|
-        NewLittleWindow|NewBlankWindow|ShowWindow(_)|CloseWindow|Quit|ToggleFullScreen|Exit|
-        Settings|KeyboardShortcuts|About|Diagnostics|CheckForUpdates|Appearance(_)|StayOnTop)
+    matches!(
+        command,
+        CloseTab
+            | AskPage
+            | Stop
+            | NewTab
+            | NewTask
+            | SearchTabs
+            | EditUrl
+            | NewWindow
+            | NewPrivateWindow
+            | NewLittleWindow
+            | NewBlankWindow
+            | ShowWindow(_)
+            | CloseWindow
+            | Quit
+            | ToggleFullScreen
+            | Exit
+            | Settings
+            | KeyboardShortcuts
+            | About
+            | Diagnostics
+            | CheckForUpdates
+            | Appearance(_)
+            | StayOnTop
+    )
 }
 
 pub(super) const SHORTCUTS: &[(&str, Command, bool)] = &[
@@ -376,7 +399,10 @@ pub(super) const BAR_COMMANDS: &[(&str, Command, &[&str])] = &[
     row(Command::DuplicateTab, &["copy"]),
     row(Command::NewPrivateWindow, &["private"]),
     #[cfg(any(target_os = "macos", target_os = "linux"))]
-    row(Command::TemporarySignIn, &["second account", "temporary", "private"]),
+    row(
+        Command::TemporarySignIn,
+        &["second account", "temporary", "private"],
+    ),
     row(Command::NewLittleWindow, &["little arc", "small window"]),
     row(Command::NewBlankWindow, &["empty window", "unsaved"]),
     row(Command::NameWindow, &["rename", "title"]),
@@ -395,8 +421,8 @@ pub(super) const BAR_COMMANDS: &[(&str, Command, &[&str])] = &[
     row(Command::ZoomIn, &[]),
     row(Command::ZoomOut, &[]),
     row(Command::ActualSize, &["reset zoom"]),
-    row(Command::AddSplit, &["side by side","split right"]),
-    row(Command::AddBelow, &["top and bottom","split below"]),
+    row(Command::AddSplit, &["side by side", "split right"]),
+    row(Command::AddBelow, &["top and bottom", "split below"]),
     row(Command::CloseSplitPane, &[]),
     row(Command::SeparatePane, &[]),
     row(Command::ExpandSplit, &[]),
@@ -537,7 +563,10 @@ pub(super) const BAR_COMMANDS: &[(&str, Command, &[&str])] = &[
     row(Command::WhatsNew, &["release notes", "changelog"]),
     row(Command::ReportProblem, &["bug", "feedback", "issue"]),
     row(Command::RestoreEarlierSidebar, &["backup", "restore data"]),
-    row(Command::Diagnostics, &["troubleshooting", "versions", "local report"]),
+    row(
+        Command::Diagnostics,
+        &["troubleshooting", "versions", "local report"],
+    ),
     row(Command::CopyBuildInfo, &["version"]),
     row(Command::Quit, &[]),
 ];
@@ -847,23 +876,74 @@ impl Command {
         use Command::*;
         matches!(
             self,
-            Share | CapturePortion | CaptureVisible | CaptureFullPage | CapturePortrait
-                | CapturePortraitNow | SavePage | Print | CopyUrl | CopyMarkdownLink
-                | Find | FindNext | FindPrevious | JumpToSelection | Reload | ForceReload
-                | ClearCookiesAndRefresh | ClearCacheAndRefresh | AddSplit | AddBelow
-                | ChangeOrientation | FlipSplit | SeparateSplit | CloseSplitPane | SeparatePane
-                | ExpandSplit | ActualSize | ZoomIn | ZoomOut | Cast | ViewSource | DevTools
-                | InspectElements | JavaScriptConsole | AdjacentTab | RevealTab | TogglePin
-                | FavoriteTab | Back | Forward | TemporarySignIn
+            Share
+                | CapturePortion
+                | CaptureVisible
+                | CaptureFullPage
+                | CapturePortrait
+                | CapturePortraitNow
+                | SavePage
+                | Print
+                | CopyUrl
+                | CopyMarkdownLink
+                | Find
+                | FindNext
+                | FindPrevious
+                | JumpToSelection
+                | Reload
+                | ForceReload
+                | ClearCookiesAndRefresh
+                | ClearCacheAndRefresh
+                | AddSplit
+                | AddBelow
+                | ChangeOrientation
+                | FlipSplit
+                | SeparateSplit
+                | CloseSplitPane
+                | SeparatePane
+                | ExpandSplit
+                | ActualSize
+                | ZoomIn
+                | ZoomOut
+                | Cast
+                | ViewSource
+                | DevTools
+                | InspectElements
+                | JavaScriptConsole
+                | AdjacentTab
+                | RevealTab
+                | TogglePin
+                | FavoriteTab
+                | Back
+                | Forward
+                | TemporarySignIn
         )
     }
 
     pub fn ignores_key_repeat(self) -> bool {
-        matches!(self, Self::NewTab | Self::AdjacentTab | Self::NewTask | Self::AskPage
-            | Self::NewWindow | Self::NewPrivateWindow | Self::TemporarySignIn | Self::NewLittleWindow | Self::NewBlankWindow
-            | Self::CloseTab | Self::CloseWindow | Self::ReopenClosedTab | Self::Quit
-            | Self::ToggleFullScreen | Self::ToggleSidebar | Self::TogglePin
-            | Self::AddSplit | Self::AddBelow | Self::CloseSplitPane | Self::Clear)
+        matches!(
+            self,
+            Self::NewTab
+                | Self::AdjacentTab
+                | Self::NewTask
+                | Self::AskPage
+                | Self::NewWindow
+                | Self::NewPrivateWindow
+                | Self::TemporarySignIn
+                | Self::NewLittleWindow
+                | Self::NewBlankWindow
+                | Self::CloseTab
+                | Self::CloseWindow
+                | Self::ReopenClosedTab
+                | Self::Quit
+                | Self::ToggleFullScreen
+                | Self::ToggleSidebar
+                | Self::TogglePin
+                | Self::AddSplit
+                | Self::AddBelow
+                | Self::CloseSplitPane
+                | Self::Clear
+        )
     }
 
     pub fn opens_field(self) -> bool {
@@ -876,7 +956,8 @@ impl Command {
                 | Command::SearchTabs
                 | Command::EditUrl
                 | Command::Find
-                | Command::AddSplit | Command::AddBelow
+                | Command::AddSplit
+                | Command::AddBelow
         )
     }
 
@@ -1242,22 +1323,26 @@ impl Shell {
     pub fn run(&mut self, command: Command, from: &str, cx: &mut Context<Self>) {
         log!("browser: command {} via {from}", command.name());
         self.edit_url_waits = None;
-        if self.desktop.active && self.new_tab && matches!(from, "ui" | "page")
+        if self.desktop.active
+            && self.new_tab
+            && matches!(from, "ui" | "page")
             && command.needs_visible_page()
         {
             return;
         }
         if self.desktop.ask.private_step(cx).is_some() {
             match command {
-                Command::CloseTab | Command::AskPage | Command::Stop if self.keyed_menu.is_none() => {
-                    self.end_private_step(true,cx);
+                Command::CloseTab | Command::AskPage | Command::Stop
+                    if self.keyed_menu.is_none() =>
+                {
+                    self.end_private_step(true, cx);
                     return;
                 }
                 Command::NewTab | Command::NewTask | Command::SearchTabs | Command::EditUrl => {
-                    self.end_private_step(false,cx);
+                    self.end_private_step(false, cx);
                 }
-                _ if !private_step_allows(command)=>return,
-                _=>{}
+                _ if !private_step_allows(command) => return,
+                _ => {}
             }
         }
         if !matches!(command, Command::CloseTab) {
@@ -1288,7 +1373,9 @@ impl Shell {
         let put_back = |shell: &mut Self, cx: &mut Context<Self>| {
             shell.cancel_drag(cx) || shell.cancel_space_drag(cx) || shell.unchoose(cx)
         };
-        if command==Command::Stop && self.cancel_walk(cx){return;}
+        if command == Command::Stop && self.cancel_walk(cx) {
+            return;
+        }
         if matches!(command, Command::Stop) && put_back(self, cx) {
             return;
         }
@@ -1296,7 +1383,8 @@ impl Shell {
         if matches!(command, Command::Stop) && key && self.keyed_menu.is_some() {
             return self.give_back_menu_keys("escape", cx);
         }
-        if self.desktop.active && self.new_tab
+        if self.desktop.active
+            && self.new_tab
             && matches!(command, Command::Stop | Command::CloseTab)
         {
             self.set_new_tab(false, cx);
@@ -1307,14 +1395,19 @@ impl Shell {
         }
         if matches!(
             command,
-            Command::NewTab | Command::AdjacentTab | Command::SearchTabs | Command::EditUrl | Command::AddSplit | Command::AddBelow
+            Command::NewTab
+                | Command::AdjacentTab
+                | Command::SearchTabs
+                | Command::EditUrl
+                | Command::AddSplit
+                | Command::AddBelow
         ) {
             self.set_revealed(false, cx);
             self.read_bar_picks(cx);
         }
         let target = match command {
             Command::NewTab | Command::AdjacentTab => {
-                self.desktop.after=(command==Command::AdjacentTab).then_some(self.selected);
+                self.desktop.after = (command == Command::AdjacentTab).then_some(self.selected);
                 self.leave_keys("new tab", cx);
                 self.set_new_tab(true, cx);
                 let shown = self.shown_urls();
@@ -1325,7 +1418,9 @@ impl Shell {
             Command::AskPage | Command::NewTask => {
                 self.leave_keys("task", cx);
                 self.set_revealed(false, cx);
-                if !self.private && (command == Command::NewTask || self.new_tab || self.selected == 0) {
+                if !self.private
+                    && (command == Command::NewTask || self.new_tab || self.selected == 0)
+                {
                     self.desktop.after = None;
                     self.put_away_ask(cx);
                     self.set_new_tab(true, cx);
@@ -1339,13 +1434,21 @@ impl Shell {
                 let shown = self.shown_urls();
                 let open = self.open_tabs(cx);
                 if self.browser.woven_active() {
-                    return self.browser.search_tabs(open.into_iter().filter(|tab| self.searchable_tab(tab.tab)).collect(), cx);
+                    return self.browser.search_tabs(
+                        open.into_iter()
+                            .filter(|tab| self.searchable_tab(tab.tab))
+                            .collect(),
+                        cx,
+                    );
                 }
                 self.browser.search_tabs(open.clone(), cx);
                 return self.browser.command_bar(None, shown, open, None, cx);
             }
-            Command::EditUrl if !(self.desktop.active && self.new_tab)
-                && self.field_tab() != 0 && !self.tab_open(self.field_tab()) => {
+            Command::EditUrl
+                if !(self.desktop.active && self.new_tab)
+                    && self.field_tab() != 0
+                    && !self.tab_open(self.field_tab()) =>
+            {
                 self.edit_url_waits = Some(from.to_string());
                 return;
             }
@@ -1416,10 +1519,12 @@ impl Shell {
             Command::MuteAll(muted) => return self.mute_all(muted, cx),
             Command::ToggleFullScreen => return self.browser.toggle_full_screen(cx),
             Command::Exit => return self.browser.toggle_full_screen(cx),
-            Command::Clear if self.desktop.active=>return self.confirm_cleanup(0,woven_ui::view::TabOperation::Clear,cx),
+            Command::Clear if self.desktop.active => {
+                return self.confirm_cleanup(0, woven_ui::view::TabOperation::Clear, cx);
+            }
             Command::Clear => return self.clear(cx),
             Command::SortBySite => return self.sort_by_site(cx),
-            Command::SortIntoFolders if self.desktop.active=>return self.tidy_tabs(cx),
+            Command::SortIntoFolders if self.desktop.active => return self.tidy_tabs(cx),
             Command::SortIntoFolders => {
                 if self.browser.broom().is_some_and(super::Broom::sorts) {
                     self.start_broom(cx);
@@ -1449,10 +1554,10 @@ impl Shell {
             Command::Reload => return self.browser.reload(self.selected, false, cx),
             Command::ForceReload => return self.browser.reload(self.selected, true, cx),
             Command::ClearCacheAndRefresh => {
-                return self.review_refresh(false,cx);
+                return self.review_refresh(false, cx);
             }
             Command::ClearCookiesAndRefresh => {
-                return self.review_refresh(true,cx);
+                return self.review_refresh(true, cx);
             }
             Command::Stop if self.library_open => return self.escape_library(cx),
             Command::Stop if self.full_screen && !self.page_fullscreen => {
@@ -1516,7 +1621,12 @@ impl Shell {
                 return self.browser.open_page(build_info::PRIVACY_POLICY, cx);
             }
             Command::ViewHistory | Command::ViewArchive
-                if self.browser.open_history_panel(command == Command::ViewArchive, cx) => return,
+                if self
+                    .browser
+                    .open_history_panel(command == Command::ViewArchive, cx) =>
+            {
+                return;
+            }
             Command::ViewHistory => {
                 if !self.url(self.selected).starts_with("chrome://history") {
                     self.browser.view_history(cx);
@@ -1526,7 +1636,9 @@ impl Shell {
             Command::Quit => {
                 return self.browser.quit(cx);
             }
-            Command::AddSplit|Command::AddBelow=>return self.add_pane(command==Command::AddBelow,cx),
+            Command::AddSplit | Command::AddBelow => {
+                return self.add_pane(command == Command::AddBelow, cx);
+            }
             Command::NewNote => return self.browser.new_note(self.space, None, cx),
             Command::NewBoard => return self.new_board(cx),
             Command::DuplicateBoard => {
@@ -1655,8 +1767,12 @@ impl Shell {
             Command::SiteControls => return self.site_controls(cx),
             Command::Cast => return self.cast(cx),
             Command::CapturePortion => return self.capture(None, cx),
-            Command::CaptureVisible => return self.capture(Some(crate::capture::Whole::Visible), cx),
-            Command::CaptureFullPage => return self.capture(Some(crate::capture::Whole::FullPage), cx),
+            Command::CaptureVisible => {
+                return self.capture(Some(crate::capture::Whole::Visible), cx);
+            }
+            Command::CaptureFullPage => {
+                return self.capture(Some(crate::capture::Whole::FullPage), cx);
+            }
             Command::CapturePortrait => return self.capture_in_portrait_mode(cx),
             Command::CapturePortraitNow => return self.capture_portrait_now(cx),
             Command::FindNext => return self.browser.find_next(self.selected, true, cx),
@@ -1858,28 +1974,48 @@ impl Shell {
         let Some(current) = self.spaces.iter().find(|space| space.id == self.space) else {
             return false;
         };
-        (!self.private&&self.favorites.contains(&tab)) || self.spaces.iter().any(|space| {
-            space.profile == current.profile && space.agent.is_empty() && space_tabs(space).any(|id| id == tab)
-        })
+        (!self.private && self.favorites.contains(&tab))
+            || self.spaces.iter().any(|space| {
+                space.profile == current.profile
+                    && space.agent.is_empty()
+                    && space_tabs(space).any(|id| id == tab)
+            })
     }
 
-    pub fn search_labels(&self)->std::collections::HashMap<u64,String>{
+    pub fn search_labels(&self) -> std::collections::HashMap<u64, String> {
         self.tab_labels(false)
     }
 
-    pub(super) fn tab_labels(&self,numbered:bool)->std::collections::HashMap<u64,String>{
-        let mut labels=std::collections::HashMap::new();
-        let Some(current)=self.shown_space()else{return labels};
-        let section=|kind:&str,i:usize|if numbered{format!("{kind} {}",i+1)}else{kind.to_string()};
-        if !self.private{
-            for (i,&id) in self.favorites.iter().enumerate(){ labels.insert(id,section("Favorite",i)); }
+    pub(super) fn tab_labels(&self, numbered: bool) -> std::collections::HashMap<u64, String> {
+        let mut labels = std::collections::HashMap::new();
+        let Some(current) = self.shown_space() else {
+            return labels;
+        };
+        let section = |kind: &str, i: usize| {
+            if numbered {
+                format!("{kind} {}", i + 1)
+            } else {
+                kind.to_string()
+            }
+        };
+        if !self.private {
+            for (i, &id) in self.favorites.iter().enumerate() {
+                labels.insert(id, section("Favorite", i));
+            }
         }
-        for space in self.spaces.iter().filter(|s|s.profile==current.profile && s.agent.is_empty()){
-            for (items,kind) in [(&space.today,"Tab"),(&space.pinned,"Pinned")] {
-                for (i,&id) in items.iter().filter(|id|!space.is_folder(**id)).enumerate(){
-                    let mut label=format!("{} · {}",section(kind,i),space.name);
-                    if let Some((folder,_))=space.folders.folders.get(&space.folder_of(id)){label.push_str(" / ");label.push_str(folder);}
-                    labels.insert(id,label);
+        for space in self
+            .spaces
+            .iter()
+            .filter(|s| s.profile == current.profile && s.agent.is_empty())
+        {
+            for (items, kind) in [(&space.today, "Tab"), (&space.pinned, "Pinned")] {
+                for (i, &id) in items.iter().filter(|id| !space.is_folder(**id)).enumerate() {
+                    let mut label = format!("{} · {}", section(kind, i), space.name);
+                    if let Some((folder, _)) = space.folders.folders.get(&space.folder_of(id)) {
+                        label.push_str(" / ");
+                        label.push_str(folder);
+                    }
+                    labels.insert(id, label);
                 }
             }
         }
@@ -1959,24 +2095,28 @@ impl Shell {
         let panes = self.panes(self.selected);
         let index = panes.iter().position(|&pane| pane == tab);
         let index = index.or((tab == self.selected).then_some(0))?;
-        Some((
-            self.current_frames(frame)[index],
-            radius,
-        ))
+        Some((self.current_frames(frame)[index], radius))
     }
 
     fn temporary_url(&self, tab: u64) -> Option<url::Url> {
-        if !cfg!(any(target_os = "macos", target_os = "linux")) || self.selected != tab || self.new_tab
-            || self.personal_profile().is_none() || self.developer_mode(tab).is_none()
-            || crate::title_log::protected(tab) || crate::agents::sign_in::quiet(tab) {
+        if !cfg!(any(target_os = "macos", target_os = "linux"))
+            || self.selected != tab
+            || self.new_tab
+            || self.personal_profile().is_none()
+            || self.developer_mode(tab).is_none()
+            || crate::title_log::protected(tab)
+            || crate::agents::sign_in::quiet(tab)
+        {
             return None;
         }
         let url = url::Url::parse(&self.page(tab).url).ok()?;
-        (url.host().is_some() && url.username().is_empty() && url.password().is_none()).then_some(url)
+        (url.host().is_some() && url.username().is_empty() && url.password().is_none())
+            .then_some(url)
     }
 
     pub fn temporary_site(&self, tab: u64) -> Option<String> {
-        self.temporary_url(tab).map(|url| url.origin().ascii_serialization())
+        self.temporary_url(tab)
+            .map(|url| url.origin().ascii_serialization())
     }
 
     pub(super) fn developer_mode(&self, tab: u64) -> Option<bool> {
@@ -2007,7 +2147,9 @@ impl Shell {
     }
 
     pub(super) fn offers(&self, command: Command) -> bool {
-        if self.desktop.ask.controlling(){return private_step_allows(command);}
+        if self.desktop.ask.controlling() {
+            return private_step_allows(command);
+        }
         if self.one_space() && !private_runs(command) {
             return false;
         }
@@ -2020,8 +2162,11 @@ impl Shell {
         let page = self.page(self.selected);
         let space = || self.spaces.iter().position(|space| space.id == self.space);
         match command {
-            Command::CapturePortion | Command::CaptureVisible | Command::CaptureFullPage
-            | Command::CapturePortrait | Command::CapturePortraitNow => {
+            Command::CapturePortion
+            | Command::CaptureVisible
+            | Command::CaptureFullPage
+            | Command::CapturePortrait
+            | Command::CapturePortraitNow => {
                 self.selected != 0 && !self.new_tab && !page.unloaded && !page.url.is_empty()
             }
             Command::Back => page.can_go_back,
@@ -2032,7 +2177,9 @@ impl Shell {
             }
             Command::ToggleDeveloperMode => self.developer_mode(self.selected).is_some(),
             Command::BackToPinnedUrl => page.away_from_pinned_url,
-            Command::AddBelow|Command::AddSplit=>self.can_add_pane(command==Command::AddBelow),
+            Command::AddBelow | Command::AddSplit => {
+                self.can_add_pane(command == Command::AddBelow)
+            }
             Command::CloseSplitPane
             | Command::SeparatePane
             | Command::SeparateSplit
@@ -2054,12 +2201,16 @@ impl Shell {
                 })
             }
             Command::FocusSidebar => {
-                self.library.is_none() && !self.page_fullscreen && self.sidebar_targets().next().is_some()
+                self.library.is_none()
+                    && !self.page_fullscreen
+                    && self.sidebar_targets().next().is_some()
             }
             Command::FocusMenu => self.menu_reaches(),
             Command::Clear => !self.today().is_empty(),
             Command::SortBySite => self.sorted_by_site(self.space).is_some(),
-            Command::SortIntoFolders if self.desktop.active=>self.personal_profile().is_some()&&self.today().len()>1,
+            Command::SortIntoFolders if self.desktop.active => {
+                self.personal_profile().is_some() && self.today().len() > 1
+            }
             Command::SortIntoFolders => self.browser.broom().is_some_and(super::Broom::sorts),
             Command::FavoriteTab => {
                 let tab = self.selected;
@@ -2098,7 +2249,7 @@ impl Shell {
             Command::NewLittleWindow => self.little_windows,
             Command::NewNote => self.new_note,
             Command::NewNoteSplit => self.new_note && self.selected != 0,
-            Command::AdjacentTab => self.little.is_none() && self.selected!=0,
+            Command::AdjacentTab => self.little.is_none() && self.selected != 0,
             Command::TemporarySignIn => self.temporary_url(self.selected).is_some(),
             Command::AskPage | Command::NewTask => self.little.is_none() && !self.blank,
             Command::NewFolder

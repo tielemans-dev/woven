@@ -72,7 +72,11 @@ impl Agents {
             let log = self.next_log(task, cx);
             if let cards::Log::Write(_) = &log {
                 let job = cards::Job::Write {
-                    root, id: card, line: None, picture: Picture::Remove, log,
+                    root,
+                    id: card,
+                    line: None,
+                    picture: Picture::Remove,
+                    log,
                 };
                 self.tasks.card_jobs.ask(job, cx.background_executor());
             }
@@ -173,7 +177,11 @@ impl Agents {
             (self.task(agent)).map_or((0, SystemTime::now()), |task| (task.home, task.started));
         let profile = self.browser.space_profile(home);
         (self.tasks.kept).hold(agent, road, id.clone(), &profile, seconds(started));
-        if let Some(labels)=self.task(agent).map(|task|task.labels.clone()) && let Some(record)=self.tasks.kept.of_mut(agent){record.labels=labels;}
+        if let Some(labels) = self.task(agent).map(|task| task.labels.clone())
+            && let Some(record) = self.tasks.kept.of_mut(agent)
+        {
+            record.labels = labels;
+        }
         self.tasks.kept.write(&root);
     }
 
@@ -375,7 +383,12 @@ impl Agents {
         let now = SystemTime::now();
         let mut stopped = Vec::new();
         for task in &mut self.tasks.tasks {
-            if ended(task) || task.deleted || task.private || task.temporary || task.session.is_some() {
+            if ended(task)
+                || task.deleted
+                || task.private
+                || task.temporary
+                || task.session.is_some()
+            {
                 continue;
             }
             let Some(record) = self.tasks.kept.of_mut(&task.agent) else {
@@ -411,13 +424,27 @@ impl Agents {
     }
 
     pub(super) fn goes_on(&mut self, agent: &str) -> bool {
-        if self.task(agent).is_some_and(Task::worker_run){return false;}
+        if self.task(agent).is_some_and(Task::worker_run) {
+            return false;
+        }
         self.place_past(agent);
-        let Some(task) = self.task(agent) else {return false;};
+        let Some(task) = self.task(agent) else {
+            return false;
+        };
         match &task.road {
-            Some(super::Road::Loop {account,model}) if self.loop_model(account,model).is_none() => return false,
-            Some(super::Road::Program(cli)) if self.signed_out(*cli)
-                || self.launch_model(agent, *cli).is_some_and(|id|!self.program_model_available(*cli, &id)) => return false,
+            Some(super::Road::Loop { account, model })
+                if self.loop_model(account, model).is_none() =>
+            {
+                return false;
+            }
+            Some(super::Road::Program(cli))
+                if self.signed_out(*cli)
+                    || self
+                        .launch_model(agent, *cli)
+                        .is_some_and(|id| !self.program_model_available(*cli, &id)) =>
+            {
+                return false;
+            }
             _ => {}
         }
         let from_before = task.from_before();
@@ -483,7 +510,7 @@ impl Agents {
                 task.process = None;
             }
         }
-        self.end_local_where(|p,_|gone.iter().any(|g|g==p),cx);
+        self.end_local_where(|p, _| gone.iter().any(|g| g == p), cx);
         self.local_access.forget(&gone);
         self.library.forget(&gone);
         self.connectors.forget(&gone);
@@ -652,12 +679,21 @@ impl Agents {
             return;
         }
         let mut left = self.tasks.kept.left();
-        let transient=self.tasks.dismissed.iter().filter(|id|self.task(id).is_none_or(|t|!t.labels.saved)).count();
-        let mut available=KEPT.saturating_sub(transient);
-        left.retain(|(id,_,_)|{
-            if self.tasks.kept.saved(id){return true;}
-            if available==0{return false;}
-            available-=1;
+        let transient = self
+            .tasks
+            .dismissed
+            .iter()
+            .filter(|id| self.task(id).is_none_or(|t| !t.labels.saved))
+            .count();
+        let mut available = KEPT.saturating_sub(transient);
+        left.retain(|(id, _, _)| {
+            if self.tasks.kept.saved(id) {
+                return true;
+            }
+            if available == 0 {
+                return false;
+            }
+            available -= 1;
             true
         });
         let mut reading = Vec::new();
@@ -673,15 +709,19 @@ impl Agents {
             if let Some(card) = self.tasks.kept.card_of(id) {
                 reading.push((agent.clone(), card));
             }
-            let mut task=Task::past(agent.clone(),road.clone(),name,past);
-            if let Some(record)=self.tasks.kept.of(&agent){
-                task.labels=record.labels.clone();
-                task.dismissed=!task.labels.listed || record.profile.is_empty();
+            let mut task = Task::past(agent.clone(), road.clone(), name, past);
+            if let Some(record) = self.tasks.kept.of(&agent) {
+                task.labels = record.labels.clone();
+                task.dismissed = !task.labels.listed || record.profile.is_empty();
             }
-            if task.dismissed{self.tasks.dismissed.push_back(agent.clone());}
-            let listed=!task.dismissed;
+            if task.dismissed {
+                self.tasks.dismissed.push_back(agent.clone());
+            }
+            let listed = !task.dismissed;
             self.tasks.tasks.push(task);
-            if listed {self.place_past(&agent);}
+            if listed {
+                self.place_past(&agent);
+            }
         }
         if !left.is_empty() {
             log!("browser: {} tasks of a run before are kept", left.len());
@@ -855,14 +895,18 @@ enum Program {
 impl Agents {
     fn program_of(&self, road: &super::Road) -> Option<Program> {
         let cli = road.cli()?;
-        if cli == Cli::Claude && self.runs(cli) == crate::agents::wall::Runs::Unboxed
-            && let Some(found) = self.tasks.found.get(&cli) {
+        if cli == Cli::Claude
+            && self.runs(cli) == crate::agents::wall::Runs::Unboxed
+            && let Some(found) = self.tasks.found.get(&cli)
+        {
             let trust = self.tasks.trust.get(&cli).cloned();
             #[cfg(test)]
             let trust = trust.or_else(|| {
-                if !self.tasks.trust_fixture {return None;}
-                let program=found.program.as_deref()?;
-                crate::agents::ready::Candidate::inspect(cli,program)?.approve(cli,program)
+                if !self.tasks.trust_fixture {
+                    return None;
+                }
+                let program = found.program.as_deref()?;
+                crate::agents::ready::Candidate::inspect(cli, program)?.approve(cli, program)
             });
             if let Some(trust) = trust {
                 return Some(Program::Claude(trust, found.path.clone()));
@@ -902,8 +946,15 @@ fn title_of(task: &Task) -> String {
     let named = task.named.is_some() || task.from_before();
     match named {
         true => task.title.to_string(),
-        false if task.labels.saved && !task.private => task.asked.lines().next().unwrap_or_default()
-            .chars().filter(|c|!c.is_control()).take(72).collect(),
+        false if task.labels.saved && !task.private => task
+            .asked
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(72)
+            .collect(),
         false => String::new(),
     }
 }
@@ -972,7 +1023,7 @@ impl Task {
             sent: 0,
             messages: Vec::new(),
             trace: Vec::new(),
-            labels:Default::default(),
+            labels: Default::default(),
             dismissed: true,
             left: Some(at),
             deleted: false,
@@ -997,7 +1048,7 @@ impl Task {
             file_version: 0,
             folder_session: None,
             temporary: false,
-            client_usage:None,
+            client_usage: None,
             helpers: Helpers::default(),
             files: crate::agents::files::Given::default(),
             seen_tabs: Vec::new(),

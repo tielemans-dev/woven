@@ -381,21 +381,33 @@ fn a_withheld_result_goes_to_the_model_and_is_kept_as_its_stub() {
 fn a_file_is_sent_with_one_tool_result_then_removed_without_a_trace_hint() {
     let mut turns = turns(100_000);
     let now = Instant::now();
-    let (turn, _) = model(&turns.say(text("Use a note."),false));
-    turns.delta(turn, Delta::Call{id:"file-id".into(), name:"read_file".into(), args:json!({"path":"local-file-name.txt"})},now);
-    turns.delta(turn, Delta::Ended(Stop::Calls),now);
-    let first=turns.result("file-id",text("reviewed-marker"),false);
-    let (turn, request)=model(&first);
-    assert!(request.items.contains(&Item::Result{id:"file-id".into(),parts:text("reviewed-marker"),error:false}));
+    let (turn, _) = model(&turns.say(text("Use a note."), false));
+    turns.delta(
+        turn,
+        Delta::Call {
+            id: "file-id".into(),
+            name: "read_file".into(),
+            args: json!({"path":"local-file-name.txt"}),
+        },
+        now,
+    );
+    turns.delta(turn, Delta::Ended(Stop::Calls), now);
+    let first = turns.result("file-id", text("reviewed-marker"), false);
+    let (turn, request) = model(&first);
+    assert!(request.items.contains(&Item::Result {
+        id: "file-id".into(),
+        parts: text("reviewed-marker"),
+        error: false
+    }));
     assert!(!crate::kept::transcript::write(&request.items).contains("local-file-name"));
-    let private=|items:&[Item]| {
-        let written=crate::kept::transcript::write(items);
+    let private = |items: &[Item]| {
+        let written = crate::kept::transcript::write(items);
         assert!(!written.contains("reviewed-marker") && !written.contains("local-file-name"));
     };
     private(&turns.items);
     private(&turns.kept());
-    turns.delta(turn,Delta::Ended(Stop::Done),now);
-    let later=turns.say(text("Continue."),false);
+    turns.delta(turn, Delta::Ended(Stop::Done), now);
+    let later = turns.say(text("Continue."), false);
     private(&model(&later).1.items);
     turns.resume(request.items.clone());
     private(&turns.items);
@@ -404,32 +416,45 @@ fn a_file_is_sent_with_one_tool_result_then_removed_without_a_trace_hint() {
 #[test]
 fn a_declined_edit_does_not_repeat_the_path_or_proposed_content() {
     let mut turns = turns(100_000);
-    let now=Instant::now();
-    let (turn, _)=model(&turns.say(text("Fix a note"),false));
-    let args=json!({"path":"private-name.md","original":"private-old","replacement":"private-new"});
-    let steps=turns.delta(turn,Delta::Call{id:"f".into(),name:"edit_file".into(),args:args.clone()},now);
-    assert!(steps.iter().any(|s|matches!(s,Step::Run{args:run,..} if run==&args)));
-    turns.delta(turn,Delta::Ended(Stop::Calls),now);
-    let first=turns.result("f",text("Declined"),true);
-    let (turn,request)=model(&first);
+    let now = Instant::now();
+    let (turn, _) = model(&turns.say(text("Fix a note"), false));
+    let args =
+        json!({"path":"private-name.md","original":"private-old","replacement":"private-new"});
+    let steps = turns.delta(
+        turn,
+        Delta::Call {
+            id: "f".into(),
+            name: "edit_file".into(),
+            args: args.clone(),
+        },
+        now,
+    );
+    assert!(
+        steps
+            .iter()
+            .any(|s| matches!(s,Step::Run{args:run,..} if run==&args))
+    );
+    turns.delta(turn, Delta::Ended(Stop::Calls), now);
+    let first = turns.result("f", text("Declined"), true);
+    let (turn, request) = model(&first);
     assert!(!crate::kept::transcript::write(&request.items).contains("private-"));
-    turns.delta(turn,Delta::Ended(Stop::Done),now);
-    let later=turns.say(text("Try again"),false);
+    turns.delta(turn, Delta::Ended(Stop::Done), now);
+    let later = turns.say(text("Try again"), false);
     assert!(!crate::kept::transcript::write(&model(&later).1.items).contains("private-"));
 }
 
 #[test]
 fn a_file_result_waiting_on_another_tool_is_removed_on_stop() {
     let mut turns = turns(100_000);
-    let now=Instant::now();
-    let (turn, _)=model(&turns.say(text("A note and a page"),false));
-    turns.delta(turn,call("f","read_file"),now);
-    turns.delta(turn,call("p","read_page"),now);
-    turns.delta(turn,Delta::Ended(Stop::Calls),now);
-    assert!(turns.result("f",text("private-marker"),false).is_empty());
+    let now = Instant::now();
+    let (turn, _) = model(&turns.say(text("A note and a page"), false));
+    turns.delta(turn, call("f", "read_file"), now);
+    turns.delta(turn, call("p", "read_page"), now);
+    turns.delta(turn, Delta::Ended(Stop::Calls), now);
+    assert!(turns.result("f", text("private-marker"), false).is_empty());
     turns.stop();
-    let later=turns.say(text("Try again"),false);
-    let saved=crate::kept::transcript::write(&model(&later).1.items);
+    let later = turns.say(text("Try again"), false);
+    let saved = crate::kept::transcript::write(&model(&later).1.items);
     assert!(!saved.contains("private-marker"));
 }
 
@@ -519,10 +544,21 @@ fn a_focused_summary_is_one_request_without_tools_images_or_withheld_results() {
     turns.items = vec![
         Item::User(vec![
             Part::Text("Compare flower beds at both parks".into()),
-            Part::Image { media: "image/png".into(), base64: "QUJD".into() },
+            Part::Image {
+                media: "image/png".into(),
+                base64: "QUJD".into(),
+            },
         ]),
-        Item::Call { id: "a".into(), name: "read".into(), args: json!({"tab":1}) },
-        Item::Result { id: "a".into(), parts: text("Do not retain this page"), error: false },
+        Item::Call {
+            id: "a".into(),
+            name: "read".into(),
+            args: json!({"tab":1}),
+        },
+        Item::Result {
+            id: "a".into(),
+            parts: text("Do not retain this page"),
+            error: false,
+        },
         Item::Said("From [the plan](https://flowers.test/map)".into()),
         Item::User(text("Keep the last exchange")),
         Item::Said("These were the most recent notes".into()),
@@ -536,18 +572,28 @@ fn a_focused_summary_is_one_request_without_tools_images_or_withheld_results() {
     assert_eq!(request.items.len(), 5);
     assert!(matches!(&request.items[0], Item::User(p) if matches!(p[1], Part::Text(_))));
     assert!(matches!(&request.items[2], Item::Result {parts, ..} if parts == &text(WITHHELD)));
-    assert!(matches!(&request.items[4], Item::User(p) if matches!(&p[0], Part::Text(prompt) if prompt.ends_with("Spring flowers"))));
+    assert!(
+        matches!(&request.items[4], Item::User(p) if matches!(&p[0], Part::Text(prompt) if prompt.ends_with("Spring flowers")))
+    );
     let now = Instant::now();
     assert!(turns.delta(turn, call("b", "open_tab"), now).is_empty());
-    turns.delta(turn, Delta::Text("The northern bed blooms first.".into()), now);
+    turns.delta(
+        turn,
+        Delta::Text("The northern bed blooms first.".into()),
+        now,
+    );
     assert_eq!(result.try_recv(), Ok(None));
     let steps = turns.delta(turn, Delta::Ended(Stop::Done), now);
     assert_eq!(result.try_recv(), Ok(Some(Ok(()))));
     assert_eq!(steps, vec![Step::Out(Out::Kept(turns.kept()))]);
     assert!(!turns.busy());
     assert_eq!(&turns.items[1..], latest.as_slice());
-    let Item::User(parts) = &turns.items[0] else { panic!() };
-    let Part::Text(head) = &parts[0] else { panic!() };
+    let Item::User(parts) = &turns.items[0] else {
+        panic!()
+    };
+    let Part::Text(head) = &parts[0] else {
+        panic!()
+    };
     assert!(head.contains("The northern bed blooms first."));
     assert!(head.contains("step 1: read, call a, result not kept"));
     assert!(head.contains("source: https://flowers.test/map"));

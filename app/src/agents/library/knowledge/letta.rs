@@ -108,9 +108,9 @@ pub(super) fn text(root: &Path, path: &Path) -> Result<String, Error> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
     use super::super::{Change, access, apply, read, scan};
     use super::*;
+    use std::path::PathBuf;
     struct Agent(PathBuf);
     impl Drop for Agent {
         fn drop(&mut self) {

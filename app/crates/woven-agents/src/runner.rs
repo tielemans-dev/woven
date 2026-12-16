@@ -139,14 +139,14 @@ impl Running {
     pub fn say_with(&mut self, text: &str, pictures: &[Picture]) -> std::io::Result<()> {
         match self {
             Running::Program(process) => process.say_with(text, pictures),
-            Running::Loop(looped) => looped.say_with(text,pictures),
+            Running::Loop(looped) => looped.say_with(text, pictures),
         }
     }
 
     pub fn steer(&mut self, text: &str, pictures: &[Picture]) -> std::io::Result<bool> {
         match self {
             Running::Program(process) => process.steer(text, pictures),
-            Running::Loop(looped) => looped.steer(text,pictures),
+            Running::Loop(looped) => looped.steer(text, pictures),
         }
     }
 

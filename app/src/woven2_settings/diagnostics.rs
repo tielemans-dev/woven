@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use gpui::{App, AppContext, Context, Render, Subscription, Window, div, prelude::*, px};
-use woven_ui::{button::Weight, settings::action as button};
 use woven_ui::settings::SettingsRoom;
 use woven_ui::tokens::Theme;
+use woven_ui::{button::Weight, settings::action as button};
 
 use super::panels::{choices, heading, line, note, panel, ruled, theme, title};
 use crate::report_problem;
@@ -361,7 +361,11 @@ impl Diagnostics {
             list = list.child(note(t, "No events yet."));
         }
         for (time, event) in entries.iter().rev() {
-            list = list.child(ruled(t).child(div().w(px(120.)).flex_none().child(note(t, time.clone()))).child(title(*event)));
+            list = list.child(
+                ruled(t)
+                    .child(div().w(px(120.)).flex_none().child(note(t, time.clone())))
+                    .child(title(*event)),
+            );
         }
         div().flex_none().child(list)
     }

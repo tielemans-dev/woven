@@ -59,18 +59,27 @@ impl AppHost for Glue {
         }
     }
 
-    fn extension_shortcuts(&self,cx:&App)->Vec<(String,String)>{
-        super::front_shell().map(|s|s.read(cx).extension_shortcuts()).unwrap_or_default()
+    fn extension_shortcuts(&self, cx: &App) -> Vec<(String, String)> {
+        super::front_shell()
+            .map(|s| s.read(cx).extension_shortcuts())
+            .unwrap_or_default()
     }
 
-    fn extension_status(&self, space: u64, id: &str, cx: &App) -> Option<browser::shell::ExtensionStatus> {
+    fn extension_status(
+        &self,
+        space: u64,
+        id: &str,
+        cx: &App,
+    ) -> Option<browser::shell::ExtensionStatus> {
         super::front_shell()?.read(cx).extension_status(space, id)
     }
 
-    fn apply_shortcuts(&self,keys:&browser::shell::UserKeys,cx:&mut App)->bool{
-        let path=std::path::PathBuf::from(super::shortcuts_path());
-        if browser::agents::clients::write_private(&path,keys.to_text().as_bytes()).is_err(){return false;}
-        browser::shell::change_keys(cx,|current|*current=keys.clone());
+    fn apply_shortcuts(&self, keys: &browser::shell::UserKeys, cx: &mut App) -> bool {
+        let path = std::path::PathBuf::from(super::shortcuts_path());
+        if browser::agents::clients::write_private(&path, keys.to_text().as_bytes()).is_err() {
+            return false;
+        }
+        browser::shell::change_keys(cx, |current| *current = keys.clone());
         super::refresh(cx);
         true
     }
@@ -100,33 +109,46 @@ impl AppHost for Glue {
         crate::bc_api::write_kept(0, &browser::kept::write_room(room.slug()));
     }
 
-    #[cfg(target_os="macos")]
-    fn selection_actions(&self,text:bool,modifier:u8){
-        unsafe{crate::platform::host_selection_actions(text,modifier,crate::browser_windows::text_selected,crate::browser_windows::select_region);}
+    #[cfg(target_os = "macos")]
+    fn selection_actions(&self, text: bool, modifier: u8) {
+        unsafe {
+            crate::platform::host_selection_actions(
+                text,
+                modifier,
+                crate::browser_windows::text_selected,
+                crate::browser_windows::select_region,
+            );
+        }
     }
-    #[cfg(not(target_os="macos"))]
+    #[cfg(not(target_os = "macos"))]
     fn page_selection_available(&self) -> bool {
         crate::bc_api::tab_menu_selection().is_some()
     }
-    fn lasso(&self,cx:&mut App)->Result<(),&'static str>{
-        let shell=super::front_shell().ok_or("Open a regular web page first.")?;
-        shell.update(cx,|me,cx|me.lasso(cx))
+    fn lasso(&self, cx: &mut App) -> Result<(), &'static str> {
+        let shell = super::front_shell().ok_or("Open a regular web page first.")?;
+        shell.update(cx, |me, cx| me.lasso(cx))
     }
-    fn mini_shortcut(&self,kind:u8)->bool{register_mini(kind)}
-    fn mini_popup(&self,cx:&mut App)->Result<(),&'static str>{
-        let shell=super::front_shell().ok_or("Open a regular browser window first.")?;
-        browser::shell::ask::mini::open(shell,None,cx)
+    fn mini_shortcut(&self, kind: u8) -> bool {
+        register_mini(kind)
     }
-    fn library_task(&self,space:u64,launch:browser::shell::ask::Launch,cx:&mut App)->bool{
-        let Some(shell)=super::front_shell() else{return false;};
-        if space==0 || shell.read(cx).space()!=space{return false;}
-        shell.update(cx,|shell,cx|shell.task_from_library(launch,cx))
+    fn mini_popup(&self, cx: &mut App) -> Result<(), &'static str> {
+        let shell = super::front_shell().ok_or("Open a regular browser window first.")?;
+        browser::shell::ask::mini::open(shell, None, cx)
+    }
+    fn library_task(&self, space: u64, launch: browser::shell::ask::Launch, cx: &mut App) -> bool {
+        let Some(shell) = super::front_shell() else {
+            return false;
+        };
+        if space == 0 || shell.read(cx).space() != space {
+            return false;
+        }
+        shell.update(cx, |shell, cx| shell.task_from_library(launch, cx))
     }
 
-    fn personal_profile(&self,cx:&App)->Option<u64>{
+    fn personal_profile(&self, cx: &App) -> Option<u64> {
         super::front_shell()?.read(cx).personal_profile()
     }
-    fn vault_origin(&self,cx:&App)->Option<String>{
+    fn vault_origin(&self, cx: &App) -> Option<String> {
         super::front_shell()?.read(cx).vault_origin()
     }
     fn front_space(&self, cx: &App) -> u64 {
@@ -191,11 +213,11 @@ pub fn open(room: Option<SettingsRoom>, cx: &mut App) {
     );
     #[cfg(not(target_os = "linux"))]
     woven2_settings::open_settings_window(services, room, cx);
-    #[cfg(target_os="macos")]
-    cx.defer(|cx|{
-        for handle in cx.windows(){
-            if let Some(settings)=handle.downcast::<woven_ui::settings::SettingsView>(){
-                _=settings.update(cx,|_,window,_|unsafe{
+    #[cfg(target_os = "macos")]
+    cx.defer(|cx| {
+        for handle in cx.windows() {
+            if let Some(settings) = handle.downcast::<woven_ui::settings::SettingsView>() {
+                _ = settings.update(cx, |_, window, _| unsafe {
                     crate::platform::host_show_settings(crate::ns_view(window));
                 });
                 break;
@@ -204,24 +226,37 @@ pub fn open(room: Option<SettingsRoom>, cx: &mut App) {
     });
 }
 
-#[cfg(target_os="macos")]
-extern "C" fn mini_key(){
-    fn hand_back(){unsafe{crate::platform::host_mini_return();}}
-    crate::update_app_later(|cx|{
-        let Some(shell)=super::front_shell()else{hand_back();return};
-        if browser::shell::ask::mini::open(shell,Some(hand_back),cx).is_err(){hand_back();}
+#[cfg(target_os = "macos")]
+extern "C" fn mini_key() {
+    fn hand_back() {
+        unsafe {
+            crate::platform::host_mini_return();
+        }
+    }
+    crate::update_app_later(|cx| {
+        let Some(shell) = super::front_shell() else {
+            hand_back();
+            return;
+        };
+        if browser::shell::ask::mini::open(shell, Some(hand_back), cx).is_err() {
+            hand_back();
+        }
     });
 }
 
-fn register_mini(kind:u8)->bool{
-    #[cfg(target_os="macos")]
-    unsafe{return crate::platform::host_mini_key(kind,mini_key);}
-    #[cfg(not(target_os="macos"))]
-    {kind==0}
+fn register_mini(kind: u8) -> bool {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        return crate::platform::host_mini_key(kind, mini_key);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        kind == 0
+    }
 }
-pub fn restore_mini(){
-    let kind=browser::shell::ask::mini::shortcut();
-    if kind!=0 && !register_mini(kind){
+pub fn restore_mini() {
+    let kind = browser::shell::ask::mini::shortcut();
+    if kind != 0 && !register_mini(kind) {
         browser::log!("browser: mini shortcut unavailable");
     }
 }

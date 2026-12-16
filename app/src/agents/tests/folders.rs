@@ -175,14 +175,17 @@ mod picked {
 }
 
 #[gpui::test]
-fn alert_filters_and_title_privacy_are_saved_separately(cx:&mut TestAppContext){
-    let (agents,path,browser,configs)=saving(cx);
-    let mut prefs=agents.read_with(cx,|agent,_|agent.alerts().clone());
+fn alert_filters_and_title_privacy_are_saved_separately(cx: &mut TestAppContext) {
+    let (agents, path, browser, configs) = saving(cx);
+    let mut prefs = agents.read_with(cx, |agent, _| agent.alerts().clone());
     assert!(prefs.tasks && prefs.routines && prefs.attention && !prefs.titles);
-    prefs.tasks=false;
-    prefs.routines=false;
-    prefs.tone="Glass".into();
-    agents.update(cx,|agent,cx|agent.set_alerts(prefs.clone(),cx));
-    let after=later(&path,&browser,&configs,cx);
-    assert_eq!(after.read_with(cx,|agent,_|agent.alerts().clone()),prefs);
+    prefs.tasks = false;
+    prefs.routines = false;
+    prefs.tone = "Glass".into();
+    agents.update(cx, |agent, cx| agent.set_alerts(prefs.clone(), cx));
+    let after = later(&path, &browser, &configs, cx);
+    assert_eq!(
+        after.read_with(cx, |agent, _| agent.alerts().clone()),
+        prefs
+    );
 }

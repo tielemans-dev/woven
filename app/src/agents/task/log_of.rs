@@ -56,7 +56,13 @@ impl Agents {
                             Paged::Item(TraceItem::Step(step)) => {
                                 records.push(self.on_its_page(task, step, cx))
                             }
-                            Paged::Item(TraceItem::Helper { number, status, step, steps, .. }) => {
+                            Paged::Item(TraceItem::Helper {
+                                number,
+                                status,
+                                step,
+                                steps,
+                                ..
+                            }) => {
                                 let label = format!("Strand {number}");
                                 if steps.is_empty() {
                                     records.push(Record::Step {

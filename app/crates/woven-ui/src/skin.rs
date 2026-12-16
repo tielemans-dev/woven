@@ -347,7 +347,9 @@ pub fn select(
         .render_item(move |item, snap, _, _| {
             let shown = item.kind == ItemKind::Item;
             div()
-                .children(crate::probe::track_with(||(item.key.clone(),item.text.clone())))
+                .children(crate::probe::track_with(|| {
+                    (item.key.clone(), item.text.clone())
+                }))
                 .whitespace_nowrap()
                 .text_ellipsis()
                 .flex_1()

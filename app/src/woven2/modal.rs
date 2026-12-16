@@ -1,5 +1,5 @@
-mod home;
 pub(crate) mod history;
+mod home;
 pub(crate) mod reader;
 pub(super) use home::Drafts;
 pub(crate) mod search;
@@ -17,8 +17,6 @@ use gpui::{
     Subscription, TitlebarOptions, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds,
     WindowHandle, WindowKind, WindowOptions, div, point, prelude::*, px, rgba, size,
 };
-use woven_ui::{AgentSummary, AgentState, Snapshot};
-use woven_ui::tokens::Theme;
 use woven_ui::field::{
     self, ADDRESS_TOP, CHIP, CHIP_GAP, CHIPS_GAP, COMPOSER_DOCK, Composer, ComposerState, Effort,
     FieldAction, FieldAnchor, FieldCommand, FieldHost, FieldMode, ModelChoice, OneField, PANEL_GAP,
@@ -28,7 +26,9 @@ use woven_ui::field::{
 use woven_ui::handoff::Move;
 use woven_ui::layout::Rect;
 use woven_ui::thread::{TileFocusState, docked_width};
+use woven_ui::tokens::Theme;
 use woven_ui::tokens::{size as sizes, space};
+use woven_ui::{AgentState, AgentSummary, Snapshot};
 
 use crate::{Bar, COMMAND_BAR, ns_view, platform, update_app};
 use browser::bc_safe;
@@ -44,34 +44,53 @@ pub(super) enum Shown {
     Thread {
         window: bc_safe::Id,
     },
-    Compose { window: bc_safe::Id },
-    History { window: bc_safe::Id },
-    Reader { window: bc_safe::Id },
+    Compose {
+        window: bc_safe::Id,
+    },
+    History {
+        window: bc_safe::Id,
+    },
+    Reader {
+        window: bc_safe::Id,
+    },
 }
 
 const BAR_OVERLAY: &str = "command-bar";
 
 impl Shown {
     fn is_home(self) -> bool {
-        matches!(self, Self::Field {
-            placement: Placement::NewTab | Placement::EmptySpace,
-            split_with: None,
-            ..
-        })
+        matches!(
+            self,
+            Self::Field {
+                placement: Placement::NewTab | Placement::EmptySpace,
+                split_with: None,
+                ..
+            }
+        )
     }
 
     fn waiting_for_space(self, space: u64, profile: Option<u64>, private: bool) -> bool {
-        space == 0 && profile.is_none() && !private && matches!(self, Self::Field {
-            placement: Placement::EmptySpace,
-            tab: 0,
-            split_with: None,
-            ..
-        })
+        space == 0
+            && profile.is_none()
+            && !private
+            && matches!(
+                self,
+                Self::Field {
+                    placement: Placement::EmptySpace,
+                    tab: 0,
+                    split_with: None,
+                    ..
+                }
+            )
     }
 
     fn window(self) -> bc_safe::Id {
         match self {
-            Shown::Field { window, .. } | Shown::Thread { window } | Shown::Compose {window} | Shown::History{window} | Shown::Reader{window} => window,
+            Shown::Field { window, .. }
+            | Shown::Thread { window }
+            | Shown::Compose { window }
+            | Shown::History { window }
+            | Shown::Reader { window } => window,
         }
     }
 }
@@ -105,7 +124,11 @@ pub(super) fn field_height(
             height += list(rows, sizes::CELL - 4., space::PILL_PAD, space::DETACHED);
         }
     }
-    if placement == Placement::EmptySpace && mode == FieldMode::Search && suggestions == 0 && chips > 0 {
+    if placement == Placement::EmptySpace
+        && mode == FieldMode::Search
+        && suggestions == 0
+        && chips > 0
+    {
         let rows = chips.min(field::CHIPS).div_ceil(4) as f32;
         height += CHIPS_GAP + rows * CHIP + (rows - 1.) * CHIP_GAP;
     }
@@ -216,20 +239,20 @@ fn models(cx: &App) -> Vec<ModelChoice> {
         return Vec::new();
     };
     let offered = browser::model_menu::offered(agents.read(cx));
-    let preferred=agents.read(cx).preferred_chat_model();
-    let mut list:Vec<ModelChoice>=(offered.agents.into_iter())
+    let preferred = agents.read(cx).preferred_chat_model();
+    let mut list: Vec<ModelChoice> = (offered.agents.into_iter())
         .flat_map(|agent| {
             let listed = agent.choices();
             (listed.into_iter()).map(move |(id, label)| ModelChoice {
                 efforts: Effort::supported(agent.efforts(&id).iter().copied()),
                 provider: agent.id.as_ref().into(),
                 id: id.into(),
-                label: format!("{} · {label}",agent.name).into(),
+                label: format!("{} · {label}", agent.name).into(),
             })
         })
         .collect();
-    if let Some((on,model))=preferred{
-        list.sort_by_key(|m|m.provider.as_ref()!=on || m.id.as_ref()!=model);
+    if let Some((on, model)) = preferred {
+        list.sort_by_key(|m| m.provider.as_ref() != on || m.id.as_ref() != model);
     }
     list
 }
@@ -243,10 +266,10 @@ pub(crate) struct Modal {
     shown: Option<Shown>,
     typed: String,
     suggested: usize,
-    search:search::Index,
-    work:home::Home,
-    space:u64,
-    profile:Option<u64>,
+    search: search::Index,
+    work: home::Home,
+    space: u64,
+    profile: Option<u64>,
     private: bool,
     chips: usize,
     viewport: (f32, f32),
@@ -358,9 +381,11 @@ impl Modal {
     }
 
     fn fit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.work.has_draft() && self.field.read(cx).mode() == FieldMode::Ask
-            && self.field.read(cx).input().read(cx).text().is_empty() {
-            self.resume_draft(window,cx);
+        if self.work.has_draft()
+            && self.field.read(cx).mode() == FieldMode::Ask
+            && self.field.read(cx).input().read(cx).text().is_empty()
+        {
+            self.resume_draft(window, cx);
         }
         if matches!(self.shown, Some(Shown::Field { .. })) {
             self.update_suggestions(cx);
@@ -377,17 +402,22 @@ impl Modal {
         let (width, viewport_height) = self.viewport;
         let mut rect = field_rect(placement, width, viewport_height, height);
         if placement.anchor() == FieldAnchor::Center {
-            let percent = if self.work.empty() || self.private {0.45} else {0.31};
+            let percent = if self.work.empty() || self.private {
+                0.45
+            } else {
+                0.31
+            };
             let top = (viewport_height * percent - sizes::FIELD / 2.).max(82.);
-            rect.y = top.min((viewport_height - height + knot_room(placement) - 12.).max(12.)) - knot_room(placement);
-            rect.width = (width - 72.).clamp(0.,720.);
+            rect.y = top.min((viewport_height - height + knot_room(placement) - 12.).max(12.))
+                - knot_room(placement);
+            rect.width = (width - 72.).clamp(0., 720.);
             rect.x = (width - rect.width) / 2.;
         } else if placement == Placement::Address {
             rect.y = 2.;
-            rect.x = if width > 620. {96.} else {8.};
+            rect.x = if width > 620. { 96. } else { 8. };
             rect.width = (width - rect.x - 12.).max(0.);
         } else {
-            rect.y = ((viewport_height - height) * 0.21).clamp(12.,148.);
+            rect.y = ((viewport_height - height) * 0.21).clamp(12., 148.);
         }
         rect
     }
@@ -410,24 +440,26 @@ impl Modal {
         if field.placement() == Placement::Tabs {
             let rows = self.search.find(&self.typed, cx);
             self.suggested = rows.len().max(1);
-            self.field.update(cx, |field, cx| field.set_suggestions(rows, cx));
+            self.field
+                .update(cx, |field, cx| field.set_suggestions(rows, cx));
         } else if !self.typed.trim().is_empty() {
             Bar.suggest(None, &self.typed, false);
         } else {
             self.suggested = 0;
-            self.field.update(cx, |field, cx| field.set_suggestions(Vec::new(), cx));
+            self.field
+                .update(cx, |field, cx| field.set_suggestions(Vec::new(), cx));
         }
     }
 
     fn leave_surface(&mut self, cx: &mut Context<Self>) {
         self.reader = None;
-        self.journal=None;
+        self.journal = None;
         self.stash_draft(cx);
-        if let Some(editor)=self.composer.take() {
-            self.finish_submission(editor.read(cx),cx);
-            editor.update(cx,|editor,cx|editor.deactivate(cx));
+        if let Some(editor) = self.composer.take() {
+            self.finish_submission(editor.read(cx), cx);
+            editor.update(cx, |editor, cx| editor.deactivate(cx));
         }
-        self.work=home::Home::default();
+        self.work = home::Home::default();
     }
 
     fn hide(&mut self, cx: &mut Context<Self>) {
@@ -442,10 +474,12 @@ impl Modal {
         if let Shown::Field { .. } = shown {
             browser::drive_events::overlay_hidden(BAR_OVERLAY);
         }
-        if let Shown::Compose{window}=shown{cx.defer(move|cx|super::thread_closed(window,cx));}
+        if let Shown::Compose { window } = shown {
+            cx.defer(move |cx| super::thread_closed(window, cx));
+        }
         self.leave_surface(cx);
         self.thread = None;
-        self.search=Default::default();
+        self.search = Default::default();
         self.placed = None;
         self.suggested = 0;
         self.typed.clear();
@@ -481,7 +515,9 @@ impl Modal {
         cx.defer(move |cx| {
             super::pill::set_hidden(window, false, cx);
             set_empty_hidden(window, false, cx);
-            if let Some((shell,..))=super::live(window) { shell.update(cx, |shell,cx|shell.command_bar_dismissed(cx)); }
+            if let Some((shell, ..)) = super::live(window) {
+                shell.update(cx, |shell, cx| shell.command_bar_dismissed(cx));
+            }
             if page {
                 bc_safe::window_focus_page(window);
                 #[cfg(target_os = "macos")]
@@ -507,22 +543,40 @@ impl Render for Modal {
             .children(woven_ui::probe::frame());
         match self.shown {
             Some(Shown::Compose { .. }) => root.children(self.composer.clone()),
-            Some(Shown::Reader { .. }) => root.children(self.reader.as_ref().map(|(view,_)|view.clone())),
-            Some(Shown::History { .. }) => root.children(self.journal.as_ref().map(|(view,_)|view.clone())),
+            Some(Shown::Reader { .. }) => {
+                root.children(self.reader.as_ref().map(|(view, _)| view.clone()))
+            }
+            Some(Shown::History { .. }) => {
+                root.children(self.journal.as_ref().map(|(view, _)| view.clone()))
+            }
             Some(Shown::Thread { .. }) => match &self.thread {
                 Some((thread, _)) => root.child(thread.clone()),
                 None => root,
             },
-            Some(Shown::Field { window: owner, placement, .. }) => {
+            Some(Shown::Field {
+                window: owner,
+                placement,
+                ..
+            }) => {
                 let rect = self.field_rect(placement, cx);
                 let home = placement.anchor() == FieldAnchor::Center;
-                let dark = self.private || browser::shell::app_appearance(cx).is_dark(window.appearance());
+                let dark =
+                    self.private || browser::shell::app_appearance(cx).is_dark(window.appearance());
                 let theme = Theme::of(dark);
-                let work = (home && !self.private && !self.work.empty()
-                    && self.field.read(cx).composer().menu.is_none() && self.suggested == 0)
-                    .then(||self.recent_work(owner, theme, rect.bottom() + 56.,cx));
+                let work = (home
+                    && !self.private
+                    && !self.work.empty()
+                    && self.field.read(cx).composer().menu.is_none()
+                    && self.suggested == 0)
+                    .then(|| self.recent_work(owner, theme, rect.bottom() + 56., cx));
                 root.relative()
-                    .when(home, |root|root.bg(rgba(if self.private {theme.private_page} else {theme.page})))
+                    .when(home, |root| {
+                        root.bg(rgba(if self.private {
+                            theme.private_page
+                        } else {
+                            theme.page
+                        }))
+                    })
                     .when_some(field::scrim(placement), |root, scrim| root.bg(rgba(scrim)))
                     .child(
                         div()
@@ -531,7 +585,13 @@ impl Render for Modal {
                             .inset_0()
                             .on_mouse_down(
                                 MouseButton::Left,
-                                cx.listener(move |modal, _, window, cx| if home {window.focus(&modal.field.focus_handle(cx),cx)} else {modal.hide(cx)}),
+                                cx.listener(move |modal, _, window, cx| {
+                                    if home {
+                                        window.focus(&modal.field.focus_handle(cx), cx)
+                                    } else {
+                                        modal.hide(cx)
+                                    }
+                                }),
                             ),
                     )
                     .child(
@@ -544,8 +604,9 @@ impl Render for Modal {
                             .pt(px(knot_room(placement)))
                             .occlude()
                             .child(self.field.clone()),
-                    ).children(work)
-                    .children(self.draft_actions(theme,rect.bottom()+10.,cx))
+                    )
+                    .children(work)
+                    .children(self.draft_actions(theme, rect.bottom() + 10., cx))
             }
             None => root,
         }
@@ -562,8 +623,8 @@ thread_local! {
     static MODAL: RefCell<Option<ModalSlot>> = const { RefCell::new(None) };
 }
 
-pub(crate) fn has_overlay(cx:&App)->bool{
-    modal_entity().is_some_and(|entity|entity.read(cx).shown.is_some())
+pub(crate) fn has_overlay(cx: &App) -> bool {
+    modal_entity().is_some_and(|entity| entity.read(cx).shown.is_some())
 }
 
 pub(super) fn shown_now(cx: &App) -> (&'static str, Option<&'static str>, Option<String>) {
@@ -573,9 +634,9 @@ pub(super) fn shown_now(cx: &App) -> (&'static str, Option<&'static str>, Option
     let modal = modal.read(cx);
     match modal.shown {
         None => ("none", None, None),
-        Some(Shown::Compose { .. }) => ("compose",Some("ask"),None),
-        Some(Shown::Reader { .. }) => ("reader",None,None),
-        Some(Shown::History { .. }) => ("history",None,None),
+        Some(Shown::Compose { .. }) => ("compose", Some("ask"), None),
+        Some(Shown::Reader { .. }) => ("reader", None, None),
+        Some(Shown::History { .. }) => ("history", None, None),
         Some(Shown::Thread { .. }) => ("thread", None, None),
         Some(Shown::Field { placement, .. }) => {
             let mode = match modal.field.read(cx).mode() {
@@ -618,8 +679,10 @@ impl FieldHost for FieldGlue {
         else {
             return;
         };
-        let owner=(entity.read(cx).space,entity.read(cx).profile);
-        if !super::live(window).is_some_and(|(shell,..)| (shell.read(cx).space(),shell.read(cx).personal_profile())==owner) {
+        let owner = (entity.read(cx).space, entity.read(cx).profile);
+        if !super::live(window).is_some_and(|(shell, ..)| {
+            (shell.read(cx).space(), shell.read(cx).personal_profile()) == owner
+        }) {
             hide_later(cx);
             return;
         }
@@ -632,9 +695,15 @@ impl FieldHost for FieldGlue {
                 log!("browser: ui2 field opens {placement:?}");
                 let opened = match (placement, split_with) {
                     (_, Some(with)) => {
-                        let Some((shell,..))=super::live(window) else{return;};
-                        if shell.read(cx).selected()!=with{return;}
-                        let Some((_,stacked))=shell.read(cx).new_pane_bounds() else{return;};
+                        let Some((shell, ..)) = super::live(window) else {
+                            return;
+                        };
+                        if shell.read(cx).selected() != with {
+                            return;
+                        }
+                        let Some((_, stacked)) = shell.read(cx).new_pane_bounds() else {
+                            return;
+                        };
                         let new_tab = crate::open_typed(window, &url, &typed, false);
                         if new_tab != 0 {
                             if crate::bc_api::split_beside(new_tab, with, false, stacked) {
@@ -645,24 +714,31 @@ impl FieldHost for FieldGlue {
                         new_tab
                     }
                     (Placement::Address, None) if tab != 0 => {
-                        if Bar.navigate(tab, &url, &typed) { tab } else { 0 }
+                        if Bar.navigate(tab, &url, &typed) {
+                            tab
+                        } else {
+                            0
+                        }
                     }
                     _ => {
-                        let position=super::live(window).and_then(|(shell,..)|shell.read(cx).new_tab_position(cx));
-                        let tab=crate::open_typed(window,&url,&typed,false);
-                        if tab!=0{
-                            if let Some((folder,at))=position{
-                                bc_safe::tab_move(tab,false,folder,at);
+                        let position = super::live(window)
+                            .and_then(|(shell, ..)| shell.read(cx).new_tab_position(cx));
+                        let tab = crate::open_typed(window, &url, &typed, false);
+                        if tab != 0 {
+                            if let Some((folder, at)) = position {
+                                bc_safe::tab_move(tab, false, folder, at);
                             }
-                            bc_safe::window_select(window,tab);
+                            bc_safe::window_select(window, tab);
                         }
                         tab
                     }
                 };
-                if opened != 0 && owner.1.is_some()
+                if opened != 0
+                    && owner.1.is_some()
                     && let Some(a) = browser::agents::global(cx)
                     && a.read(cx).recording_searches()
-                    && typed.len() <= 512 && !typed.contains("://")
+                    && typed.len() <= 512
+                    && !typed.contains("://")
                     && Bar.search_url(None, &typed).as_ref() == Some(&url)
                 {
                     a.update(cx, |a, _| a.submitted_search(owner.0, opened, &url, &typed));
@@ -675,11 +751,14 @@ impl FieldHost for FieldGlue {
                 tier,
             }) => {
                 log!("browser: ui2 field asks {}", model.provider);
-                cx.defer(move |cx|{
-                    if let Some((shell,..))=super::live(window)
-                        && (shell.read(cx).space(),shell.read(cx).personal_profile())==owner
-                        && entity.read(cx).shown==shown {
-                        shell.update(cx,|shell,cx|shell.ask_from_home(prompt,model,effort.code(),tier,cx));
+                cx.defer(move |cx| {
+                    if let Some((shell, ..)) = super::live(window)
+                        && (shell.read(cx).space(), shell.read(cx).personal_profile()) == owner
+                        && entity.read(cx).shown == shown
+                    {
+                        shell.update(cx, |shell, cx| {
+                            shell.ask_from_home(prompt, model, effort.code(), tier, cx)
+                        });
                     }
                 });
                 return;
@@ -689,24 +768,30 @@ impl FieldHost for FieldGlue {
                     shell.update(cx, |shell, cx| shell.activate_sidebar_tab(pinned, cx));
                 }
             }
-            FieldAction::Command(FieldCommand::OpenMatch(key))=>{
-                if placement==Placement::Tabs && let Some(result)=entity.read(cx).search.get(key){
+            FieldAction::Command(FieldCommand::OpenMatch(key)) => {
+                if placement == Placement::Tabs
+                    && let Some(result) = entity.read(cx).search.get(key)
+                {
                     hide_later(cx);
-                    cx.defer(move|cx|result.open(window,cx));
+                    cx.defer(move |cx| result.open(window, cx));
                 }
                 return;
             }
             FieldAction::Command(FieldCommand::SwitchTab(id)) => {
-                if placement == Placement::Tabs && let Some((shell,engine,_)) = super::live(window)
-                    && shell.read(cx).searchable_tab(id) {
-                    Navigator::select_tab(engine.as_ref(),id,cx);
+                if placement == Placement::Tabs
+                    && let Some((shell, engine, _)) = super::live(window)
+                    && shell.read(cx).searchable_tab(id)
+                {
+                    Navigator::select_tab(engine.as_ref(), id, cx);
                 }
             }
             FieldAction::Command(FieldCommand::SendToT3Code) => {
                 send_to_t3_code(window, tab, cx);
             }
             FieldAction::AddContext => {
-                entity.update(cx,|modal,cx|modal.open_context(browser::shell::ask::HomeAction::Add,cx));
+                entity.update(cx, |modal, cx| {
+                    modal.open_context(browser::shell::ask::HomeAction::Add, cx)
+                });
                 return;
             }
             FieldAction::ConnectProvider => {
@@ -774,8 +859,12 @@ pub(crate) fn open_modal(cx: &mut App) -> Option<*mut c_void> {
             .detach();
             cx.observe_window_appearance(window, |modal: &mut Modal, _, cx| {
                 modal.field.update(cx, |_, cx| cx.notify());
-                if let Some((reader, _)) = &modal.reader { reader.update(cx, |_, cx| cx.notify()); }
-                if let Some((journal,_))=&modal.journal { journal.update(cx,|_,cx|cx.notify()); }
+                if let Some((reader, _)) = &modal.reader {
+                    reader.update(cx, |_, cx| cx.notify());
+                }
+                if let Some((journal, _)) = &modal.journal {
+                    journal.update(cx, |_, cx| cx.notify());
+                }
                 if let Some((thread, _)) = &modal.thread {
                     thread.update(cx, |_, cx| cx.notify());
                 }
@@ -791,10 +880,10 @@ pub(crate) fn open_modal(cx: &mut App) -> Option<*mut c_void> {
                 shown: None,
                 typed: String::new(),
                 suggested: 0,
-                search:Default::default(),
-                work:home::Home::default(),
-                space:0,
-                profile:None,
+                search: Default::default(),
+                work: home::Home::default(),
+                space: 0,
+                profile: None,
                 private: false,
                 chips: 0,
                 viewport: (0., 0.),
@@ -850,27 +939,53 @@ fn place(ui_view: *mut c_void, shown: Rect, keyboard: bool, home: bool) {
     }
 }
 
-fn field_area(window: bc_safe::Id, placement: Placement, viewport: (f32,f32), cx:&App) -> Rect {
-    let Some((shell,..)) = super::live(window) else {return full(viewport);};
+fn field_area(window: bc_safe::Id, placement: Placement, viewport: (f32, f32), cx: &App) -> Rect {
+    let Some((shell, ..)) = super::live(window) else {
+        return full(viewport);
+    };
     let shell = shell.read(cx);
-    if placement==Placement::NewTab && let Some((frame,_))=shell.new_pane_bounds(){
-        return Rect{x:frame.origin.x.into(),y:frame.origin.y.into(),width:frame.size.width.into(),height:frame.size.height.into()};
+    if placement == Placement::NewTab
+        && let Some((frame, _)) = shell.new_pane_bounds()
+    {
+        return Rect {
+            x: frame.origin.x.into(),
+            y: frame.origin.y.into(),
+            width: frame.size.width.into(),
+            height: frame.size.height.into(),
+        };
     }
-    let x = shell.card_left().clamp(0.,viewport.0);
+    let x = shell.card_left().clamp(0., viewport.0);
     let toolbar = shell.toolbar_height();
-    let y = if placement == Placement::Address {(toolbar - 40.).max(0.)} else {toolbar};
-    Rect {x, y, width: (viewport.0-x).max(1.), height: (viewport.1-y).max(1.)}
+    let y = if placement == Placement::Address {
+        (toolbar - 40.).max(0.)
+    } else {
+        toolbar
+    };
+    Rect {
+        x,
+        y,
+        width: (viewport.0 - x).max(1.),
+        height: (viewport.1 - y).max(1.),
+    }
 }
 
-pub(super) fn reflow(window:bc_safe::Id,cx:&mut App) {
-    let Some(entity)=modal_entity() else {return};
-    let (owner,placement) = match entity.read(cx).shown {
-        Some(Shown::Field {window,placement,..})=>(window,placement),
-        Some(Shown::Compose {window}|Shown::History{window}|Shown::Reader{window})=>(window,Placement::NewTab),
-        _=>return,
+pub(super) fn reflow(window: bc_safe::Id, cx: &mut App) {
+    let Some(entity) = modal_entity() else { return };
+    let (owner, placement) = match entity.read(cx).shown {
+        Some(Shown::Field {
+            window, placement, ..
+        }) => (window, placement),
+        Some(Shown::Compose { window } | Shown::History { window } | Shown::Reader { window }) => {
+            (window, Placement::NewTab)
+        }
+        _ => return,
     };
-    if owner!=window {return;}
-    let Some((shell,..))=super::live(window) else {return};
+    if owner != window {
+        return;
+    }
+    let Some((shell, ..)) = super::live(window) else {
+        return;
+    };
     let current = entity.read(cx);
     let home = current.shown.is_some_and(Shown::is_home);
     let space = shell.read(cx).space();
@@ -880,8 +995,11 @@ pub(super) fn reflow(window:bc_safe::Id,cx:&mut App) {
         return;
     }
     if current.space != space || current.profile != profile {
-        if space != 0 && let Some(profile) = profile
-            && current.shown.is_some_and(|s| s.waiting_for_space(current.space, current.profile, current.private))
+        if space != 0
+            && let Some(profile) = profile
+            && current.shown.is_some_and(|s| {
+                s.waiting_for_space(current.space, current.profile, current.private)
+            })
         {
             entity.update(cx, |modal, cx| {
                 modal.space = space;
@@ -896,14 +1014,21 @@ pub(super) fn reflow(window:bc_safe::Id,cx:&mut App) {
             return;
         }
     }
-    let size_now = shell.read(cx).at_page_corner(0.,0.,0.).1;
-    let rect = field_area(window,placement,(size_now.width.into(),size_now.height.into()),cx);
-    if entity.read(cx).placed == Some(rect) {return;}
+    let size_now = shell.read(cx).at_page_corner(0., 0., 0.).1;
+    let rect = field_area(
+        window,
+        placement,
+        (size_now.width.into(), size_now.height.into()),
+        cx,
+    );
+    if entity.read(cx).placed == Some(rect) {
+        return;
+    }
     if let Some(handle) = modal() {
-        _=handle.update(cx, |modal, win,cx|{
-            modal.placed=Some(rect);
-            modal.viewport=(rect.width,rect.height);
-            win.resize(size(px(rect.width),px(rect.height)));
+        _ = handle.update(cx, |modal, win, cx| {
+            modal.placed = Some(rect);
+            modal.viewport = (rect.width, rect.height);
+            win.resize(size(px(rect.width), px(rect.height)));
             place(modal.ui_view, rect, true, home);
             cx.notify();
         });
@@ -928,34 +1053,53 @@ fn viewport(snapshot: &Snapshot, cx: &App, window: bc_safe::Id) -> (f32, f32) {
     }
 }
 
-pub(crate) fn compose(window:bc_safe::Id,composer:Entity<browser::shell::ask::Composer>,cx:&mut App) {
-    let (Some(handle),Some((shell,_,view)))=(modal(),super::live(window)) else {return};
-    if shell.read(cx).private()!=composer.read(cx).private() {return;}
-    let current=shell.read(cx).at_page_corner(0.,0.,0.).1;
-    let rect=field_area(window,Placement::NewTab,(current.width.into(),current.height.into()),cx);
-    _=handle.update(cx,|modal,win,cx|{
-        let from_home=composer.read(cx).starts_from_home();
-        let scope=modal.pending_submission(window);
-        if from_home && (modal.shown.is_none_or(|s|s.window()!=window) || modal.space!=shell.read(cx).space() || modal.profile!=shell.read(cx).personal_profile()) {
+pub(crate) fn compose(
+    window: bc_safe::Id,
+    composer: Entity<browser::shell::ask::Composer>,
+    cx: &mut App,
+) {
+    let (Some(handle), Some((shell, _, view))) = (modal(), super::live(window)) else {
+        return;
+    };
+    if shell.read(cx).private() != composer.read(cx).private() {
+        return;
+    }
+    let current = shell.read(cx).at_page_corner(0., 0., 0.).1;
+    let rect = field_area(
+        window,
+        Placement::NewTab,
+        (current.width.into(), current.height.into()),
+        cx,
+    );
+    _ = handle.update(cx, |modal, win, cx| {
+        let from_home = composer.read(cx).starts_from_home();
+        let scope = modal.pending_submission(window);
+        if from_home
+            && (modal.shown.is_none_or(|s| s.window() != window)
+                || modal.space != shell.read(cx).space()
+                || modal.profile != shell.read(cx).personal_profile())
+        {
             return;
         }
-        let editing=composer.read(cx).context_bar();
-        shell.update(cx, |s,cx|s.set_new_tab(editing,cx));
+        let editing = composer.read(cx).context_bar();
+        shell.update(cx, |s, cx| s.set_new_tab(editing, cx));
         modal.leave_surface(cx);
-        if from_home {modal.begin_submission(scope);}
-        modal.shown=Some(Shown::Compose{window});
-        modal.private=shell.read(cx).private();
-        modal.space=shell.read(cx).space();
-        modal.profile=shell.read(cx).personal_profile();
-        modal.thread=None;
-        modal.search=Default::default();
-        modal.viewport=(rect.width,rect.height);
-        modal.ui_view=view;
-        modal.placed=Some(rect);
-        win.resize(size(px(rect.width),px(rect.height)));
-        composer.update(cx,|editor,cx|editor.activate(true,cx));
-        win.focus(&composer.focus_handle(cx),cx);
-        modal.composer=Some(composer);
+        if from_home {
+            modal.begin_submission(scope);
+        }
+        modal.shown = Some(Shown::Compose { window });
+        modal.private = shell.read(cx).private();
+        modal.space = shell.read(cx).space();
+        modal.profile = shell.read(cx).personal_profile();
+        modal.thread = None;
+        modal.search = Default::default();
+        modal.viewport = (rect.width, rect.height);
+        modal.ui_view = view;
+        modal.placed = Some(rect);
+        win.resize(size(px(rect.width), px(rect.height)));
+        composer.update(cx, |editor, cx| editor.activate(true, cx));
+        win.focus(&composer.focus_handle(cx), cx);
+        modal.composer = Some(composer);
         place(view, rect, true, false);
         cx.notify();
     });
@@ -1004,7 +1148,7 @@ pub(crate) fn field_in(
     field_with(window, editing, FieldIntent::Open(mode), cx);
 }
 
-pub(crate) fn search_tabs(window: bc_safe::Id,tabs: Vec<browser::shell::BarTab>,cx:&mut App) {
+pub(crate) fn search_tabs(window: bc_safe::Id, tabs: Vec<browser::shell::BarTab>, cx: &mut App) {
     field_with(window, None, FieldIntent::Tabs(tabs), cx);
 }
 
@@ -1019,9 +1163,17 @@ fn field_with(
     else {
         return;
     };
-    if editing.is_none() && matches!(intent, FieldIntent::Open(_) | FieldIntent::Address | FieldIntent::Ask)
+    if editing.is_none()
+        && matches!(
+            intent,
+            FieldIntent::Open(_) | FieldIntent::Address | FieldIntent::Ask
+        )
         && shell.read(cx).new_tab_visible()
-        && modal.read(cx).is_ok_and(|m| m.shown.is_some_and(|s| s.window() == window && s.is_home()) && m.space == snapshot.space_id && m.profile == shell.read(cx).personal_profile())
+        && modal.read(cx).is_ok_and(|m| {
+            m.shown.is_some_and(|s| s.window() == window && s.is_home())
+                && m.space == snapshot.space_id
+                && m.profile == shell.read(cx).personal_profile()
+        })
     {
         _ = modal.update(cx, |modal, win, cx| {
             let input = modal.field.read(cx).input().clone();
@@ -1031,7 +1183,9 @@ fn field_with(
             if matches!(intent, FieldIntent::Address) {
                 modal.switch_to_address(win, cx);
             } else if matches!(intent, FieldIntent::Ask) {
-                modal.field.update(cx, |field, cx| field.set_mode(FieldMode::Ask, cx));
+                modal
+                    .field
+                    .update(cx, |field, cx| field.set_mode(FieldMode::Ask, cx));
             }
             win.focus(&input.focus_handle(cx), cx);
             if !matches!(intent, FieldIntent::Ask) {
@@ -1051,15 +1205,21 @@ fn field_with(
         FieldIntent::Tabs(tabs) => (FieldMode::Search, None, Some(tabs)),
     };
     let private = (super::live(window)).is_some_and(|(shell, ..)| shell.read(cx).private());
-    let placement = if search.is_some() { Placement::Tabs } else { placement_of(editing.is_some(), snapshot.tabs.is_empty(), private) };
+    let placement = if search.is_some() {
+        Placement::Tabs
+    } else {
+        placement_of(editing.is_some(), snapshot.tabs.is_empty(), private)
+    };
     log!("browser: ui2 field shown {placement:?}");
     let pinned: Vec<_> = snapshot.pinned().cloned().collect();
     let viewport = viewport(&snapshot, cx, window);
     let models = models(cx);
     let mut defaults = Composer::default();
-    if let Some((source, id)) = browser::agents::global(cx)
-        .and_then(|agents| agents.read(cx).preferred_chat_model())
-        && !models.first().is_some_and(|m| m.provider.as_ref() == source && m.id.as_ref() == id)
+    if let Some((source, id)) =
+        browser::agents::global(cx).and_then(|agents| agents.read(cx).preferred_chat_model())
+        && !models
+            .first()
+            .is_some_and(|m| m.provider.as_ref() == source && m.id.as_ref() == id)
     {
         defaults.model = models.len();
     }
@@ -1080,20 +1240,22 @@ fn field_with(
         modal.thread = None;
         let rect = field_area(window, placement, viewport, cx);
         modal.placed = Some(rect);
-        modal.viewport = (rect.width,rect.height);
+        modal.viewport = (rect.width, rect.height);
         modal.private = private;
-        modal.space=snapshot.space_id;
-        modal.profile=shell.read(cx).personal_profile();
-        if placement.anchor()==FieldAnchor::Center && !private && split_with.is_none(){
-            modal.load_home(snapshot.space_id,snapshot.agents,cx);
+        modal.space = snapshot.space_id;
+        modal.profile = shell.read(cx).personal_profile();
+        if placement.anchor() == FieldAnchor::Center && !private && split_with.is_none() {
+            modal.load_home(snapshot.space_id, snapshot.agents, cx);
             if let Some(profile) = shell.read(cx).personal_profile() {
-                modal.load_draft(window,profile);
+                modal.load_draft(window, profile);
             }
         }
         modal.ui_view = ui_view;
         modal.chips = pinned.len();
-        modal.search=search.map_or_else(Default::default,|tabs|search::Index::new(window,modal.space,tabs,private,cx));
-        let rows=modal.search.rows("");
+        modal.search = search.map_or_else(Default::default, |tabs| {
+            search::Index::new(window, modal.space, tabs, private, cx)
+        });
+        let rows = modal.search.rows("");
         modal.suggested = rows.len().max(usize::from(placement == Placement::Tabs));
         modal.typed.clear();
         modal.field.update(cx, |field, cx| {
@@ -1203,9 +1365,11 @@ pub(super) fn thread(window: bc_safe::Id, agent: &str, cx: &mut App) -> bool {
                     }
                     modal.place_thread(window_of, cx);
                     if !moved.is_empty() {
-                        let agent=thread.read(cx).live().thread.agent.id.clone();
+                        let agent = thread.read(cx).live().thread.agent.id.clone();
                         cx.defer(move |cx| {
-                            if super::thread_moved(window, &agent, moved, cx) && let Some(at) = press {
+                            if super::thread_moved(window, &agent, moved, cx)
+                                && let Some(at) = press
+                            {
                                 super::press_page(window, at);
                             }
                         });
@@ -1244,10 +1408,12 @@ pub(super) fn thread(window: bc_safe::Id, agent: &str, cx: &mut App) -> bool {
     shown
 }
 
-pub(super) fn leave_for_private_step(window:bc_safe::Id,agent:&str,cx:&mut App){
-    if let Some(modal)=modal(){
-        _=modal.update(cx,|modal,_,cx|{
-            if showing(modal,window,agent,cx){modal.hide_with(false,cx);}
+pub(super) fn leave_for_private_step(window: bc_safe::Id, agent: &str, cx: &mut App) {
+    if let Some(modal) = modal() {
+        _ = modal.update(cx, |modal, _, cx| {
+            if showing(modal, window, agent, cx) {
+                modal.hide_with(false, cx);
+            }
         });
     }
 }
@@ -1267,7 +1433,7 @@ pub(crate) extern "C" fn modal_dismissed() {
         if let Some(modal) = modal() {
             _ = modal.update(cx, |modal, _, cx| {
                 let shown = modal.shown.take();
-                if let Some(Shown::Thread { window }|Shown::Compose{window}) = shown {
+                if let Some(Shown::Thread { window } | Shown::Compose { window }) = shown {
                     cx.defer(move |cx| super::thread_closed(window, cx));
                 }
                 if let Some(shown) = shown {
@@ -1275,10 +1441,12 @@ pub(crate) extern "C" fn modal_dismissed() {
                     cx.defer(move |cx| {
                         super::pill::set_hidden(window, false, cx);
                         set_empty_hidden(window, false, cx);
-                        if let Some((shell,..))=super::live(window) { shell.update(cx, |shell,cx|shell.command_bar_dismissed(cx)); }
+                        if let Some((shell, ..)) = super::live(window) {
+                            shell.update(cx, |shell, cx| shell.command_bar_dismissed(cx));
+                        }
                     });
                     modal.leave_surface(cx);
-                    modal.search=Default::default();
+                    modal.search = Default::default();
                     modal.thread = None;
                     modal.placed = None;
                     modal.typed.clear();
@@ -1295,7 +1463,12 @@ mod tests {
 
     #[test]
     fn only_a_blank_startup_window_can_adopt_its_first_personal_space() {
-        let field = |placement, tab, split_with| Shown::Field { window: 2, placement, tab, split_with };
+        let field = |placement, tab, split_with| Shown::Field {
+            window: 2,
+            placement,
+            tab,
+            split_with,
+        };
         let empty = field(Placement::EmptySpace, 0, None);
         assert!(empty.waiting_for_space(0, None, false));
         assert!(!empty.waiting_for_space(3, None, false));
@@ -1355,7 +1528,10 @@ mod tests {
             PANEL_GAP + 2. * SUGGESTION_PAD + 3. * SUGGESTION_ROW + 2. * space::LIST_GAP
         );
         let centred = field_height(Placement::NewTab, FieldMode::Search, 3, None, 0);
-        assert_eq!(centred, listed, "the new tab also accepts local suggestions");
+        assert_eq!(
+            centred, listed,
+            "the new tab also accepts local suggestions"
+        );
         let asking = field_height(Placement::NewTab, FieldMode::Ask, 0, None, 0);
         assert_eq!(asking - bare, PANEL_GAP + COMPOSER_DOCK);
         let menu = field_height(Placement::NewTab, FieldMode::Ask, 0, Some(3), 0);

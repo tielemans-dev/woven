@@ -30,10 +30,13 @@ use crate::engine::Engine;
 use crate::{ns_view, platform};
 use browser::bc_safe;
 
+pub(crate) use modal::history::{history_listed, journal_changed, open_history, recent_visits};
 pub(crate) use modal::reader;
-pub(crate) use modal::history::{open_history,recent_visits,history_listed,journal_changed};
-pub(crate) use modal::search::{search_history,forget_search_history};
-pub(crate) use modal::{close_composer, compose, has_overlay, home_address, home_ask, open_modal, search_tabs, split_field, suggested};
+pub(crate) use modal::search::{forget_search_history, search_history};
+pub(crate) use modal::{
+    close_composer, compose, has_overlay, home_address, home_ask, open_modal, search_tabs,
+    split_field, suggested,
+};
 pub(crate) use peek::peeked_later;
 
 pub(crate) fn peek_note(window: bc_safe::Id, note: Option<gpui::SharedString>, cx: &mut App) {
@@ -41,9 +44,9 @@ pub(crate) fn peek_note(window: bc_safe::Id, note: Option<gpui::SharedString>, c
         pill::peek_note(window, note, cx);
     }
 }
-pub(crate) use pill::{dismiss_popover, find, find_next, found, open_site_controls};
 #[cfg(target_os = "macos")]
 pub(crate) use pill::find_selection;
+pub(crate) use pill::{dismiss_popover, find, find_next, found, open_site_controls};
 
 struct Live {
     window: bc_safe::Id,
@@ -105,9 +108,14 @@ pub(crate) fn field(
     editing: Option<(u64, gpui::SharedString)>,
     cx: &mut App,
 ) -> bool {
-    let ask = editing.is_none() && prefs(cx).start_mode == StartMode::Ask
-        && live(window).is_some_and(|(shell,..)| !shell.read(cx).private());
-    let mode = if ask { woven_ui::field::FieldMode::Ask } else { woven_ui::field::FieldMode::Search };
+    let ask = editing.is_none()
+        && prefs(cx).start_mode == StartMode::Ask
+        && live(window).is_some_and(|(shell, ..)| !shell.read(cx).private());
+    let mode = if ask {
+        woven_ui::field::FieldMode::Ask
+    } else {
+        woven_ui::field::FieldMode::Search
+    };
     field_in(window, editing, mode, cx)
 }
 
@@ -171,7 +179,9 @@ pub(crate) fn site_read(
     let mut read = pill::SiteRead::of(tab, &site.permissions);
     read.system_engine = site.system_engine;
     read.picture_in_picture = floating;
-    read.blocking = site.ad_blocking.map(|on| (on, std::sync::Arc::from(site.ad_blocked.as_ref())));
+    read.blocking = site
+        .ad_blocking
+        .map(|on| (on, std::sync::Arc::from(site.ad_blocked.as_ref())));
     pill::site_read(tab, read, cx);
 }
 
@@ -190,8 +200,16 @@ fn pin_to(sidebar: Sidebar, kept: Option<Sidebar>, pinned: bool) -> bool {
 
 fn follow_prefs(window: bc_safe::Id, woven: &mut WovenShell, cx: &mut gpui::Context<WovenShell>) {
     let prefs = prefs(cx);
-    if let Some((shell,..)) = live(window) {
-        shell.update(cx, |shell,cx| shell.desktop_layout(prefs.tab_layout == TabLayout::Horizontal, prefs.show_full_url, prefs.address_pill == AddressPill::Smart, prefs.show_capture_menu, cx));
+    if let Some((shell, ..)) = live(window) {
+        shell.update(cx, |shell, cx| {
+            shell.desktop_layout(
+                prefs.tab_layout == TabLayout::Horizontal,
+                prefs.show_full_url,
+                prefs.address_pill == AddressPill::Smart,
+                prefs.show_capture_menu,
+                cx,
+            )
+        });
     }
     let sidebar = prefs.sidebar;
     let kept = LIVE.with_borrow_mut(|all| {
@@ -224,8 +242,15 @@ struct Glue {
 }
 
 impl woven_ui::Host for Glue {
-    fn profile_badge(&self, space: u64, theme: &woven_ui::tokens::Theme, cx:&App) -> Option<(woven_ui::icon::Icon,u32)> {
-        Some(browser::woven2_settings::profiles::space_badge(space,theme,cx))
+    fn profile_badge(
+        &self,
+        space: u64,
+        theme: &woven_ui::tokens::Theme,
+        cx: &App,
+    ) -> Option<(woven_ui::icon::Icon, u32)> {
+        Some(browser::woven2_settings::profiles::space_badge(
+            space, theme, cx,
+        ))
     }
     fn preview_space(&self, id: u64, cx: &App) -> Option<Snapshot> {
         let shell = self.shell.upgrade()?;
@@ -261,7 +286,7 @@ impl woven_ui::Host for Glue {
         let engine = self.engine.clone();
         cx.defer(move |cx| {
             if !open_thread(window, &agent, cx)
-                && !agents::global(cx).is_some_and(|a|a.read(cx).explicit_return(&agent))
+                && !agents::global(cx).is_some_and(|a| a.read(cx).explicit_return(&agent))
                 && let Some(tab) = tab
             {
                 browser::navigator::Navigator::select_tab(engine.as_ref(), tab, cx);
@@ -308,9 +333,13 @@ impl woven_ui::Host for Glue {
     fn handoff(&self, agent: &str, tab: u64, step: Move, cx: &mut App) {
         log!("browser: ui2 handoff {agent} tab {tab} {step:?}");
         let window = self.window;
-        if step!=Move::Stop && agents::global(cx).is_some_and(|a|a.read(cx).explicit_return(agent)){
-            let agent=agent.to_owned();
-            cx.defer(move|cx|{open_thread(window,&agent,cx);});
+        if step != Move::Stop
+            && agents::global(cx).is_some_and(|a| a.read(cx).explicit_return(agent))
+        {
+            let agent = agent.to_owned();
+            cx.defer(move |cx| {
+                open_thread(window, &agent, cx);
+            });
             return;
         }
         match step {
@@ -355,7 +384,7 @@ struct InWindow(bc_safe::Id);
 
 impl Front for InWindow {
     fn selected(&self, cx: &App) -> u64 {
-        let _=cx;
+        let _ = cx;
         bc_safe::window_selected(self.0)
     }
 
@@ -398,17 +427,24 @@ fn handed_back(window: bc_safe::Id, tab: u64, cx: &mut App) {
     log!("browser: ui2 handed back tab {tab} to {back:?}");
 }
 
-fn thread_moved(window: bc_safe::Id, agent:&str, moved: Vec<(u64, Move)>, cx: &mut App) -> bool {
-    if let Some(a)=agents::global(cx) && a.read(cx).explicit_return(agent) {
-        let Some((shell,..))=live(window) else{return false;};
-        let home=shell.read(cx).space();
-        for (tab,step) in moved {
-            if step==Move::Stop {continue;}
-            if let Some(control)=a.read(cx).private_tab(agent,home,Some(tab),cx)
-              && (step==Move::StepIn || control.protected())
-              && let Ok(held)=a.update(cx,|a,cx|a.take_tab(&control,home,cx)) {
-                modal::leave_for_private_step(window,agent,cx);
-                shell.update(cx,|s,cx|s.show_private_tab(held,cx));
+fn thread_moved(window: bc_safe::Id, agent: &str, moved: Vec<(u64, Move)>, cx: &mut App) -> bool {
+    if let Some(a) = agents::global(cx)
+        && a.read(cx).explicit_return(agent)
+    {
+        let Some((shell, ..)) = live(window) else {
+            return false;
+        };
+        let home = shell.read(cx).space();
+        for (tab, step) in moved {
+            if step == Move::Stop {
+                continue;
+            }
+            if let Some(control) = a.read(cx).private_tab(agent, home, Some(tab), cx)
+                && (step == Move::StepIn || control.protected())
+                && let Ok(held) = a.update(cx, |a, cx| a.take_tab(&control, home, cx))
+            {
+                modal::leave_for_private_step(window, agent, cx);
+                shell.update(cx, |s, cx| s.show_private_tab(held, cx));
                 return false;
             }
         }
@@ -425,15 +461,23 @@ fn thread_moved(window: bc_safe::Id, agent:&str, moved: Vec<(u64, Move)>, cx: &m
 }
 
 pub(crate) fn open_thread(window: bc_safe::Id, agent: &str, cx: &mut App) -> bool {
-    if let Some((shell,..))=live(window) && let Some(a)=agents::global(cx)
-        && a.read(cx).explicit_return(agent) && !a.read(cx).task_in_profile(agent,shell.read(cx).space()){return false;}
+    if let Some((shell, ..)) = live(window)
+        && let Some(a) = agents::global(cx)
+        && a.read(cx).explicit_return(agent)
+        && !a.read(cx).task_in_profile(agent, shell.read(cx).space())
+    {
+        return false;
+    }
     show_task(agent, cx);
-    if let Some((shell,..))=live(window)
-        && shell.update(cx,|shell,cx|shell.resume_thread(agent,cx)) {return true;}
-    task_activity(window,agent,cx)
+    if let Some((shell, ..)) = live(window)
+        && shell.update(cx, |shell, cx| shell.resume_thread(agent, cx))
+    {
+        return true;
+    }
+    task_activity(window, agent, cx)
 }
 
-pub(crate) fn task_activity(window:bc_safe::Id,agent:&str,cx:&mut App)->bool{
+pub(crate) fn task_activity(window: bc_safe::Id, agent: &str, cx: &mut App) -> bool {
     modal::thread(window, agent, cx)
 }
 
@@ -506,15 +550,17 @@ fn card_agent(card: &Card, agents: &Agents) -> Agent {
                 .ok()
         })
         .map(|since| since.as_secs());
-    let task=agents.task(&card.agent);
+    let task = agents.task(&card.agent);
     Agent {
         id: card.agent.as_ref().into(),
-        created:task.map(|t|t.started),
-        updated:task.map(|t|t.ended.unwrap_or(t.started)),
-        origin:task.and_then(|t|t.session.as_ref()).map_or_else(Default::default,|s|s.agent.as_str().into()),
-        pinned: task.is_some_and(|t|t.labels.pinned),
+        created: task.map(|t| t.started),
+        updated: task.map(|t| t.ended.unwrap_or(t.started)),
+        origin: task
+            .and_then(|t| t.session.as_ref())
+            .map_or_else(Default::default, |s| s.agent.as_str().into()),
+        pinned: task.is_some_and(|t| t.labels.pinned),
         editable: task.is_some_and(|t| t.session.is_none() && !t.private()),
-        unread: task.is_some_and(|t|t.labels.unread),
+        unread: task.is_some_and(|t| t.labels.unread),
         name: card.name.as_ref().into(),
         title: card.title.as_ref().into(),
         running,
@@ -535,25 +581,34 @@ fn logged_as<'a>(agents: &'a Agents, key: &'a str) -> &'a str {
         .map_or(key, |session| session.agent.as_str())
 }
 
-fn live_agents(space:u64,cx: &App) -> Vec<Agent> {
+fn live_agents(space: u64, cx: &App) -> Vec<Agent> {
     let Some(agents) = agents::global(cx) else {
         return Vec::new();
     };
     let agents = agents.read(cx);
-    let cards: Vec<_> = agents.tasks().rev()
+    let cards: Vec<_> = agents
+        .tasks()
+        .rev()
         .filter(|t| !t.dismissed && !t.deleted && agents.task_in_profile(&t.agent, space))
-        .map(|t| (agents.card(t,cx), t.temporary_session()))
+        .map(|t| (agents.card(t, cx), t.temporary_session()))
         .collect();
-    let mut live: Vec<Agent> = cards.iter()
+    let mut live: Vec<Agent> = cards
+        .iter()
         .filter(|(card, temporary)| !temporary || card.dot == Dot::Waiting)
-        .map(|(card, _)| card_agent(card, agents)).collect();
+        .map(|(card, _)| card_agent(card, agents))
+        .collect();
     let outside = (agents.status().into_iter())
-        .filter(|status| agents.library_profile(status.space).is_ok_and(|folder|agents.library_profile(space).as_ref()==Ok(&folder)) && !cards.iter().any(|(card, _)| card.space == status.space))
+        .filter(|status| {
+            agents
+                .library_profile(status.space)
+                .is_ok_and(|folder| agents.library_profile(space).as_ref() == Ok(&folder))
+                && !cards.iter().any(|(card, _)| card.space == status.space)
+        })
         .map(|status| {
             let held = status.held.first();
             Agent {
                 id: status.agent.as_ref().into(),
-                origin:status.name.as_ref().into(),
+                origin: status.name.as_ref().into(),
                 name: status.name.as_ref().into(),
                 state: match held {
                     Some(_) => AgentState::Handoff,
@@ -580,7 +635,11 @@ fn controls_shown(wanted: bool, hidden: bool, linux: bool) -> bool {
 
 fn snapshot(shell: &Entity<Shell>, engine: &Engine, cx: &App) -> Snapshot {
     let prefs = cx.try_global::<Ui2Prefs>();
-    let agents = if shell.read(cx).private() { Vec::new() } else { live_agents(shell.read(cx).space(),cx) };
+    let agents = if shell.read(cx).private() {
+        Vec::new()
+    } else {
+        live_agents(shell.read(cx).space(), cx)
+    };
     with_layout(live::snapshot(shell, engine, agents, cx), prefs)
 }
 
@@ -593,10 +652,10 @@ fn with_layout(snapshot: Snapshot, prefs: Option<&Ui2Prefs>) -> Snapshot {
             sections: prefs.sections,
             hide_favorites: !prefs.show_favorites,
             hide_pins: !prefs.show_pins,
-            new_tab_last:prefs.tab_edge==woven_ui::settings::TabEdge::Last,
+            new_tab_last: prefs.tab_edge == woven_ui::settings::TabEdge::Last,
             hide_tasks: !prefs.show_tasks,
-            task_order:prefs.task_order,
-            task_density:prefs.task_density,
+            task_order: prefs.task_order,
+            task_density: prefs.task_density,
             window_buttons: controls_shown(
                 snapshot.window_buttons,
                 prefs.hide_window_buttons,
@@ -643,7 +702,7 @@ fn refresh(window: bc_safe::Id, woven: &mut WovenShell, cx: &mut gpui::Context<W
         woven.toggle_rail(cx);
     }
     follow_fullscreen(window, &shell, woven.panel_width(), cx);
-    modal::reflow(window,cx);
+    modal::reflow(window, cx);
     match shell.update(cx, |shell, cx| shell.take_library_section(cx)) {
         Some("downloads") => {
             let shell_for = shell.clone();
@@ -652,7 +711,7 @@ fn refresh(window: bc_safe::Id, woven: &mut WovenShell, cx: &mut gpui::Context<W
         Some("agents") => cx.defer(|cx| {
             crate::settings::woven2::open(Some(woven_ui::settings::SettingsRoom::Providers), cx)
         }),
-        Some("archive") => cx.defer(move|cx|open_history(window,true,cx)),
+        Some("archive") => cx.defer(move |cx| open_history(window, true, cx)),
         Some(_) => woven.find_space(cx),
         None => {}
     }
@@ -731,25 +790,33 @@ pub fn open(
         woven_ui::probe::register(opened, "rail", cx);
         browser::over_host::install(opened, ns_view(opened), cx);
         cx.new(|cx| {
-            cx.subscribe(&shell, move |_: &mut WovenShell, _, _: &browser::shell::ViewportChanged, cx| {
-                modal::reflow(window, cx);
-            }).detach();
+            cx.subscribe(
+                &shell,
+                move |_: &mut WovenShell, _, _: &browser::shell::ViewportChanged, cx| {
+                    modal::reflow(window, cx);
+                },
+            )
+            .detach();
             cx.observe(&shell, move |woven: &mut WovenShell, _, cx| {
                 refresh(window, woven, cx)
             })
             .detach();
             let watch = move |cx: &mut gpui::Context<WovenShell>| {
-                if let Some(agents)=agents::global(cx){
-                    cx.observe(&agents, move |woven: &mut WovenShell, _, cx|refresh(window,woven,cx)).detach();
+                if let Some(agents) = agents::global(cx) {
+                    cx.observe(&agents, move |woven: &mut WovenShell, _, cx| {
+                        refresh(window, woven, cx)
+                    })
+                    .detach();
                 }
             };
-            if agents::global(cx).is_some(){
+            if agents::global(cx).is_some() {
                 watch(cx);
-            }else{
-                cx.observe_global::<agents::GlobalAgents>(move |woven: &mut WovenShell,cx|{
+            } else {
+                cx.observe_global::<agents::GlobalAgents>(move |woven: &mut WovenShell, cx| {
                     watch(cx);
-                    refresh(window,woven,cx);
-                }).detach();
+                    refresh(window, woven, cx);
+                })
+                .detach();
             }
             cx.observe_global::<Ui2Prefs>(move |woven: &mut WovenShell, cx| {
                 follow_prefs(window, woven, cx)

@@ -163,18 +163,29 @@ unsafe extern "C" {
     pub fn host_watch_active(became_active: extern "C" fn());
     #[cfg(not(target_os = "linux"))]
     pub fn host_watch_session_lock(locked: extern "C" fn());
-    #[cfg(target_os="macos")]
-    pub fn host_selection_actions(enabled:bool,modifier:u8,selected:extern "C" fn(*mut c_void,f64,f64),region:extern "C" fn(*mut c_void));
-    #[cfg(target_os="macos")]
-    pub fn host_selected_text(ui_view:*mut c_void,out:*mut u8,len:usize)->usize;
-    #[cfg(target_os="macos")]
-    pub fn host_recognize_text(png:*const u8,length:usize,code:bool,out:*mut u8,len:usize)->usize;
     #[cfg(target_os = "macos")]
-    pub fn host_mini_key(kind:u8,show:extern "C" fn())->bool;
+    pub fn host_selection_actions(
+        enabled: bool,
+        modifier: u8,
+        selected: extern "C" fn(*mut c_void, f64, f64),
+        region: extern "C" fn(*mut c_void),
+    );
+    #[cfg(target_os = "macos")]
+    pub fn host_selected_text(ui_view: *mut c_void, out: *mut u8, len: usize) -> usize;
+    #[cfg(target_os = "macos")]
+    pub fn host_recognize_text(
+        png: *const u8,
+        length: usize,
+        code: bool,
+        out: *mut u8,
+        len: usize,
+    ) -> usize;
+    #[cfg(target_os = "macos")]
+    pub fn host_mini_key(kind: u8, show: extern "C" fn()) -> bool;
     #[cfg(target_os = "macos")]
     pub fn host_mini_return();
-    #[cfg(target_os="macos")]
-    pub fn host_mini_show(view:*mut c_void);
+    #[cfg(target_os = "macos")]
+    pub fn host_mini_show(view: *mut c_void);
     #[cfg(not(target_os = "linux"))]
     pub fn host_reduce_motion() -> bool;
     #[cfg(not(target_os = "linux"))]
@@ -299,9 +310,14 @@ unsafe extern "C" {
     pub fn host_app_active() -> bool;
     pub fn host_needs_you_badge(count: c_int);
     #[cfg(not(target_os = "linux"))]
-    pub fn host_needs_you_notify(id: u64, title: *const c_char, body: *const c_char,tone:*const c_char);
-    #[cfg(target_os="macos")]
-    pub fn host_preview_task_sound(tone:*const c_char)->bool;
+    pub fn host_needs_you_notify(
+        id: u64,
+        title: *const c_char,
+        body: *const c_char,
+        tone: *const c_char,
+    );
+    #[cfg(target_os = "macos")]
+    pub fn host_preview_task_sound(tone: *const c_char) -> bool;
     #[cfg(not(target_os = "linux"))]
     pub fn host_watch_needs_you(clicked: extern "C" fn(id: u64));
     #[cfg(not(target_os = "linux"))]

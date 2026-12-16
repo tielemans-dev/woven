@@ -4,10 +4,7 @@ use gpui::{
     AnyElement, App, Context, Entity, Global, Render, SharedString, Window, div, prelude::*, px,
 };
 use woven_text_input::TextInput;
-use woven_ui::{
-    button::Weight, settings::action as button,
-    tokens::Theme,
-};
+use woven_ui::{button::Weight, settings::action as button, tokens::Theme};
 
 pub const MOST: usize = 20;
 
@@ -117,7 +114,10 @@ impl Refusal {
             Refusal::Full => "The list is full. Remove a language first.",
             Refusal::LastOne => "Keep at least one language so sites have one to choose.",
             Refusal::Unchanged => "The list already matches.",
-            Refusal::Refused => concat!(env!("PRODUCT_TITLE"), " can’t send that language to sites. Try a nearby one."),
+            Refusal::Refused => concat!(
+                env!("PRODUCT_TITLE"),
+                " can’t send that language to sites. Try a nearby one."
+            ),
         }
     }
 }
@@ -337,8 +337,14 @@ impl Languages {
                         .on_press(cx.listener(move |me, _, w, cx| me.apply(Edit::Up(at), w, cx))),
                 )
                 .child(
-                    step(t, ("language-down", at), false, "Move Down", at + 1 >= count)
-                        .on_press(cx.listener(move |me, _, w, cx| me.apply(Edit::Down(at), w, cx))),
+                    step(
+                        t,
+                        ("language-down", at),
+                        false,
+                        "Move Down",
+                        at + 1 >= count,
+                    )
+                    .on_press(cx.listener(move |me, _, w, cx| me.apply(Edit::Down(at), w, cx))),
                 )
                 .child(
                     button(("language-remove", at), t, "Remove", Weight::Plain)
@@ -452,7 +458,10 @@ impl Languages {
         };
         self.status = match (translator.choose)(code.as_deref()) {
             true => None,
-            false => Some(concat!(env!("PRODUCT_TITLE"), " couldn’t keep that choice. Try again.")),
+            false => Some(concat!(
+                env!("PRODUCT_TITLE"),
+                " couldn’t keep that choice. Try again."
+            )),
         };
         cx.refresh_windows();
         cx.notify();
@@ -479,8 +488,16 @@ fn stop_always(language: &SharedString, cx: &mut App) {
     cx.refresh_windows();
 }
 
-const UNAVAILABLE: &str = concat!("On-device translation needs macOS 26 or later. ", env!("PRODUCT_TITLE"), " never sends a page to a server to translate it.");
-const ON_DEVICE: &str = concat!("Pages translate on this Mac with Apple’s Translation and aren’t sent anywhere. If a language isn’t downloaded yet, ", env!("PRODUCT_TITLE"), " tells you and opens System Settings only when you ask. Use Original puts a page back.");
+const UNAVAILABLE: &str = concat!(
+    "On-device translation needs macOS 26 or later. ",
+    env!("PRODUCT_TITLE"),
+    " never sends a page to a server to translate it."
+);
+const ON_DEVICE: &str = concat!(
+    "Pages translate on this Mac with Apple’s Translation and aren’t sent anywhere. If a language isn’t downloaded yet, ",
+    env!("PRODUCT_TITLE"),
+    " tells you and opens System Settings only when you ask. Use Original puts a page back."
+);
 
 impl Render for Languages {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

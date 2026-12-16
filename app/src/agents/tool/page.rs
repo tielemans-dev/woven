@@ -322,12 +322,19 @@ impl AgentTool for RunSteps {
         Some(RunSteps { tab, steps, show })
     }
 
-    fn check(self, agents: &mut Agents, called: &Called,cx: &mut Context<Agents>) -> Option<Self> {
+    fn check(self, agents: &mut Agents, called: &Called, cx: &mut Context<Agents>) -> Option<Self> {
         for step in &self.steps {
-            let action=step["action"].as_str()?;
-            if let Some(reason)=agents.block_batch(action){
-                agents.note_on(&called.agent,called.connection,"Tool policy","",action,reason);
-                let _=called.reply.send(ToolResult::error(reason));
+            let action = step["action"].as_str()?;
+            if let Some(reason) = agents.block_batch(action) {
+                agents.note_on(
+                    &called.agent,
+                    called.connection,
+                    "Tool policy",
+                    "",
+                    action,
+                    reason,
+                );
+                let _ = called.reply.send(ToolResult::error(reason));
                 cx.notify();
                 return None;
             }
@@ -467,7 +474,9 @@ impl AgentTool for ReadFile {
             ..
         } = called;
         if called.tool != "read_file" {
-            let _ = reply.send(ToolResult::error("Open the folder review in Ask before editing a file."));
+            let _ = reply.send(ToolResult::error(
+                "Open the folder review in Ask before editing a file.",
+            ));
             return;
         }
         agents.read_file(&agent, connection, id, &arguments, reply, cx)
@@ -826,9 +835,11 @@ impl Agents {
                         });
                         Some(pressing.why)
                     }
-                    None if enter => page::risk(&host, "submit", false, sensitive)
-                        .or_else(|| outline.is_none_or(|o| o.unclear_key("Enter", element.as_ref(), true))
-                            .then_some(page::UNVERIFIED_FORM)),
+                    None if enter => page::risk(&host, "submit", false, sensitive).or_else(|| {
+                        outline
+                            .is_none_or(|o| o.unclear_key("Enter", element.as_ref(), true))
+                            .then_some(page::UNVERIFIED_FORM)
+                    }),
                     None => None,
                 };
                 match &element {
@@ -900,11 +911,11 @@ impl Agents {
                     }
                     None => (key == "Enter")
                         .then(|| page::risk(&host, "submit", false, sensitive))
-                        .flatten().or_else(|| {
-                            let uncertain = outline.map_or(
-                                key == "Enter" && edited,
-                                |o| o.unclear_key(&key, None, edited),
-                            );
+                        .flatten()
+                        .or_else(|| {
+                            let uncertain = outline.map_or(key == "Enter" && edited, |o| {
+                                o.unclear_key(&key, None, edited)
+                            });
                             uncertain.then_some(page::UNVERIFIED_FORM)
                         }),
                 };
@@ -930,12 +941,24 @@ impl Agents {
                 };
             }
         }
-        if risk.is_none() && let Some(at) = at.as_ref()
-            && at.found.iter().any(|hit| hit.as_ref().is_none_or(|e| e.name.trim().is_empty()))
-            && (tool == "type_at" || edited || sensitive || self.outlines.get(&tab).is_none_or(|o| o.needs_named_target(&host)))
+        if risk.is_none()
+            && let Some(at) = at.as_ref()
+            && at
+                .found
+                .iter()
+                .any(|hit| hit.as_ref().is_none_or(|e| e.name.trim().is_empty()))
+            && (tool == "type_at"
+                || edited
+                || sensitive
+                || self
+                    .outlines
+                    .get(&tab)
+                    .is_none_or(|o| o.needs_named_target(&host)))
             && self.sensitive_page(&act, cx).is_none()
-            && (self.entry_tier(agent, connection, tab).allows(crate::agents::tier::Why::Act)
-                || self.said_always(agent,&host,crate::agents::tier::Why::Act))
+            && (self
+                .entry_tier(agent, connection, tab)
+                .allows(crate::agents::tier::Why::Act)
+                || self.said_always(agent, &host, crate::agents::tier::Why::Act))
         {
             return self.refuse(act,&host,Refused::new("This control could not be identified safely. Use a named control or hand the tab to the user."),cx);
         }
@@ -947,7 +970,10 @@ impl Agents {
         {
             risk = Some(FENCED);
         }
-        if matches!(act.action, "snapshot" | "screenshot" | "scroll" | "back" | "forward") {
+        if matches!(
+            act.action,
+            "snapshot" | "screenshot" | "scroll" | "back" | "forward"
+        ) {
             let Some(looked) = self.read_or_stop(act, cx) else {
                 return;
             };

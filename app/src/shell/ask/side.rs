@@ -114,7 +114,7 @@ impl Composer {
     }
 
     pub(super) fn topic(&self, cx: &App) -> Option<Topic> {
-        if !matches!(self.scope.origin,Origin::Task(_)) || !self.active {
+        if !matches!(self.scope.origin, Origin::Task(_)) || !self.active {
             return None;
         }
         agents::global(cx)?

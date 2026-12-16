@@ -26,26 +26,43 @@ pub struct Row<'a> {
 
 pub const DONE: &str = "Done";
 pub const ROW: f32 = 33.;
-pub(crate) const RECENT_TASKS:usize=3;
+pub(crate) const RECENT_TASKS: usize = 3;
 
-fn abbreviated(shown:&mut Vec<&Agent>,open:Option<&str>){
-    let mut slot=0;
-    shown.retain(|agent|{
-        slot+=1;
-        slot<=RECENT_TASKS || agent.pinned || agent.state!=AgentState::Idle || open==Some(agent.id.as_ref())
+fn abbreviated(shown: &mut Vec<&Agent>, open: Option<&str>) {
+    let mut slot = 0;
+    shown.retain(|agent| {
+        slot += 1;
+        slot <= RECENT_TASKS
+            || agent.pinned
+            || agent.state != AgentState::Idle
+            || open == Some(agent.id.as_ref())
     });
 }
 
 pub fn row(agents: &[Agent]) -> Option<Row<'_>> {
-    ordered(agents,TaskOrder::Recent)
+    ordered(agents, TaskOrder::Recent)
 }
 
-pub fn ordered(agents:&[Agent],order:TaskOrder)->Option<Row<'_>>{
+pub fn ordered(agents: &[Agent], order: TaskOrder) -> Option<Row<'_>> {
     let mut shown: Vec<&Agent> = agents.iter().collect();
     shown.sort_by_key(|agent| {
-        let rank=if agent.pinned || order!=TaskOrder::Created{agent.updated}else{agent.created};
-        let unread=!agent.pinned && order==TaskOrder::Unread && agent.unread;
-        Reverse((attention(agent),agent.pinned,unread,if agent.pinned{AgentState::Idle}else{agent.state},rank))
+        let rank = if agent.pinned || order != TaskOrder::Created {
+            agent.updated
+        } else {
+            agent.created
+        };
+        let unread = !agent.pinned && order == TaskOrder::Unread && agent.unread;
+        Reverse((
+            attention(agent),
+            agent.pinned,
+            unread,
+            if agent.pinned {
+                AgentState::Idle
+            } else {
+                agent.state
+            },
+            rank,
+        ))
     });
     let needs_you = attention(shown.first()?);
     Some(Row {
@@ -94,20 +111,26 @@ impl WovenShell {
         theme: &'static Theme,
         morph: Morph,
         cx: &mut Context<Self>,
-    ) -> Option<(gpui::Div,usize)> {
+    ) -> Option<(gpui::Div, usize)> {
         let agents = &snapshot.agents;
         let width = crate::rail::row_width(morph.width);
         let alpha = morph.alpha();
         let rest = morph.rest();
-        let mut row = ordered(agents,snapshot.task_order)?;
-        let total=row.agents.len();
-        if alpha>0. && !snapshot.horizontal && !self.all_tasks {
-            abbreviated(&mut row.agents,self.workspace());
+        let mut row = ordered(agents, snapshot.task_order)?;
+        let total = row.agents.len();
+        if alpha > 0. && !snapshot.horizontal && !self.all_tasks {
+            abbreviated(&mut row.agents, self.workspace());
         }
-        let hidden=total-row.agents.len();
-        let density=snapshot.task_density;
-        let two_lines=density==TaskDensity::Preview && alpha>0.;
-        let height=if two_lines{48.}else if density==TaskDensity::Compact{27.}else{ROW};
+        let hidden = total - row.agents.len();
+        let density = snapshot.task_density;
+        let two_lines = density == TaskDensity::Preview && alpha > 0.;
+        let height = if two_lines {
+            48.
+        } else if density == TaskDensity::Compact {
+            27.
+        } else {
+            ROW
+        };
         let open = self.workspace().map(str::to_string);
         let entries = row.agents.into_iter().map(|agent| {
             let id = agent.id.clone();
@@ -119,7 +142,9 @@ impl WovenShell {
             #[cfg(test)]
             crate::button::BUILT.with_borrow_mut(|built| {
                 built.push(words.clone());
-                if timed { built.push(cue.clone()); }
+                if timed {
+                    built.push(cue.clone());
+                }
             });
             let lead = match (amber, agent.state) {
                 (true, _) => div()
@@ -127,8 +152,14 @@ impl WovenShell {
                     .size(px(6.))
                     .rounded_full()
                     .bg(rgba(theme.signal)),
-                (false, _) if agent.pinned => div().flex_none().child(icon(Icon::Pin, 13., theme.ink2)),
-                (false, _) if agent.unread => div().flex_none().size(px(7.)).rounded_full().bg(rgba(theme.ink)),
+                (false, _) if agent.pinned => {
+                    div().flex_none().child(icon(Icon::Pin, 13., theme.ink2))
+                }
+                (false, _) if agent.unread => div()
+                    .flex_none()
+                    .size(px(7.))
+                    .rounded_full()
+                    .bg(rgba(theme.ink)),
                 (false, AgentState::Idle) => {
                     div().flex_none().child(icon(Icon::Check, 12., theme.ink3))
                 }
@@ -164,7 +195,10 @@ impl WovenShell {
                 .w(px(width))
                 .h(px(height))
                 .role(gpui::Role::Button)
-                .aria_label(format!("{words}{}, {cue}", if agent.unread { ", unread" } else { "" }))
+                .aria_label(format!(
+                    "{words}{}, {cue}",
+                    if agent.unread { ", unread" } else { "" }
+                ))
                 .overflow_hidden()
                 .px(px(space::CELL_PAD))
                 .flex()
@@ -183,14 +217,28 @@ impl WovenShell {
                 } else {
                     FontWeight::NORMAL
                 })
-                .text_color(rgba(if lifted || agent.unread { theme.ink } else { theme.ink2 }))
-                .child(div().flex_none().size(px(16.)).flex().items_center().justify_center().child(lead))
+                .text_color(rgba(if lifted || agent.unread {
+                    theme.ink
+                } else {
+                    theme.ink2
+                }))
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(16.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(lead),
+                )
                 .children(badge)
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .flex().flex_col().justify_center()
+                        .flex()
+                        .flex_col()
+                        .justify_center()
                         .opacity(alpha)
                         .child(div().truncate().child(SharedString::from(words)))
                         .when(two_lines, |block| {
@@ -199,23 +247,35 @@ impl WovenShell {
                             } else {
                                 format!("{} · {}", agent.origin, agent.doing)
                             };
-                            block.child(div().truncate().line_height(px(16.)).text_size(px(11.5)).text_color(rgba(theme.ink3)).child(detail))
+                            block.child(
+                                div()
+                                    .truncate()
+                                    .line_height(px(16.))
+                                    .text_size(px(11.5))
+                                    .text_color(rgba(theme.ink3))
+                                    .child(detail),
+                            )
                         }),
                 )
-                .when(timed, |cell| cell.child(
-                    div()
-                        .flex_none()
-                        .opacity(alpha)
-                        .text_size(px(11.))
-                        .font_weight(if amber {
-                            FontWeight::SEMIBOLD
-                        } else {
-                            FontWeight::NORMAL
-                        })
-                        .text_color(rgba(if amber { theme.signal } else { theme.ink3 }))
-                        .child(SharedString::from(cue)),
-                ))
-                .on_mouse_down(gpui::MouseButton::Right, self.menu_opener(crate::view::MenuTarget::Task(id.clone()), cx))
+                .when(timed, |cell| {
+                    cell.child(
+                        div()
+                            .flex_none()
+                            .opacity(alpha)
+                            .text_size(px(11.))
+                            .font_weight(if amber {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .text_color(rgba(if amber { theme.signal } else { theme.ink3 }))
+                            .child(SharedString::from(cue)),
+                    )
+                })
+                .on_mouse_down(
+                    gpui::MouseButton::Right,
+                    self.menu_opener(crate::view::MenuTarget::Task(id.clone()), cx),
+                )
                 .on_click(cx.listener(move |shell, _, _, cx| shell.agent_pressed(&id, cx)))
         });
         Some((
@@ -225,7 +285,8 @@ impl WovenShell {
                 .flex()
                 .flex_col()
                 .gap(px(space::LIST_GAP))
-                .children(entries),hidden
+                .children(entries),
+            hidden,
         ))
     }
 }
@@ -278,28 +339,49 @@ mod tests {
     }
 
     #[test]
-    fn pinned_tasks_stay_in_activity_order_and_others_can_sort_by_creation_or_unread(){
-        let base=std::time::UNIX_EPOCH;
-        let tasks=[("a",false,false,10,20),("b",false,true,5,50),("c",true,false,3,80),("d",true,true,4,60)].map(|(id,pinned,unread,c,u)|Agent{
-            pinned,unread,created:Some(base+std::time::Duration::from_secs(c)),updated:Some(base+std::time::Duration::from_secs(u)),..agent(id,AgentState::Idle)
+    fn pinned_tasks_stay_in_activity_order_and_others_can_sort_by_creation_or_unread() {
+        let base = std::time::UNIX_EPOCH;
+        let tasks = [
+            ("a", false, false, 10, 20),
+            ("b", false, true, 5, 50),
+            ("c", true, false, 3, 80),
+            ("d", true, true, 4, 60),
+        ]
+        .map(|(id, pinned, unread, c, u)| Agent {
+            pinned,
+            unread,
+            created: Some(base + std::time::Duration::from_secs(c)),
+            updated: Some(base + std::time::Duration::from_secs(u)),
+            ..agent(id, AgentState::Idle)
         });
-        let show=|order|ordered(&tasks,order).unwrap().agents.into_iter().map(|t|t.id.as_ref()).collect::<Vec<_>>();
-        assert_eq!(show(TaskOrder::Recent),["c","d","b","a"]);
-        assert_eq!(show(TaskOrder::Created),["c","d","a","b"]);
-        assert_eq!(show(TaskOrder::Unread),["c","d","b","a"]);
+        let show = |order| {
+            ordered(&tasks, order)
+                .unwrap()
+                .agents
+                .into_iter()
+                .map(|t| t.id.as_ref())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(show(TaskOrder::Recent), ["c", "d", "b", "a"]);
+        assert_eq!(show(TaskOrder::Created), ["c", "d", "a", "b"]);
+        assert_eq!(show(TaskOrder::Unread), ["c", "d", "b", "a"]);
     }
 
     #[test]
-    fn abbreviated_list_protects_active_and_selected_work(){
-        let mut tasks=["a","b","c","old","open","pin","ask","busy"].map(|id|agent(id,AgentState::Idle));
-        tasks[5].pinned=true;
-        tasks[6].state=AgentState::Waiting;
-        tasks[6].awaiting_reply=true;
-        tasks[7].state=AgentState::Working;
-        let mut shown=tasks.iter().collect();
-        abbreviated(&mut shown,Some("open"));
-        assert_eq!(shown.iter().map(|a|a.id.as_ref()).collect::<Vec<_>>(),["a","b","c","open","pin","ask","busy"]);
-        assert_eq!(cue(&tasks[6]),"Needs you");
+    fn abbreviated_list_protects_active_and_selected_work() {
+        let mut tasks = ["a", "b", "c", "old", "open", "pin", "ask", "busy"]
+            .map(|id| agent(id, AgentState::Idle));
+        tasks[5].pinned = true;
+        tasks[6].state = AgentState::Waiting;
+        tasks[6].awaiting_reply = true;
+        tasks[7].state = AgentState::Working;
+        let mut shown = tasks.iter().collect();
+        abbreviated(&mut shown, Some("open"));
+        assert_eq!(
+            shown.iter().map(|a| a.id.as_ref()).collect::<Vec<_>>(),
+            ["a", "b", "c", "open", "pin", "ask", "busy"]
+        );
+        assert_eq!(cue(&tasks[6]), "Needs you");
     }
 
     #[test]

@@ -11,10 +11,7 @@ use gpui::{
 };
 use std::path::Path;
 use woven_text_input::TextInput;
-use woven_ui::{
-    button::Weight, settings::action as button,
-    tokens::Theme,
-};
+use woven_ui::{button::Weight, settings::action as button, tokens::Theme};
 
 const OFF: &str = "Open a regular profile to manage its local clients.";
 const GONE: &str = "The client is no longer available in this profile.";
@@ -40,7 +37,10 @@ fn setup(client: &Client, path: &Path, kind: Setup) -> Option<(String, String)> 
     let program = path
         .to_str()
         .filter(|s| !s.chars().any(|c| c.is_control()))?;
-    let name = format!(concat!(env!("PRODUCT_NAME"), "-{}"), &client.id.rsplit('-').next()?.get(..12)?);
+    let name = format!(
+        concat!(env!("PRODUCT_NAME"), "-{}"),
+        &client.id.rsplit('-').next()?.get(..12)?
+    );
     let command = quoted(program);
     let args = client.args();
     let launch = format!("{command} {}", args.join(" "));
@@ -208,9 +208,17 @@ impl Developers {
         if let Some((name, scope, tasks)) = &self.review {
             if let Some(tasks) = tasks {
                 let retention = if tasks.save {
-                    concat!("Save tasks is on. Conversations stay in ", env!("PRODUCT_TITLE"), " after this grant ends.")
+                    concat!(
+                        "Save tasks is on. Conversations stay in ",
+                        env!("PRODUCT_TITLE"),
+                        " after this grant ends."
+                    )
                 } else {
-                    concat!("Temporary tasks disappear from ", env!("PRODUCT_TITLE"), " when this grant ends.")
+                    concat!(
+                        "Temporary tasks disappear from ",
+                        env!("PRODUCT_TITLE"),
+                        " when this grant ends."
+                    )
                 };
                 return callout(t).child(heading(format!("Allow {name} to request text-only tasks?")))
                     .child(note(t,format!("{profile} profile · {}",tasks.label())))
@@ -519,7 +527,9 @@ mod tests {
                     let servers = value["mcpServers"].as_object().unwrap();
                     assert_eq!(servers.len(), 1);
                     let (name, entry) = servers.iter().next().unwrap();
-                    assert!(name.starts_with(concat!(env!("PRODUCT_NAME"), "-")) && help.contains(name));
+                    assert!(
+                        name.starts_with(concat!(env!("PRODUCT_NAME"), "-")) && help.contains(name)
+                    );
                     assert_eq!(entry["args"], serde_json::json!(client.args()));
                     assert_eq!(entry["command"], program.to_str().unwrap());
                     assert!(entry.get("env").is_none());

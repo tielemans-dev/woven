@@ -4,8 +4,8 @@ use std::time::Instant;
 
 use gpui::{
     App, Context, Entity, FocusHandle, KeyDownEvent, MouseButton, MouseMoveEvent, Render,
-    ScrollDelta, ScrollEvent, SpringConfig, Subscription, Task, TouchPhase, Window,
-    div, prelude::*,
+    ScrollDelta, ScrollEvent, SpringConfig, Subscription, Task, TouchPhase, Window, div,
+    prelude::*,
 };
 use woven_primitives::foundation::drag::DragSession;
 use woven_primitives::foundation::motion::{self as wp_motion, Spring};
@@ -29,10 +29,25 @@ pub const RAIL_EPSILON: f32 = 0.25;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TabOperation {
-    RestoreAddress, SaveAddress, Mute(bool),
-    NewGroup, PinSelection, CopySelection, CloseSelection, FolderSelection,
-    RenameGroup, ToggleGroup, Ungroup, CloseGroup, Tidy, Rules, Clear,
-    CloseBefore, CloseAfter, CloseOthers, Detach,
+    RestoreAddress,
+    SaveAddress,
+    Mute(bool),
+    NewGroup,
+    PinSelection,
+    CopySelection,
+    CloseSelection,
+    FolderSelection,
+    RenameGroup,
+    ToggleGroup,
+    Ungroup,
+    CloseGroup,
+    Tidy,
+    Rules,
+    Clear,
+    CloseBefore,
+    CloseAfter,
+    CloseOthers,
+    Detach,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -58,8 +73,16 @@ pub enum TaskOperation {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SheetAction {
-    Choose { tab: u64, range: bool, add: bool },
-    DropOnRow{space:u64,from:u64,to:u64},
+    Choose {
+        tab: u64,
+        range: bool,
+        add: bool,
+    },
+    DropOnRow {
+        space: u64,
+        from: u64,
+        to: u64,
+    },
     Operate(u64, TabOperation),
     PinTab(u64),
     CloseTab(u64),
@@ -73,9 +96,16 @@ pub enum SheetAction {
     SplitTab(u64),
     NewTab,
     AdjacentTab(u64),
-    Task { space: u64, agent: Arc<str>, action: TaskOperation },
+    Task {
+        space: u64,
+        agent: Arc<str>,
+        action: TaskOperation,
+    },
     RenameSpace,
-    Projects {space:u64, project: Option<Arc<str>>},
+    Projects {
+        space: u64,
+        project: Option<Arc<str>>,
+    },
     MarkTasksRead(u64),
     SetPinsOpen(bool),
     SearchTabs,
@@ -98,9 +128,20 @@ pub enum SheetAction {
 }
 
 pub trait Host {
-    fn shortcut(&self, _action: &SheetAction, _cx: &App) -> Option<String> { None }
-    fn profile_badge(&self, _space: u64, _theme: &Theme, _cx: &App) -> Option<(crate::icon::Icon,u32)> {None}
-    fn preview_space(&self, _space: u64, _cx: &App) -> Option<Snapshot> { None }
+    fn shortcut(&self, _action: &SheetAction, _cx: &App) -> Option<String> {
+        None
+    }
+    fn profile_badge(
+        &self,
+        _space: u64,
+        _theme: &Theme,
+        _cx: &App,
+    ) -> Option<(crate::icon::Icon, u32)> {
+        None
+    }
+    fn preview_space(&self, _space: u64, _cx: &App) -> Option<Snapshot> {
+        None
+    }
     fn select(&self, tab: u64, cx: &mut App);
     fn place(&self, frame: RailFrame, cx: &mut App);
     fn preview_media(&self, _tab: u64, _frame: Option<gpui::Bounds<gpui::Pixels>>, _cx: &mut App) {}
@@ -133,7 +174,11 @@ impl Jump {
     pub fn matches<'a>(&self, snapshot: &'a Snapshot) -> Vec<&'a model::SpaceSummary> {
         let query = self.query.trim().to_lowercase();
         (snapshot.spaces.iter())
-            .filter(|space| query.is_empty() || space.name.to_lowercase().contains(&query) || space.profile.to_lowercase().contains(&query))
+            .filter(|space| {
+                query.is_empty()
+                    || space.name.to_lowercase().contains(&query)
+                    || space.profile.to_lowercase().contains(&query)
+            })
             .collect()
     }
 }
@@ -301,7 +346,7 @@ impl WovenShell {
             viewport_height: 0.,
             jump: None,
             jump_scroll: gpui::ScrollHandle::new(),
-            all_tasks:false,
+            all_tasks: false,
             space_scroll: Default::default(),
             tab_scroll: ListScroll::default(),
             favorites_scroll: gpui::ScrollHandle::new(),
@@ -545,9 +590,14 @@ impl WovenShell {
     }
 
     fn swipe_space(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
-        let ScrollDelta::Pixels(delta) = event.delta else { return };
-        let blocked = self.jump.is_some() || self.menu.is_some() || self.drag.is_some()
-            || self.chrome.dragging() || self.tray.is_some();
+        let ScrollDelta::Pixels(delta) = event.delta else {
+            return;
+        };
+        let blocked = self.jump.is_some()
+            || self.menu.is_some()
+            || self.drag.is_some()
+            || self.chrome.dragging()
+            || self.tray.is_some();
         if blocked || event.touch_phase == TouchPhase::Cancelled {
             if self.swipe.take().is_some() && self.offset != 0. {
                 self.settle_space(self.offset, cx);
@@ -560,8 +610,12 @@ impl WovenShell {
             TouchPhase::Moved => {}
             TouchPhase::Cancelled => unreachable!(),
             TouchPhase::Ended => {
-                let Some(swipe) = self.swipe.take() else { return };
-                if swipe.distance().is_none() { return; }
+                let Some(swipe) = self.swipe.take() else {
+                    return;
+                };
+                if swipe.distance().is_none() {
+                    return;
+                }
                 self.settle_space(self.offset, cx);
                 if let Some(step) = swipe.release(now) {
                     self.switching = self.next_space(step);
@@ -573,11 +627,15 @@ impl WovenShell {
                 return;
             }
         }
-        let Some(swipe) = self.swipe.as_mut() else { return };
+        let Some(swipe) = self.swipe.as_mut() else {
+            return;
+        };
         swipe.moved(delta.x.into(), delta.y.into());
         let Some(x) = swipe.distance() else { return };
         cx.stop_propagation();
-        if wp_motion::still(cx) { return; }
+        if wp_motion::still(cx) {
+            return;
+        }
         let (before, after) = self.snapshot.neighbours();
         let target = if x < 0. { after } else { before }.map(|s| s.id);
         let width = self.placed;
@@ -592,7 +650,11 @@ impl WovenShell {
                 let snapshot = self.host.preview_space(id, cx)?;
                 let scroll = ListScroll::default();
                 let reveal = scroll.restore(&snapshot, self.space_scroll.get(&id));
-                Some(Box::new(Neighbour { snapshot, scroll, reveal }))
+                Some(Box::new(Neighbour {
+                    snapshot,
+                    scroll,
+                    reveal,
+                }))
             });
         }
         self.slide.jump(distance);
@@ -792,7 +854,10 @@ impl WovenShell {
             cx.stop_propagation();
             return;
         }
-        if self.jump.is_none() && event.keystroke.key == "escape" && self.media_controls.take().is_some() {
+        if self.jump.is_none()
+            && event.keystroke.key == "escape"
+            && self.media_controls.take().is_some()
+        {
             cx.stop_propagation();
             cx.notify();
             return;
@@ -854,7 +919,10 @@ impl WovenShell {
         if self.media_hover.as_ref().is_some_and(|hover| {
             snapshot.space_id != self.snapshot.space_id
                 || snapshot.selected != self.snapshot.selected
-                || !snapshot.media.iter().any(|source| source.tab == hover.tab && source.video)
+                || !snapshot
+                    .media
+                    .iter()
+                    .any(|source| source.tab == hover.tab && source.video)
         }) {
             self.clear_media_hover(cx);
         }
@@ -873,23 +941,34 @@ impl WovenShell {
             self.menu = None;
             self.swipe = None;
             let old = std::mem::take(&mut self.tab_scroll);
-            self.space_scroll.insert(self.snapshot.space_id, old.position(self.snapshot.selected));
-            if self.switching.take() == Some(snapshot.space_id) && self.offset != 0. && !wp_motion::still(cx) {
+            self.space_scroll
+                .insert(self.snapshot.space_id, old.position(self.snapshot.selected));
+            if self.switching.take() == Some(snapshot.space_id)
+                && self.offset != 0.
+                && !wp_motion::still(cx)
+            {
                 outgoing = Some(old);
             } else {
                 self.slide.jump(0.);
                 self.offset = 0.;
                 self.beside = None;
             }
-            self.space_scroll.retain(|id, _| snapshot.spaces.iter().any(|space| space.id == *id));
+            self.space_scroll
+                .retain(|id, _| snapshot.spaces.iter().any(|space| space.id == *id));
             let saved = self.space_scroll.remove(&snapshot.space_id);
             self.reveal = self.tab_scroll.restore(&snapshot, saved.as_ref());
-        } else if snapshot.selected != self.snapshot.selected || snapshot.keyed != self.snapshot.keyed {
+        } else if snapshot.selected != self.snapshot.selected
+            || snapshot.keyed != self.snapshot.keyed
+        {
             self.reveal = Some(snapshot.keyed.unwrap_or(snapshot.selected));
         }
         let old = std::mem::replace(&mut self.snapshot, snapshot);
         if let Some(scroll) = outgoing {
-            self.beside = Some(Box::new(Neighbour { snapshot: old, scroll, reveal: None }));
+            self.beside = Some(Box::new(Neighbour {
+                snapshot: old,
+                scroll,
+                reveal: None,
+            }));
             self.settle_space(self.offset - self.offset.signum() * self.placed, cx);
         }
         self.handoff = Handoff::follow(self.handoff.take(), &self.snapshot.agents);
@@ -899,9 +978,11 @@ impl WovenShell {
             self.set_workspace(None, cx);
         }
         if self.menu.as_ref().is_some_and(|menu| match &menu.target {
-            MenuTarget::Tab(id) => *id != model::NEW_TAB
-                && !self.snapshot.tabs.iter().any(|tab| tab.id == *id)
-                && !self.snapshot.folders.iter().any(|folder| folder.id == *id),
+            MenuTarget::Tab(id) => {
+                *id != model::NEW_TAB
+                    && !self.snapshot.tabs.iter().any(|tab| tab.id == *id)
+                    && !self.snapshot.folders.iter().any(|folder| folder.id == *id)
+            }
             MenuTarget::Task(id) => self.snapshot.hide_tasks || self.snapshot.agent(id).is_none(),
             MenuTarget::Tasks => self.snapshot.hide_tasks || self.snapshot.agents.is_empty(),
             MenuTarget::Pins => self.snapshot.hide_pins,
@@ -1073,7 +1154,9 @@ impl WovenShell {
             if (at.x - from.x).abs().max((at.y - from.y).abs()) < DRAG_SLOP {
                 return;
             }
-            if !self.snapshot.can_split(tab){return;}
+            if !self.snapshot.can_split(tab) {
+                return;
+            }
             let width = match self.snapshot.window_width > 0. {
                 true => self.snapshot.window_width,
                 false => f32::INFINITY,
@@ -1135,9 +1218,16 @@ impl WovenShell {
     ) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static {
         let host = self.host.clone();
         move |event, _, cx| {
-            let mods=event.modifiers();
+            let mods = event.modifiers();
             if mods.platform || mods.shift {
-                host.sheet(SheetAction::Choose{tab,range:mods.shift,add:mods.platform},cx);
+                host.sheet(
+                    SheetAction::Choose {
+                        tab,
+                        range: mods.shift,
+                        add: mods.platform,
+                    },
+                    cx,
+                );
             } else {
                 host.select(tab, cx)
             }
@@ -1184,14 +1274,22 @@ impl WovenShell {
 
 impl Render for WovenShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = if self.snapshot.private { Theme::of(true) } else { theme_of(window, cx) };
+        let theme = if self.snapshot.private {
+            Theme::of(true)
+        } else {
+            theme_of(window, cx)
+        };
         self.viewport_height = window.viewport_size().height.into();
         self.follow_width(window, cx);
         self.follow_swipe(window, cx);
-        if self.media_hover.is_some() && (
-            !self.expanded() || self.viewport_height < 480. || self.menu.is_some()
-                || self.swipe.is_some() || self.jump.is_some() || self.drag.is_some()
-        ) {
+        if self.media_hover.is_some()
+            && (!self.expanded()
+                || self.viewport_height < 480.
+                || self.menu.is_some()
+                || self.swipe.is_some()
+                || self.jump.is_some()
+                || self.drag.is_some())
+        {
             self.clear_media_hover(cx);
         }
         let focus = self.focus.get_or_insert_with(|| cx.focus_handle()).clone();
@@ -1228,27 +1326,34 @@ impl Render for WovenShell {
         let morph = self.morph();
         let session = self.resize_session(cx);
         let rail = self.rail(theme, morph, session, cx);
-        let owner=cx.weak_entity();
-        let drag=gpui::canvas(|_,_,_|{},move|_,_,window,_|{
-            let rail = owner.clone();
-            window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
-                if phase == gpui::DispatchPhase::Capture {
-                    _ = rail.update(cx, |shell, cx| shell.swipe_space(event, cx));
-                }
-            });
-            let moved=owner.clone();
-            window.on_mouse_event(move|event:&MouseMoveEvent,phase,_,cx|{
-                if phase==gpui::DispatchPhase::Capture && event.pressed_button==Some(MouseButton::Left){
-                    let at=Pt::new(event.position.x.into(),event.position.y.into());
-                    _=moved.update(cx,|me,cx|me.drag_to(at,Instant::now(),cx));
-                }
-            });
-            window.on_mouse_event(move|event:&gpui::MouseUpEvent,phase,_,cx|{
-                if phase==gpui::DispatchPhase::Capture&&event.button==MouseButton::Left{
-                    _=owner.update(cx,|me,cx|me.release(cx));
-                }
-            });
-        }).absolute().size_0();
+        let owner = cx.weak_entity();
+        let drag = gpui::canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                let rail = owner.clone();
+                window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
+                    if phase == gpui::DispatchPhase::Capture {
+                        _ = rail.update(cx, |shell, cx| shell.swipe_space(event, cx));
+                    }
+                });
+                let moved = owner.clone();
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                    if phase == gpui::DispatchPhase::Capture
+                        && event.pressed_button == Some(MouseButton::Left)
+                    {
+                        let at = Pt::new(event.position.x.into(), event.position.y.into());
+                        _ = moved.update(cx, |me, cx| me.drag_to(at, Instant::now(), cx));
+                    }
+                });
+                window.on_mouse_event(move |event: &gpui::MouseUpEvent, phase, _, cx| {
+                    if phase == gpui::DispatchPhase::Capture && event.button == MouseButton::Left {
+                        _ = owner.update(cx, |me, cx| me.release(cx));
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0();
         div()
             .id("woven-shell")
             .key_context("Browser")
@@ -1260,7 +1365,9 @@ impl Render for WovenShell {
             .on_hover(cx.listener(|shell, hovered: &bool, _, cx| shell.rail_hovered(*hovered, cx)))
             .on_mouse_move(cx.listener(|shell, event: &MouseMoveEvent, _, cx| {
                 let at = Pt::new(event.position.x.into(), event.position.y.into());
-                if event.pressed_button.is_none(){shell.pointer_moved(at, Instant::now(), cx);}
+                if event.pressed_button.is_none() {
+                    shell.pointer_moved(at, Instant::now(), cx);
+                }
             }))
             .child(drag)
             .child(rail)
@@ -1813,10 +1920,7 @@ mod tests {
             assert!(drawn(label, &shell, cx), "no {label} at 48 px");
         }
         assert!(!drawn("Stage Overview", &shell, cx));
-        assert!(
-            !drawn("Tasks", &shell, cx),
-            "labels wait for the open rail"
-        );
+        assert!(!drawn("Tasks", &shell, cx), "labels wait for the open rail");
         expand(&shell, cx);
         for label in ["Collapse Sidebar", "Tasks", "Search Tabs", "Needs you"] {
             assert!(drawn(label, &shell, cx), "no {label} open");
@@ -1913,7 +2017,10 @@ mod tests {
         );
         let idle = with(vec![Agent::new("task-1", "Claude", AgentState::Idle)]);
         shell.update(cx, |shell, cx| shell.set_snapshot(idle, cx));
-        assert!(drawn("Claude", &shell, cx), "a finished thread stays listed");
+        assert!(
+            drawn("Claude", &shell, cx),
+            "a finished thread stays listed"
+        );
         assert!(!drawn("Done", &shell, cx), "one status glyph suffices");
         assert_eq!(
             shell.read_with(cx, |shell, _| shell.workspace().map(str::to_string)),
@@ -2214,7 +2321,10 @@ mod tests {
             let search = crate::probe::find("woven-search-tabs").unwrap();
             assert!(crate::probe::find("woven-compose-task").is_none());
             assert!(chip.bounds.size.width >= px(124.));
-            assert!(chip.bounds.right() <= search.bounds.left() || chip.bounds.top() >= search.bounds.bottom());
+            assert!(
+                chip.bounds.right() <= search.bounds.left()
+                    || chip.bounds.top() >= search.bounds.bottom()
+            );
             assert!(search.bounds.right() <= px(width));
         }
         cx.simulate_click(center("woven-space-chip"), Modifiers::none());
@@ -2350,7 +2460,9 @@ mod tests {
         let (shell, _, cx) = open(cx, data.clone());
         expand(&shell, cx);
         let offsets = |cx: &mut VisualTestContext| {
-            shell.read_with(cx, |s, _| (s.tab_scroll.tabs.offset().y, s.tab_scroll.pins.offset().y))
+            shell.read_with(cx, |s, _| {
+                (s.tab_scroll.tabs.offset().y, s.tab_scroll.pins.offset().y)
+            })
         };
         let row = center("woven-sheet-tab-1");
         let go = |data: &Snapshot, cx: &mut VisualTestContext| {
@@ -2368,7 +2480,10 @@ mod tests {
         let saved = offsets(cx);
         assert_eq!(saved.0, tabs);
         assert!(saved.1 < px(0.));
-        let other = Snapshot { space_id: 3, ..spaced() };
+        let other = Snapshot {
+            space_id: 3,
+            ..spaced()
+        };
         go(&other, cx);
         assert_eq!(offsets(cx), (px(0.), px(0.)));
         go(&data, cx);
@@ -2376,7 +2491,9 @@ mod tests {
     }
 
     #[gpui::test]
-    fn pins_follow_the_chosen_order_and_never_starve_tabs_below_many_favorites(cx: &mut TestAppContext) {
+    fn pins_follow_the_chosen_order_and_never_starve_tabs_below_many_favorites(
+        cx: &mut TestAppContext,
+    ) {
         crate::probe::enable();
         let mut data = spaced();
         data.tabs = (1..=68)

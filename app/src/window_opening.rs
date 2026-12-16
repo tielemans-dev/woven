@@ -594,13 +594,15 @@ pub(crate) fn finish_opening(
         platform::host_watch_session_lock(session_locked);
     }
     settings::woven2::restore_mini();
-    #[cfg(any(target_os="macos",target_os="linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-        let prefs=browser::shell::quick::Preferences::load();
-        #[cfg(target_os="macos")]
+        let prefs = browser::shell::quick::Preferences::load();
+        #[cfg(target_os = "macos")]
         {
-            let (text,modifier)=prefs.watcher();
-            unsafe{platform::host_selection_actions(text,modifier,text_selected,select_region);}
+            let (text, modifier) = prefs.watcher();
+            unsafe {
+                platform::host_selection_actions(text, modifier, text_selected, select_region);
+            }
         }
         cx.set_global(prefs);
     }

@@ -112,7 +112,9 @@ impl Turns {
         self.items = items;
         self.file_calls.clear();
         for item in &self.items {
-            if let Item::Call { id, name, .. } = item && matches!(name.as_str(), "read_file" | "edit_file") {
+            if let Item::Call { id, name, .. } = item
+                && matches!(name.as_str(), "read_file" | "edit_file")
+            {
                 self.file_calls.insert(id.clone());
             }
         }
@@ -120,7 +122,9 @@ impl Turns {
     }
 
     fn forget_files(&mut self) {
-        if self.file_calls.is_empty() {return;}
+        if self.file_calls.is_empty() {
+            return;
+        }
         for item in &mut self.items {
             match item {
                 Item::Call { id, args, .. } if self.file_calls.contains(id) => {
@@ -142,9 +146,15 @@ impl Turns {
     pub fn kept(&self) -> Vec<Item> {
         (self.items.iter())
             .map(|item| match item {
-                Item::Call { id, name, .. } if matches!(name.as_str(), "read_file" | "edit_file") => Item::Call {
-                    id: id.clone(), name: name.clone(), args: serde_json::json!({}),
-                },
+                Item::Call { id, name, .. }
+                    if matches!(name.as_str(), "read_file" | "edit_file") =>
+                {
+                    Item::Call {
+                        id: id.clone(),
+                        name: name.clone(),
+                        args: serde_json::json!({}),
+                    }
+                }
                 Item::Result { id, error, .. } if self.withheld.contains(id) => Item::Result {
                     id: id.clone(),
                     parts: vec![Part::Text(WITHHELD.into())],
@@ -190,7 +200,9 @@ impl Turns {
             match delta {
                 Delta::Text(text) => summing.text.push_str(&text),
                 Delta::Ended(stop) => {
-                    let Summary { cut, text, reply, .. } = self.summing.take().unwrap();
+                    let Summary {
+                        cut, text, reply, ..
+                    } = self.summing.take().unwrap();
                     self.summed = true;
                     let summary = text.split(LEDGER).next().unwrap_or_default().trim();
                     let usable = stop == Stop::Done
@@ -200,7 +212,9 @@ impl Turns {
                     if usable {
                         let head = self.head(cut, summary);
                         if let Some(reply) = reply {
-                            if Self::item_cost(std::slice::from_ref(&head)) >= Self::item_cost(&self.items[..cut]) {
+                            if Self::item_cost(std::slice::from_ref(&head))
+                                >= Self::item_cost(&self.items[..cut])
+                            {
                                 _ = reply.send(Err("The summary wasn’t shorter. The previous context is unchanged."));
                                 return Vec::new();
                             }
@@ -211,7 +225,9 @@ impl Turns {
                         self.has_summary = true;
                         self.items.splice(..cut, [head]);
                     } else if let Some(reply) = reply {
-                        _ = reply.send(Err("The summary was incomplete. The previous context is unchanged."));
+                        _ = reply.send(Err(
+                            "The summary was incomplete. The previous context is unchanged.",
+                        ));
                         return Vec::new();
                     }
                     if requested {
@@ -221,7 +237,9 @@ impl Turns {
                 }
                 Delta::Failed(failure) => {
                     if let Some(reply) = self.summing.take().and_then(|s| s.reply) {
-                        _ = reply.send(Err("Couldn’t summarize. The previous context is unchanged."));
+                        _ = reply.send(Err(
+                            "Couldn’t summarize. The previous context is unchanged.",
+                        ));
                         return Vec::new();
                     }
                     if let Failure::Other(_) = failure {
@@ -269,7 +287,11 @@ impl Turns {
                 self.items.push(Item::Call {
                     id: id.clone(),
                     name: name.clone(),
-                    args: if file { serde_json::json!({}) } else { args.clone() },
+                    args: if file {
+                        serde_json::json!({})
+                    } else {
+                        args.clone()
+                    },
                 });
                 self.waiting.push(Waiting {
                     id: id.clone(),
@@ -415,7 +437,12 @@ impl Turns {
             prompt.push_str(focus);
         }
         items.push(Item::User(vec![Part::Text(prompt)]));
-        self.summing = Some(Summary { turn: self.turn, cut, text: String::new(), reply });
+        self.summing = Some(Summary {
+            turn: self.turn,
+            cut,
+            text: String::new(),
+            reply,
+        });
         let request = Request {
             items,
             effort: None,
@@ -423,7 +450,10 @@ impl Turns {
             calls: false,
             ..self.request()
         };
-        Step::Model { turn: self.turn, request }
+        Step::Model {
+            turn: self.turn,
+            request,
+        }
     }
 
     fn ask(&mut self) -> Vec<Step> {
@@ -652,7 +682,8 @@ impl Turns {
                     }
                     steps.push_back(line);
                     if !matches!(name.as_str(), "read_file" | "edit_file")
-                        && let Some(url) = args.get("url").and_then(Value::as_str) {
+                        && let Some(url) = args.get("url").and_then(Value::as_str)
+                    {
                         add_source(&mut sources, url);
                     }
                 }

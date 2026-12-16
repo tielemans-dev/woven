@@ -245,7 +245,11 @@ fn where_there_is_no_box_claude_code_never_starts(cx: &mut TestAppContext) {
         assert_eq!(agents.runner_access(Cli::Claude), RunnerAccess::Unavailable);
         assert!(agents.runner_candidate(Cli::Claude).is_none());
         assert!(agents.ask_agents().is_empty());
-        assert!(agents.start_task(Cli::Claude, ASKED, None, 1, Tier::Full, cx).is_none());
+        assert!(
+            agents
+                .start_task(Cli::Claude, ASKED, None, 1, Tier::Full, cx)
+                .is_none()
+        );
         assert!(agents.tasks.tasks.is_empty());
         assert_eq!(agents.runner_access(Cli::Agy), RunnerAccess::NeedsTrust);
     });
@@ -254,7 +258,9 @@ fn where_there_is_no_box_claude_code_never_starts(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn an_unboxed_command_requires_separate_revocable_trust_even_at_full_access(cx: &mut TestAppContext) {
+fn an_unboxed_command_requires_separate_revocable_trust_even_at_full_access(
+    cx: &mut TestAppContext,
+) {
     use crate::agents::task::local::RunnerAccess;
     let (run, boxes) = (Run::new("no-sandbox", cx), Boxes::default());
     let cli = Cli::Claude;
@@ -264,13 +270,21 @@ fn an_unboxed_command_requires_separate_revocable_trust_even_at_full_access(cx: 
         agents.tasks.wall = Some(boxes.maker());
         assert_eq!(agents.runner_access(cli), RunnerAccess::NeedsTrust);
         assert!(agents.ask_agents().is_empty());
-        assert!(agents.start_task(cli, ASKED, None, 1, Tier::Full, cx).is_none());
+        assert!(
+            agents
+                .start_task(cli, ASKED, None, 1, Tier::Full, cx)
+                .is_none()
+        );
         assert!(agents.tasks.tasks.is_empty());
         assert!(!ran(&run, 1));
         let candidate = agents.runner_candidate(cli).unwrap();
         assert_eq!(candidate.path(), run.program);
         assert!(!agents.trust_runner(Cli::Agy, &candidate, cx));
-        run.configs.looked.lock().unwrap().push((cli, agents.tasks.found[&cli].clone()));
+        run.configs
+            .looked
+            .lock()
+            .unwrap()
+            .push((cli, agents.tasks.found[&cli].clone()));
         assert!(agents.trust_runner(cli, &candidate, cx));
     });
     cx.run_until_parked();
@@ -288,7 +302,11 @@ fn an_unboxed_command_requires_separate_revocable_trust_even_at_full_access(cx: 
         assert_ne!(token, agents.task(&agent).unwrap().token());
         agents.set_tier(&agent, Tier::Full, cx);
         assert!(!agents.command_allowed(cli));
-        assert!(agents.start_task(cli, ASKED, None, 1, Tier::Full, cx).is_none());
+        assert!(
+            agents
+                .start_task(cli, ASKED, None, 1, Tier::Full, cx)
+                .is_none()
+        );
     });
     cx.run_until_parked();
     run.agents.read_with(cx, |agents, _| {
@@ -308,10 +326,19 @@ fn in_use(run: &Run, cx: &mut TestAppContext) -> Vec<(String, String)> {
 }
 
 #[gpui::test]
-fn idle_tabs_wait_for_questions_messages_and_downloads_and_skip_private_tasks(cx: &mut TestAppContext) {
+fn idle_tabs_wait_for_questions_messages_and_downloads_and_skip_private_tasks(
+    cx: &mut TestAppContext,
+) {
     use crate::agents::task::Queued;
-    let (run,_,id) = started("idle-tabs", Given::default(), cx);
-    let history = || run.browser.working.borrow().iter().map(|(_,working)| *working).collect::<Vec<_>>();
+    let (run, _, id) = started("idle-tabs", Given::default(), cx);
+    let history = || {
+        run.browser
+            .working
+            .borrow()
+            .iter()
+            .map(|(_, working)| *working)
+            .collect::<Vec<_>>()
+    };
     run.agents.update(cx, |a, _| {
         let task = a.task_mut(&id).unwrap();
         task.private = true;
@@ -322,24 +349,29 @@ fn idle_tabs_wait_for_questions_messages_and_downloads_and_skip_private_tasks(cx
         a.sync_tab_cleanup();
         assert_eq!(history(), [true]);
         a.task_mut(&id).unwrap().state = State::Asking {
-            question:"Which page?".into(), answers:Vec::new(),
+            question: "Which page?".into(),
+            answers: Vec::new(),
         };
         a.sync_tab_cleanup();
         let task = a.task_mut(&id).unwrap();
         task.state = State::Stopped;
-        task.queued.push(Queued{text:"Resume".into(),pictures:Vec::new(),pages:Vec::new()});
+        task.queued.push(Queued {
+            text: "Resume".into(),
+            pictures: Vec::new(),
+            pages: Vec::new(),
+        });
         a.sync_tab_cleanup();
         a.task_mut(&id).unwrap().queued.clear();
-        a.own_downloads.insert(99,(format!("{id}-1"),10));
+        a.own_downloads.insert(99, (format!("{id}-1"), 10));
         a.sync_tab_cleanup();
         assert_eq!(history(), [true]);
         a.own_downloads.clear();
         a.sync_tab_cleanup();
         a.sync_tab_cleanup();
-        assert_eq!(history(), [true,false]);
+        assert_eq!(history(), [true, false]);
         a.task_mut(&id).unwrap().state = State::Working;
         a.sync_tab_cleanup();
-        assert_eq!(history(), [true,false,true]);
+        assert_eq!(history(), [true, false, true]);
     });
 }
 

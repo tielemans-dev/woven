@@ -138,8 +138,10 @@ impl Agents {
     }
 
     pub fn account_sign_in_tab_closed(&mut self, tab: u64) {
-        if let Some((stop,page))=&mut self.tasks.personal.codex_login && page.is_some_and(|(id,_)|id==tab){
-            *page=None;
+        if let Some((stop, page)) = &mut self.tasks.personal.codex_login
+            && page.is_some_and(|(id, _)| id == tab)
+        {
+            *page = None;
             stop.cancel();
         }
         let signing_in = self.tasks.account_sign_ins.signing_in.values_mut();

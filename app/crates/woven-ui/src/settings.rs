@@ -9,10 +9,10 @@ use gpui::{
 use woven_agents::hooks::Event as HookEvent;
 use woven_agents::tier::Tier;
 use woven_primitives as wp;
-use woven_state::routing::{FRONT, LITTLE};
-pub use woven_state::routing::Rule as LinkRule;
 use woven_primitives::prelude::{Key, Primitive};
 use woven_primitives::text::{TextEvent, TextInput};
+pub use woven_state::routing::Rule as LinkRule;
+use woven_state::routing::{FRONT, LITTLE};
 
 use crate::cell::line;
 use crate::edge_sense::Slimming;
@@ -24,7 +24,10 @@ use crate::tokens::Theme;
 use crate::view::theme_of;
 
 mod controls;
-pub use controls::{action, callout_surface, choice_bar, disclosure, group_surface, heading, list_surface, primary_action};
+pub use controls::{
+    action, callout_surface, choice_bar, disclosure, group_surface, heading, list_surface,
+    primary_action,
+};
 
 pub const WIDTH: f32 = 1040.;
 pub const HEIGHT: f32 = 740.;
@@ -123,7 +126,7 @@ pub enum SettingsRoom {
 }
 
 impl SettingsRoom {
-    pub const ALL:[SettingsRoom; 28]=[
+    pub const ALL: [SettingsRoom; 28] = [
         Self::General,
         Self::Usage,
         Self::SyncAccount,
@@ -154,7 +157,7 @@ impl SettingsRoom {
         Self::Diagnostics,
     ];
 
-    pub fn slug(self)->&'static str {
+    pub fn slug(self) -> &'static str {
         match self {
             Self::General => "general",
             Self::Usage => "usage",
@@ -163,7 +166,8 @@ impl SettingsRoom {
             Self::PrivacyPasswords => "privacy-passwords",
             Self::Providers => "providers",
             Self::Capabilities => "capabilities",
-            Self::Integration=>"integration",Self::Mcps=>"mcps",
+            Self::Integration => "integration",
+            Self::Mcps => "mcps",
             Self::Memories => "memories",
             Self::Permissions => "permissions",
             Self::BrowsingDev => "browsing-dev",
@@ -186,7 +190,7 @@ impl SettingsRoom {
         }
     }
 
-    pub fn name(self)->&'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::General => "General",
             Self::Usage => "Usage",
@@ -195,7 +199,8 @@ impl SettingsRoom {
             Self::PrivacyPasswords => "Privacy",
             Self::Providers => "Models",
             Self::Capabilities => "Capabilities",
-            Self::Integration=>"Integration",Self::Mcps=>"MCPs",
+            Self::Integration => "Integration",
+            Self::Mcps => "MCPs",
             Self::Memories => "Memories",
             Self::Permissions => "Permissions",
             Self::BrowsingDev => "Developers",
@@ -218,7 +223,7 @@ impl SettingsRoom {
         }
     }
 
-    pub fn category(self)->Option<Category> {
+    pub fn category(self) -> Option<Category> {
         match self {
             Self::General => Some(Category::General),
             Self::Usage => Some(Category::General),
@@ -227,7 +232,7 @@ impl SettingsRoom {
             Self::PrivacyPasswords => Some(Category::General),
             Self::Providers => Some(Category::Agents),
             Self::Capabilities => Some(Category::Agents),
-            Self::Integration|Self::Mcps=>None,
+            Self::Integration | Self::Mcps => None,
             Self::Memories => Some(Category::Agents),
             Self::Permissions => Some(Category::Agents),
             Self::BrowsingDev => Some(Category::Agents),
@@ -250,7 +255,7 @@ impl SettingsRoom {
         }
     }
 
-    pub fn parent(self)->Option<SettingsRoom> {
+    pub fn parent(self) -> Option<SettingsRoom> {
         match self {
             Self::General => None,
             Self::Usage => None,
@@ -259,7 +264,7 @@ impl SettingsRoom {
             Self::PrivacyPasswords => None,
             Self::Providers => None,
             Self::Capabilities => None,
-            Self::Integration|Self::Mcps=>Some(Self::Capabilities),
+            Self::Integration | Self::Mcps => Some(Self::Capabilities),
             Self::Memories => None,
             Self::Permissions => None,
             Self::BrowsingDev => None,
@@ -282,7 +287,7 @@ impl SettingsRoom {
         }
     }
 
-    pub fn icon(self)->Icon {
+    pub fn icon(self) -> Icon {
         match self {
             Self::General => Icon::Settings,
             Self::Usage => Icon::Log,
@@ -290,7 +295,7 @@ impl SettingsRoom {
             Self::Notifications => Icon::Bell,
             Self::PrivacyPasswords => Icon::Shield,
             Self::Providers => Icon::Agent,
-            Self::Capabilities|Self::Integration|Self::Mcps => Icon::Puzzle,
+            Self::Capabilities | Self::Integration | Self::Mcps => Icon::Puzzle,
             Self::Memories => Icon::History,
             Self::Permissions => Icon::Tune,
             Self::BrowsingDev => Icon::Keyboard,
@@ -313,18 +318,29 @@ impl SettingsRoom {
         }
     }
 
-    pub fn groups(self)->&'static [&'static str] {
+    pub fn groups(self) -> &'static [&'static str] {
         match self {
-            Self::General => &["Appearance","Browsing","Tabs and sidebar","Toolbar","Default browser","Downloads"],
+            Self::General => &[
+                "Appearance",
+                "Browsing",
+                "Tabs and sidebar",
+                "Toolbar",
+                "Default browser",
+                "Downloads",
+            ],
             Self::Usage => &[],
             Self::SyncAccount => &["Encrypted sync"],
             Self::Notifications => &["Tasks and websites"],
-            Self::PrivacyPasswords => &["Privacy","Site data"],
-            Self::Providers => &["Connected accounts","Default model & external tools",STARTS],
-            Self::Capabilities|Self::Integration|Self::Mcps => &[],
+            Self::PrivacyPasswords => &["Privacy", "Site data"],
+            Self::Providers => &[
+                "Connected accounts",
+                "Default model & external tools",
+                STARTS,
+            ],
+            Self::Capabilities | Self::Integration | Self::Mcps => &[],
             Self::Memories => &[],
-            Self::Permissions => &["Defaults","Guardrails"],
-            Self::BrowsingDev => &["Chrome & Navigation","Developer Mode",HOOKS],
+            Self::Permissions => &["Defaults", "Guardrails"],
+            Self::BrowsingDev => &["Chrome & Navigation", "Developer Mode", HOOKS],
             Self::Vault => &["Passwords & Agents"],
             Self::Context => &[],
             Self::Routines => &[],
@@ -332,12 +348,17 @@ impl SettingsRoom {
             Self::Projects => &[],
             Self::Mini => &[],
             Self::Lasso => &[],
-            Self::About => &["Updates","Links"],
-            Self::SpacesProfiles => &[PROFILES,"Spaces","Bring in, take out"],
-            Self::Shortcuts => &["Navigation & One Field","Spaces & Tabs","Peek & Splits","Keys"],
+            Self::About => &["Updates", "Links"],
+            Self::SpacesProfiles => &[PROFILES, "Spaces", "Bring in, take out"],
+            Self::Shortcuts => &[
+                "Navigation & One Field",
+                "Spaces & Tabs",
+                "Peek & Splits",
+                "Keys",
+            ],
             Self::Threads => &["Defaults"],
             Self::ActivityLog => &["Activity"],
-            Self::LinkRouting => &["Rules","Links"],
+            Self::LinkRouting => &["Rules", "Links"],
             Self::Languages => &[],
             Self::Blocker => &[],
             Self::Diagnostics => &[],
@@ -350,7 +371,9 @@ impl SettingsRoom {
     pub fn labels(self, group: &str) -> bool {
         !matches!(
             (self, group),
-            (SettingsRoom::LinkRouting, "Rules") | (SettingsRoom::ActivityLog, _) | (SettingsRoom::SpacesProfiles, PROFILES)
+            (SettingsRoom::LinkRouting, "Rules")
+                | (SettingsRoom::ActivityLog, _)
+                | (SettingsRoom::SpacesProfiles, PROFILES)
         )
     }
 }
@@ -510,8 +533,16 @@ choice!(PageZoom {
 choice!(ReleaseTrack { Official => "Official", Nightly => "Nightly" });
 choice!(TaskOrder { Recent => "Recent activity", Created => "Date created", Unread => "Unread first" });
 choice!(TaskDensity { Compact => "Compact", Standard => "Standard", Preview => "Two lines" });
-impl Default for TaskOrder {fn default()->Self{Self::Recent}}
-impl Default for TaskDensity {fn default()->Self{Self::Standard}}
+impl Default for TaskOrder {
+    fn default() -> Self {
+        Self::Recent
+    }
+}
+impl Default for TaskDensity {
+    fn default() -> Self {
+        Self::Standard
+    }
+}
 choice!(TabLayout { Vertical => "Vertical", Horizontal => "Horizontal" });
 choice!(TabEdge { First => "Top", Last => "Bottom" });
 choice!(TabCycle { Recent => "Recently used", Order => "Tab order" });
@@ -525,7 +556,9 @@ choice!(SectionOrder {
     TasksMiddle => "Tabs, Tasks, Pins",
 });
 impl Default for SectionOrder {
-    fn default() -> Self { Self::PinsFirst }
+    fn default() -> Self {
+        Self::PinsFirst
+    }
 }
 choice!(Sidebar { AutoHide => "Auto-hide", Pinned => "Pinned" });
 choice!(AddressPill { Smart => "Smart", Minimal => "Minimal" });
@@ -695,7 +728,9 @@ impl ActivityExport {
             self.scope,
             self.rows.len()
         );
-        text.push_str("Time | Agent | Site | Action | Decision | Result | Access level | Site permission\n");
+        text.push_str(
+            "Time | Agent | Site | Action | Decision | Result | Access level | Site permission\n",
+        );
         for row in &self.rows {
             text.push_str(&row.line());
             text.push('\n');
@@ -715,7 +750,12 @@ pub struct ActivityClear {
 
 impl std::fmt::Debug for ActivityClear {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "ActivityClear({} rows, {} kept)", self.ids.len(), self.kept)
+        write!(
+            f,
+            "ActivityClear({} rows, {} kept)",
+            self.ids.len(),
+            self.kept
+        )
     }
 }
 
@@ -906,13 +946,22 @@ impl Pref {
     pub fn segmented(self) -> bool {
         matches!(
             self,
-            Pref::Theme | Pref::Surface | Pref::ReleaseTrack | Pref::Sidebar | Pref::AddressPill | Pref::TabLayout | Pref::StartMode
+            Pref::Theme
+                | Pref::Surface
+                | Pref::ReleaseTrack
+                | Pref::Sidebar
+                | Pref::AddressPill
+                | Pref::TabLayout
+                | Pref::StartMode
         )
     }
 
     fn in_panel(self) -> bool {
         self.room() == SettingsRoom::SyncAccount
-            || matches!(self, Pref::AddProvider | Pref::DefaultModel | Pref::ResetShortcuts)
+            || matches!(
+                self,
+                Pref::AddProvider | Pref::DefaultModel | Pref::ResetShortcuts
+            )
     }
 
     pub fn matches(self, query: &str) -> bool {
@@ -1007,7 +1056,7 @@ impl Default for Preferences {
             downloads: "Downloads".into(),
             ask_where_to_save: false,
             archive_after: ArchiveAfter::Hours12,
-            close_agent_tabs:CloseAgentTabs::M15,
+            close_agent_tabs: CloseAgentTabs::M15,
             unload_idle_tabs: true,
             auto_picture_in_picture: true,
             restore_pinned_urls: Some(false),
@@ -1749,11 +1798,18 @@ impl SettingsState {
             Pref::Surface => of(p.surface),
             Pref::SearchEngine => {
                 p.search.keyword()?;
-                Some((p.search.choices.iter().map(|(_, label)| label.clone()).collect(), p.search.selected?))
+                Some((
+                    p.search
+                        .choices
+                        .iter()
+                        .map(|(_, label)| label.clone())
+                        .collect(),
+                    p.search.selected?,
+                ))
             }
             Pref::Startup => of(p.startup),
             Pref::ArchiveAfter => of(p.archive_after),
-            Pref::CloseAgentTabs=>of(p.close_agent_tabs),
+            Pref::CloseAgentTabs => of(p.close_agent_tabs),
             Pref::PageZoom => of(p.page_zoom),
             Pref::McpAccess => of(p.mcp_access),
             Pref::ClaudeCodeStarts
@@ -1768,11 +1824,16 @@ impl SettingsState {
             Pref::TaskDensity => of(p.task_density),
             Pref::LinksFromApps => {
                 let targets = self.link_destinations();
-                let at = targets.iter().position(|(id, _)| *id == p.links_from_apps).unwrap_or(0);
+                let at = targets
+                    .iter()
+                    .position(|(id, _)| *id == p.links_from_apps)
+                    .unwrap_or(0);
                 Some((targets.into_iter().map(|(_, label)| label).collect(), at))
             }
             Pref::TabCycle => of(p.tab_cycle),
-            Pref::TabEdge if p.tab_layout==TabLayout::Horizontal=>Some((vec!["Left".into(),"Right".into()],p.tab_edge.index())),
+            Pref::TabEdge if p.tab_layout == TabLayout::Horizontal => {
+                Some((vec!["Left".into(), "Right".into()], p.tab_edge.index()))
+            }
             Pref::TabEdge => of(p.tab_edge),
             Pref::TabLayout => of(p.tab_layout),
             Pref::SectionOrder => of(p.sections),
@@ -1799,7 +1860,10 @@ impl SettingsState {
 
     fn sign_in_paused(&self, pref: Pref) -> bool {
         !self.document_bound_sign_in
-            && matches!(pref, Pref::AgentAutofill | Pref::SignInOnePassword | Pref::SignInBitwarden)
+            && matches!(
+                pref,
+                Pref::AgentAutofill | Pref::SignInOnePassword | Pref::SignInBitwarden
+            )
     }
 
     pub fn get(&self, pref: Pref) -> Control {
@@ -2010,7 +2074,7 @@ impl SettingsState {
             }
             Pref::Startup => set(&mut p.startup, at)?,
             Pref::ArchiveAfter => set(&mut p.archive_after, at)?,
-            Pref::CloseAgentTabs=>set(&mut p.close_agent_tabs,at)?,
+            Pref::CloseAgentTabs => set(&mut p.close_agent_tabs, at)?,
             Pref::PageZoom => set(&mut p.page_zoom, at)?,
             Pref::McpAccess => set(&mut p.mcp_access, at)?,
             Pref::ClaudeCodeStarts
@@ -2199,10 +2263,18 @@ impl SettingsState {
             targets.push((LITTLE, "Little Window".into()));
         }
         for space in &self.spaces {
-            let name = if space.name.trim().is_empty() { "Untitled Space" } else { &space.name };
+            let name = if space.name.trim().is_empty() {
+                "Untitled Space"
+            } else {
+                &space.name
+            };
             let mut label = name.to_string();
             if targets.iter().any(|(_, existing)| **existing == *name)
-                || self.spaces.iter().any(|s| s.id != space.id && s.name == space.name) {
+                || self
+                    .spaces
+                    .iter()
+                    .any(|s| s.id != space.id && s.name == space.name)
+            {
                 label = format!("{name} · {}", space.profile);
             }
             if targets.iter().any(|(_, existing)| **existing == label) {
@@ -2214,10 +2286,16 @@ impl SettingsState {
     }
 
     fn new_rule(&self, site: &str, space: u64) -> Result<LinkRule, &'static str> {
-        self.space_name(space).ok_or("Open a regular Space to add a rule.")?;
-        let rule = LinkRule::site(site, space)
-            .ok_or("Enter just the site, such as example.org. Leave out the scheme, port and path.")?;
-        if self.link_rules.iter().any(|old| old.condition == rule.condition && old.text == rule.text) {
+        self.space_name(space)
+            .ok_or("Open a regular Space to add a rule.")?;
+        let rule = LinkRule::site(site, space).ok_or(
+            "Enter just the site, such as example.org. Leave out the scheme, port and path.",
+        )?;
+        if self
+            .link_rules
+            .iter()
+            .any(|old| old.condition == rule.condition && old.text == rule.text)
+        {
             return Err("This site already has a rule. Change its destination above.");
         }
         Ok(rule)
@@ -2243,7 +2321,9 @@ impl SettingsState {
             return None;
         }
         let current = self.link_rules.get_mut(at)?;
-        if *current != *rule { return None; }
+        if *current != *rule {
+            return None;
+        }
         current.space = space;
         Some(Change::LinkRules)
     }
@@ -2257,7 +2337,10 @@ impl SettingsState {
 
     #[cfg(test)]
     fn route(&self, host: &str) -> Option<&Space> {
-        let rule = self.link_rules.iter().find(|rule| rule.matches_site(host))?;
+        let rule = self
+            .link_rules
+            .iter()
+            .find(|rule| rule.matches_site(host))?;
         self.spaces.iter().find(|space| space.id == rule.space)
     }
 
@@ -2349,7 +2432,11 @@ impl SettingsState {
         scope.push(self.activity_filter.label().into());
         let query = self.activity_query.trim();
         if !query.is_empty() {
-            scope.push(if include_query {format!("Matching “{query}”")} else {"Filtered".into()});
+            scope.push(if include_query {
+                format!("Matching “{query}”")
+            } else {
+                "Filtered".into()
+            });
         }
         scope.join(" · ")
     }
@@ -2441,8 +2528,13 @@ impl SettingsState {
             "escape" => return self.escape(),
             "backspace" => self.backspace(),
             "up" | "down" if self.query.is_empty() && self.draft.is_none() => {
-                let nav=SettingsRoom::ALL.into_iter().filter(|r|r.parent().is_none()).collect::<Vec<_>>();
-                let at = nav.iter().position(|room| *room == self.room.parent().unwrap_or(self.room))
+                let nav = SettingsRoom::ALL
+                    .into_iter()
+                    .filter(|r| r.parent().is_none())
+                    .collect::<Vec<_>>();
+                let at = nav
+                    .iter()
+                    .position(|room| *room == self.room.parent().unwrap_or(self.room))
                     .unwrap_or(0);
                 let to = match key {
                     "up" => at.saturating_sub(1),
@@ -2463,10 +2555,18 @@ impl SettingsState {
 }
 
 pub trait SettingsHost {
-    fn cover(&self, _cx: &App) -> Option<AnyElement> { None }
-    fn panel(&self, _room: SettingsRoom, _cx: &App) -> Option<AnyElement> { None }
-    fn editing(&self, _window: &Window, _cx: &App) -> bool {false}
-    fn search_terms(&self,_room: SettingsRoom)->&'static str {""}
+    fn cover(&self, _cx: &App) -> Option<AnyElement> {
+        None
+    }
+    fn panel(&self, _room: SettingsRoom, _cx: &App) -> Option<AnyElement> {
+        None
+    }
+    fn editing(&self, _window: &Window, _cx: &App) -> bool {
+        false
+    }
+    fn search_terms(&self, _room: SettingsRoom) -> &'static str {
+        ""
+    }
     fn changed(&self, change: &Change, state: &SettingsState, cx: &mut App);
     fn request(&self, request: Request, cx: &mut App);
 }
@@ -2478,7 +2578,7 @@ pub struct SettingsView {
     input: Option<Entity<TextInput>>,
     draft_anchor: Option<gpui::ScrollAnchor>,
     watching: Vec<Subscription>,
-    history: Vec<(SettingsRoom,gpui::ScrollHandle)>,
+    history: Vec<(SettingsRoom, gpui::ScrollHandle)>,
     position: usize,
     scroll: gpui::ScrollHandle,
 }
@@ -2494,7 +2594,9 @@ impl SettingsView {
             input: None,
             draft_anchor: None,
             watching: Vec::new(),
-            history: Vec::new(), position: 0, scroll:gpui::ScrollHandle::new(),
+            history: Vec::new(),
+            position: 0,
+            scroll: gpui::ScrollHandle::new(),
         }
     }
 
@@ -2590,7 +2692,9 @@ impl SettingsView {
         use gpui::EntityInputHandler;
         use woven_text_input::EditCommand::*;
         use wp::text::keys;
-        let Some(input) = &self.input else { return false; };
+        let Some(input) = &self.input else {
+            return false;
+        };
         let field = input.read(cx);
         if !field.is_focused(window) || field.disabled() || field.composing() {
             return false;
@@ -2688,12 +2792,14 @@ impl SettingsView {
         self.apply(change, cx);
     }
 
-    fn travel(&mut self, direction: isize, cx:&mut Context<Self>) {
-        let to=self.position.saturating_add_signed(direction);
-        let Some((room,scroll))=self.history.get(to).cloned() else { return };
-        self.position=to;
+    fn travel(&mut self, direction: isize, cx: &mut Context<Self>) {
+        let to = self.position.saturating_add_signed(direction);
+        let Some((room, scroll)) = self.history.get(to).cloned() else {
+            return;
+        };
+        self.position = to;
         self.state.open(room);
-        self.scroll=scroll;
+        self.scroll = scroll;
         cx.notify();
     }
 
@@ -2705,22 +2811,30 @@ impl SettingsView {
         let key = keystroke.key.as_str();
         let command = keystroke.modifiers.platform
             || (!cfg!(target_os = "macos") && keystroke.modifiers.control);
-        let plain_command = command && !keystroke.modifiers.alt && !keystroke.modifiers.shift
+        let plain_command = command
+            && !keystroke.modifiers.alt
+            && !keystroke.modifiers.shift
             && !(keystroke.modifiers.platform && keystroke.modifiers.control);
         let typing = (self.input.as_ref()).is_some_and(|input| input.read(cx).is_focused(window));
-        if plain_command && matches!(key,"["|"]") {
-            self.travel(if key=="["{-1}else{1},cx);
+        if plain_command && matches!(key, "[" | "]") {
+            self.travel(if key == "[" { -1 } else { 1 }, cx);
             return cx.stop_propagation();
         }
-        if plain_command && matches!(key, "f" | "k") && matches!(self.state.typing(), Typing::Search | Typing::Filter) {
-            self.focus_input(window,cx);
+        if plain_command
+            && matches!(key, "f" | "k")
+            && matches!(self.state.typing(), Typing::Search | Typing::Filter)
+        {
+            self.focus_input(window, cx);
             return cx.stop_propagation();
         }
         if (command || keystroke.modifiers.control) && !(plain_command && key == "w") {
             return;
         }
-        if self.host.editing(window,cx) && !(command && key=="w") {
-            if key=="escape" {self.focus_input(window,cx);cx.stop_propagation();}
+        if self.host.editing(window, cx) && !(command && key == "w") {
+            if key == "escape" {
+                self.focus_input(window, cx);
+                cx.stop_propagation();
+            }
             return;
         }
         let settings_key = matches!(key, "escape" | "up" | "down") || (command && key == "w");
@@ -2775,10 +2889,12 @@ impl SettingsView {
             on,
             theme.ink,
             move |el, key, on| match room_of(key) {
-                Some(room) => nav_item(theme, room, on, el).when(on && parent == Some(room), |el| {
-                    let back = back.clone();
-                    el.on_click(move |event, window, cx| back(event, window, cx))
-                }),
+                Some(room) => {
+                    nav_item(theme, room, on, el).when(on && parent == Some(room), |el| {
+                        let back = back.clone();
+                        el.on_click(move |event, window, cx| back(event, window, cx))
+                    })
+                }
                 None => el,
             },
         )
@@ -2835,27 +2951,80 @@ impl SettingsView {
             .bg(rgba(rail_tint(theme)))
             .border_r(px(HAIR))
             .border_color(rgba(theme.hair))
-            .child(div().flex().flex_none().items_center().gap(px(5.)).pb(px(7.))
-                .child(crate::button::icon_button("settings-back",theme,Icon::ChevronLeft,"Back")
-                    .disabled(self.position==0)
-                    .on_press(cx.listener(|me,_,_,cx|me.travel(-1,cx))))
-                .child(crate::button::icon_button("settings-forward",theme,Icon::ChevronRight,"Forward")
-                    .disabled(self.position+1>=self.history.len())
-                    .on_press(cx.listener(|me,_,_,cx|me.travel(1,cx))))
-                .children(self.typing_at(Typing::Search).map(|input|div().id("woven-settings-search")
-                    .relative().children(crate::probe::track("settings-search","Search settings"))
-                    .flex().min_w_0().flex_1().items_center().gap(px(5.)).h(px(31.)).px(px(7.)).rounded(px(9.)).bg(rgba(theme.fill))
-                    .child(icon(Icon::Search,13.,theme.ink2))
-                    .child(div().flex_1().min_w_0().text_size(px(12.)).line_height(px(17.)).text_color(rgba(theme.ink)).child(input))
-                    .when(!self.state.query().is_empty() && !self.composing(cx), |row| {
-                        row.child(crate::button::icon_button("settings-clear-search", theme, Icon::Close, "Clear search")
-                            .on_press(cx.listener(|me, _, window, cx| {
-                                if !me.composing(cx) {
-                                    me.update_state(cx, |state| state.search(""));
-                                    me.focus_input(window, cx);
-                                }
-                            })))
-                    }))))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(5.))
+                    .pb(px(7.))
+                    .child(
+                        crate::button::icon_button(
+                            "settings-back",
+                            theme,
+                            Icon::ChevronLeft,
+                            "Back",
+                        )
+                        .disabled(self.position == 0)
+                        .on_press(cx.listener(|me, _, _, cx| me.travel(-1, cx))),
+                    )
+                    .child(
+                        crate::button::icon_button(
+                            "settings-forward",
+                            theme,
+                            Icon::ChevronRight,
+                            "Forward",
+                        )
+                        .disabled(self.position + 1 >= self.history.len())
+                        .on_press(cx.listener(|me, _, _, cx| me.travel(1, cx))),
+                    )
+                    .children(self.typing_at(Typing::Search).map(|input| {
+                        div()
+                            .id("woven-settings-search")
+                            .relative()
+                            .children(crate::probe::track("settings-search", "Search settings"))
+                            .flex()
+                            .min_w_0()
+                            .flex_1()
+                            .items_center()
+                            .gap(px(5.))
+                            .h(px(31.))
+                            .px(px(7.))
+                            .rounded(px(9.))
+                            .bg(rgba(theme.fill))
+                            .child(icon(Icon::Search, 13., theme.ink2))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(12.))
+                                    .line_height(px(17.))
+                                    .text_color(rgba(theme.ink))
+                                    .child(input),
+                            )
+                            .when(
+                                !self.state.query().is_empty() && !self.composing(cx),
+                                |row| {
+                                    row.child(
+                                        crate::button::icon_button(
+                                            "settings-clear-search",
+                                            theme,
+                                            Icon::Close,
+                                            "Clear search",
+                                        )
+                                        .on_press(
+                                            cx.listener(|me, _, window, cx| {
+                                                if !me.composing(cx) {
+                                                    me.update_state(cx, |state| state.search(""));
+                                                    me.focus_input(window, cx);
+                                                }
+                                            }),
+                                        ),
+                                    )
+                                },
+                            )
+                    })),
+            )
             .child(rail)
             .into_any_element()
     }
@@ -2906,9 +3075,18 @@ impl SettingsView {
                     theme.ink,
                     px(7.),
                     move |pill| pill.bg(rgba(theme.lift)).shadow(lifted(theme)),
-                    move |label, item| segment(theme,label,item).relative().children(crate::probe::track_with(||{
-                        (format!("settings-segment-{pref:?}-{}",item.key.as_ref()).to_lowercase().replace(' ',"-"),item.label.clone())
-                    })),
+                    move |label, item| {
+                        segment(theme, label, item)
+                            .relative()
+                            .children(crate::probe::track_with(|| {
+                                (
+                                    format!("settings-segment-{pref:?}-{}", item.key.as_ref())
+                                        .to_lowercase()
+                                        .replace(' ', "-"),
+                                    item.label.clone(),
+                                )
+                            }))
+                    },
                 )
                 .style_root(move |el, _, _, _| {
                     el.h(px(CONTROL))
@@ -2927,13 +3105,22 @@ impl SettingsView {
                 (segmented.into_any_element(), false)
             }
             Control::Choice(options, at) => {
-                let slug=format!("{pref:?}").to_lowercase();
-                let id=SharedString::from(format!("settings-choice-{slug}"));
-                let choices:Rc<[_]>=options.iter().enumerate().map(|(i,option)|{
-                    woven_primitives::prelude::ItemMeta::new(format!("settings-option-{slug}-{i}"),option.clone())
-                }).collect();
-                let value=choices.get(*at).map(|item|item.key.clone());
-                if let Some(word)=options.get(*at){built(word);}
+                let slug = format!("{pref:?}").to_lowercase();
+                let id = SharedString::from(format!("settings-choice-{slug}"));
+                let choices: Rc<[_]> = options
+                    .iter()
+                    .enumerate()
+                    .map(|(i, option)| {
+                        woven_primitives::prelude::ItemMeta::new(
+                            format!("settings-option-{slug}-{i}"),
+                            option.clone(),
+                        )
+                    })
+                    .collect();
+                let value = choices.get(*at).map(|item| item.key.clone());
+                if let Some(word) = options.get(*at) {
+                    built(word);
+                }
                 let select = crate::skin::select(id.clone(), theme, choices.clone(), value);
                 let select = if pref == Pref::PageZoom {
                     select.max_height(px(360.))
@@ -2941,18 +3128,34 @@ impl SettingsView {
                     select
                 };
                 let targets = (pref == Pref::LinksFromApps).then(|| self.state.link_destinations());
-                let select = select.aria_label(pref.label()).on_change(cx.listener(move|me,pick:&Option<Key>,_,cx|{
-                        if targets.as_ref().is_some_and(|targets| *targets != me.state.link_destinations()) {
+                let select = select.aria_label(pref.label()).on_change(cx.listener(
+                    move |me, pick: &Option<Key>, _, cx| {
+                        if targets
+                            .as_ref()
+                            .is_some_and(|targets| *targets != me.state.link_destinations())
+                        {
                             cx.notify();
                             return;
                         }
-                        if let Some(at)=choices.iter().position(|choice|Some(&choice.key)==pick.as_ref()){
-                            let change=me.state.choose(pref,at);
-                            me.apply(change,cx);
+                        if let Some(at) = choices
+                            .iter()
+                            .position(|choice| Some(&choice.key) == pick.as_ref())
+                        {
+                            let change = me.state.choose(pref, at);
+                            me.apply(change, cx);
                         }
-                    }));
-                let mark=crate::probe::track(id,options.get(*at).cloned().unwrap_or_default());
-                (div().relative().flex_none().children(mark).child(select).into_any_element(),false)
+                    },
+                ));
+                let mark = crate::probe::track(id, options.get(*at).cloned().unwrap_or_default());
+                (
+                    div()
+                        .relative()
+                        .flex_none()
+                        .children(mark)
+                        .child(select)
+                        .into_any_element(),
+                    false,
+                )
             }
             Control::Value(value) => (cue_text(theme, value.clone()).into_any_element(), false),
             Control::Button(words) => (
@@ -3010,9 +3213,14 @@ impl SettingsView {
                 },
             )
             .style_root(move |el, _, _, _| {
-                el.relative().w_full().children(crate::probe::track_with(|| {
-                    (format!("settings-row-{pref:?}").to_lowercase(), pref.label())
-                }))
+                el.relative()
+                    .w_full()
+                    .children(crate::probe::track_with(|| {
+                        (
+                            format!("settings-row-{pref:?}").to_lowercase(),
+                            pref.label(),
+                        )
+                    }))
             })
             .on_press(self.listener(cx, move |view, cx| view.press(pref, cx)))
             .into_any_element();
@@ -3069,45 +3277,46 @@ impl SettingsView {
                 view.update_state(cx, SettingsState::next_hook_event)
             }))
         });
-        let row = div()
-            .id(("woven-draft", pref as usize))
-            .anchor_scroll(self.draft_anchor.clone())
-            .w_full()
-            .min_h(px(ROW))
-            .py(px(ROW_PAD))
-            .flex()
-            .items_center()
-            .gap(px(ROW_GAP))
-            .children(event)
-            .child(field)
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .gap(px(6.))
-                    .child(
-                        button(
-                            theme,
-                            ("woven-draft-cancel", pref as usize),
-                            "Cancel",
-                            false,
-                        )
-                        .on_press(
-                            self.listener(cx, |view, cx| {
-                                view.update_state(cx, SettingsState::cancel)
-                            }),
-                        ),
-                    )
-                    .child(
-                        button(theme, ("woven-draft-add", pref as usize), act, true)
-                            .disabled(issue.is_some())
+        let row =
+            div()
+                .id(("woven-draft", pref as usize))
+                .anchor_scroll(self.draft_anchor.clone())
+                .w_full()
+                .min_h(px(ROW))
+                .py(px(ROW_PAD))
+                .flex()
+                .items_center()
+                .gap(px(ROW_GAP))
+                .children(event)
+                .child(field)
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .gap(px(6.))
+                        .child(
+                            button(
+                                theme,
+                                ("woven-draft-cancel", pref as usize),
+                                "Cancel",
+                                false,
+                            )
                             .on_press(self.listener(cx, |view, cx| {
-                                let change = view.state.commit();
-                                view.apply(change, cx);
+                                view.update_state(cx, SettingsState::cancel)
                             })),
-                    ),
-            );
-        let Some(issue) = issue else { return row.into_any_element() };
+                        )
+                        .child(
+                            button(theme, ("woven-draft-add", pref as usize), act, true)
+                                .disabled(issue.is_some())
+                                .on_press(self.listener(cx, |view, cx| {
+                                    let change = view.state.commit();
+                                    view.apply(change, cx);
+                                })),
+                        ),
+                );
+        let Some(issue) = issue else {
+            return row.into_any_element();
+        };
         let hint = div()
             .relative()
             .pb(px(ROW_PAD))
@@ -3209,18 +3418,33 @@ impl SettingsView {
         for (at, rule) in self.state.link_rules.iter().enumerate() {
             let targets = self.state.link_destinations();
             let id = SharedString::from(format!("settings-rule-destination-{at}"));
-            let choices: Rc<[_]> = targets.iter().enumerate().map(|(i, (_, label))| {
-                wp::prelude::ItemMeta::new(format!("settings-rule-option-{at}-{i}"), label.clone())
-            }).collect();
+            let choices: Rc<[_]> = targets
+                .iter()
+                .enumerate()
+                .map(|(i, (_, label))| {
+                    wp::prelude::ItemMeta::new(
+                        format!("settings-rule-option-{at}-{i}"),
+                        label.clone(),
+                    )
+                })
+                .collect();
             let selected = targets.iter().position(|(id, _)| *id == rule.space);
             let value = selected.map(|i| choices[i].key.clone());
             let label: Arc<str> = selected.map(|i| targets[i].1.clone()).unwrap_or_else(|| {
-                if rule.space == LITTLE { "The Space in front".into() } else { "Missing Space".into() }
+                if rule.space == LITTLE {
+                    "The Space in front".into()
+                } else {
+                    "Missing Space".into()
+                }
             });
             let cue = match rule.space {
                 LITTLE if !self.state.prefs.little_windows => " · Little Window is off".to_owned(),
                 _ if selected.is_none() => " · Skipped until you choose a Space".to_owned(),
-                _ => self.state.spaces().iter().find(|s| s.id == rule.space)
+                _ => self
+                    .state
+                    .spaces()
+                    .iter()
+                    .find(|s| s.id == rule.space)
                     .map_or_else(String::new, |s| format!(" · {}", s.profile)),
             };
             let old = rule.clone();
@@ -3228,24 +3452,45 @@ impl SettingsView {
                 .aria_label(format!("Destination for rule {}", at + 1))
                 .placeholder(label.clone())
                 .on_change(cx.listener(move |view, key: &Option<Key>, _, cx| {
-                    if let Some(i) = choices.iter().position(|choice| Some(&choice.key) == key.as_ref()) {
+                    if let Some(i) = choices
+                        .iter()
+                        .position(|choice| Some(&choice.key) == key.as_ref())
+                    {
                         let change = view.state.set_rule_space(at, &old, targets[i].0);
                         view.apply(change, cx);
                     }
                 }));
             let old = rule.clone();
-            let remove = button(theme, ("woven-rule-remove", at), "Remove", false)
-                .on_press(self.listener(cx, move |view, cx| {
+            let remove = button(theme, ("woven-rule-remove", at), "Remove", false).on_press(
+                self.listener(cx, move |view, cx| {
                     if view.state.link_rules.get(at) == Some(&old) {
                         let change = view.state.remove_rule(at);
                         view.apply(change, cx);
                     }
-                }));
-            let end = div().flex_none().flex().items_center().gap(px(6.))
-                .child(div().relative().flex_none().children(crate::probe::track(id, label)).child(select))
-                .child(div().relative().flex_none()
-                    .children(crate::probe::track(format!("settings-rule-remove-{at}"), "Remove"))
-                    .child(remove));
+                }),
+            );
+            let end = div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .relative()
+                        .flex_none()
+                        .children(crate::probe::track(id, label))
+                        .child(select),
+                )
+                .child(
+                    div()
+                        .relative()
+                        .flex_none()
+                        .children(crate::probe::track(
+                            format!("settings-rule-remove-{at}"),
+                            "Remove",
+                        ))
+                        .child(remove),
+                );
             rows.push(
                 setting_row(
                     theme,
@@ -3381,7 +3626,9 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         match (room, group) {
-            (SettingsRoom::SpacesProfiles, PROFILES) if self.host.panel(room,cx).is_none() => self.profile_rows(theme, cx),
+            (SettingsRoom::SpacesProfiles, PROFILES) if self.host.panel(room, cx).is_none() => {
+                self.profile_rows(theme, cx)
+            }
             (SettingsRoom::Providers, "Connected accounts") => self.provider_rows(theme, cx),
             (SettingsRoom::LinkRouting, "Rules") => self.rule_rows(theme, cx),
             (SettingsRoom::Shortcuts, group) => (SHORTCUTS.iter().enumerate())
@@ -3409,14 +3656,24 @@ impl SettingsView {
         }
         let mut sections = Vec::new();
         if room == SettingsRoom::General {
-            let links = SettingsRoom::ALL.into_iter().filter(|target| target.parent() == Some(room))
+            let links = SettingsRoom::ALL
+                .into_iter()
+                .filter(|target| target.parent() == Some(room))
                 .map(|target| self.room_link(theme, target, cx));
-            sections.push(div().flex().flex_none().flex_wrap().gap(px(6.)).children(links).into_any_element());
+            sections.push(
+                div()
+                    .flex()
+                    .flex_none()
+                    .flex_wrap()
+                    .gap(px(6.))
+                    .children(links)
+                    .into_any_element(),
+            );
         }
-        let panel=self.host.panel(room,cx);
-        let devices=room==SettingsRoom::SyncAccount && panel.is_some();
+        let panel = self.host.panel(room, cx);
+        let devices = room == SettingsRoom::SyncAccount && panel.is_some();
         let has_panel = panel.is_some();
-        let bindings=room==SettingsRoom::Shortcuts&&panel.is_some();
+        let bindings = room == SettingsRoom::Shortcuts && panel.is_some();
         sections.extend(panel);
         if room == SettingsRoom::ActivityLog {
             sections.extend(self.activity(theme, cx));
@@ -3426,11 +3683,17 @@ impl SettingsView {
             sections.push(note(theme, LINK_ROUTING_INTRO, 13.).into_any_element());
         }
         for group in room.groups() {
-            if bindings&&group!=&"Keys"{continue;}
-            if devices{continue;}
+            if bindings && group != &"Keys" {
+                continue;
+            }
+            if devices {
+                continue;
+            }
             let mut rows = self.leading_rows(theme, room, group, cx);
             for pref in self.state.prefs_in(room, group) {
-                if has_panel && pref.in_panel() { continue; }
+                if has_panel && pref.in_panel() {
+                    continue;
+                }
                 rows.push(self.pref_row(theme, pref, cx));
                 if pref == Pref::Threads {
                     rows.push(self.pref_row(theme, Pref::ThreadAccess, cx));
@@ -3453,21 +3716,20 @@ impl SettingsView {
         let version = self.state.version_line();
         built(&version);
         let updates = &self.state.updates;
-        let action = updates.action.map(|(offered, label)| {
-            div()
-                .flex_none()
-                .relative()
-                .children(crate::probe::track("settings-row-checknow", label))
-                .child(
-                    button(theme, "woven-check-updates", label, true).on_press(
+        let action =
+            updates.action.map(|(offered, label)| {
+                div()
+                    .flex_none()
+                    .relative()
+                    .children(crate::probe::track("settings-row-checknow", label))
+                    .child(button(theme, "woven-check-updates", label, true).on_press(
                         self.listener(cx, move |view, cx| {
                             if view.state.updates.action == Some((offered, label)) {
                                 view.host.request(Request::Update(offered), cx);
                             }
                         }),
-                    ),
-                )
-        });
+                    ))
+            });
         let header = div()
             .flex()
             .items_center()
@@ -3579,14 +3841,28 @@ impl SettingsView {
             .child(search)
             .child(self.activity_filter(theme, cx))
             .child(
-                crate::button::button("settings-activity-export", theme, "Export…", crate::button::Weight::Plain)
-                    .disabled(total == 0)
-                    .on_press(self.listener(cx, |view, cx| view.update_state(cx, SettingsState::review_export))),
+                crate::button::button(
+                    "settings-activity-export",
+                    theme,
+                    "Export…",
+                    crate::button::Weight::Plain,
+                )
+                .disabled(total == 0)
+                .on_press(self.listener(cx, |view, cx| {
+                    view.update_state(cx, SettingsState::review_export)
+                })),
             )
             .child(
-                crate::button::button("settings-activity-clear", theme, "Clear…", crate::button::Weight::Plain)
-                    .disabled(total == 0)
-                    .on_press(self.listener(cx, |view, cx| view.update_state(cx, SettingsState::review_clear))),
+                crate::button::button(
+                    "settings-activity-clear",
+                    theme,
+                    "Clear…",
+                    crate::button::Weight::Plain,
+                )
+                .disabled(total == 0)
+                .on_press(self.listener(cx, |view, cx| {
+                    view.update_state(cx, SettingsState::review_clear)
+                })),
             )
             .into_any_element();
         let scope = format!("{} · {}", state.activity_scope(), entries(total));
@@ -3601,7 +3877,10 @@ impl SettingsView {
             .child(
                 div()
                     .relative()
-                    .children(crate::probe::track("settings-activity-scope", scope.clone()))
+                    .children(crate::probe::track(
+                        "settings-activity-scope",
+                        scope.clone(),
+                    ))
                     .child(scope),
             )
             .child(ACTIVITY_NOTE)
@@ -3616,8 +3895,15 @@ impl SettingsView {
                     .gap(px(10.))
                     .child(cue_text(theme, "Showing one task"))
                     .child(
-                        crate::button::button("settings-activity-every-task", theme, "Show all tasks", crate::button::Weight::Quiet)
-                            .on_press(self.listener(cx, |view, cx| view.update_state(cx, SettingsState::show_every_task))),
+                        crate::button::button(
+                            "settings-activity-every-task",
+                            theme,
+                            "Show all tasks",
+                            crate::button::Weight::Quiet,
+                        )
+                        .on_press(self.listener(cx, |view, cx| {
+                            view.update_state(cx, SettingsState::show_every_task)
+                        })),
                     )
                     .into_any_element(),
             );
@@ -3625,7 +3911,11 @@ impl SettingsView {
         sections.extend(self.activity_confirm(theme, cx));
         let rows: Vec<AnyElement> = match shown.is_empty() {
             true => {
-                let words = match (state.activity.profile.is_empty(), state.activity.rows.is_empty(), state.activity_task().is_some()) {
+                let words = match (
+                    state.activity.profile.is_empty(),
+                    state.activity.rows.is_empty(),
+                    state.activity_task().is_some(),
+                ) {
                     (true, _, _) => "Open a window in a profile to see its activity",
                     (false, true, _) => "No agent activity in this profile yet",
                     (false, false, true) => "No activity for this task in this profile",
@@ -3664,14 +3954,34 @@ impl SettingsView {
                             .flex()
                             .gap(px(6.))
                             .child(
-                                crate::button::button("settings-activity-newer", theme, "Newer", crate::button::Weight::Plain)
-                                    .disabled(page == 0)
-                                    .on_press(self.listener(cx, |view, cx| view.update_state(cx, |state| state.page_activity(-1)))),
+                                crate::button::button(
+                                    "settings-activity-newer",
+                                    theme,
+                                    "Newer",
+                                    crate::button::Weight::Plain,
+                                )
+                                .disabled(page == 0)
+                                .on_press(self.listener(
+                                    cx,
+                                    |view, cx| {
+                                        view.update_state(cx, |state| state.page_activity(-1))
+                                    },
+                                )),
                             )
                             .child(
-                                crate::button::button("settings-activity-older", theme, "Older", crate::button::Weight::Plain)
-                                    .disabled(page + 1 >= pages)
-                                    .on_press(self.listener(cx, |view, cx| view.update_state(cx, |state| state.page_activity(1)))),
+                                crate::button::button(
+                                    "settings-activity-older",
+                                    theme,
+                                    "Older",
+                                    crate::button::Weight::Plain,
+                                )
+                                .disabled(page + 1 >= pages)
+                                .on_press(self.listener(
+                                    cx,
+                                    |view, cx| {
+                                        view.update_state(cx, |state| state.page_activity(1))
+                                    },
+                                )),
                             ),
                     )
                     .into_any_element(),
@@ -3692,7 +4002,9 @@ impl SettingsView {
         let select = crate::skin::select("settings-activity-filter", theme, picks.clone(), value)
             .aria_label("Show")
             .on_change(cx.listener(move |view, pick: &Option<Key>, _, cx| {
-                let at = picks.iter().position(|item| Some(&item.key) == pick.as_ref());
+                let at = picks
+                    .iter()
+                    .position(|item| Some(&item.key) == pick.as_ref());
                 if let Some(at) = at {
                     view.update_state(cx, |state| state.filter_activity(ActivityFilter::ALL[at]));
                 }
@@ -3700,12 +4012,19 @@ impl SettingsView {
         div()
             .relative()
             .flex_none()
-            .children(crate::probe::track("settings-activity-filter", chosen.label()))
+            .children(crate::probe::track(
+                "settings-activity-filter",
+                chosen.label(),
+            ))
             .child(select)
             .into_any_element()
     }
 
-    fn activity_confirm(&self, theme: &'static Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn activity_confirm(
+        &self,
+        theme: &'static Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let (title, cue, act, ready) = match self.state.activity_confirm()? {
             ActivityConfirm::Clear(clear) => {
                 let count = clear.ids.len();
@@ -3722,7 +4041,12 @@ impl SettingsView {
             }
             ActivityConfirm::Export(export) => {
                 let title = format!("Export {}?", entries(export.rows.len()));
-                (title, format!("{}. {EXPORT_HOLDS}", export.scope), "Export…", true)
+                (
+                    title,
+                    format!("{}. {EXPORT_HOLDS}", export.scope),
+                    "Export…",
+                    true,
+                )
             }
         };
         let probe = title.clone();
@@ -3731,27 +4055,51 @@ impl SettingsView {
             .flex()
             .gap(px(6.))
             .child(
-                crate::button::button("settings-activity-cancel", theme, "Cancel", crate::button::Weight::Plain)
-                    .on_press(self.listener(cx, |view, cx| view.update_state(cx, SettingsState::cancel_activity))),
+                crate::button::button(
+                    "settings-activity-cancel",
+                    theme,
+                    "Cancel",
+                    crate::button::Weight::Plain,
+                )
+                .on_press(self.listener(cx, |view, cx| {
+                    view.update_state(cx, SettingsState::cancel_activity)
+                })),
             )
             .child(
-                crate::button::button("settings-activity-confirm", theme, act, crate::button::Weight::Quiet)
-                    .disabled(!ready)
-                    .on_press(self.listener(cx, |view, cx| {
-                        let request = view.state.confirm_activity();
-                        if let Some(request) = request {
-                            view.host.request(request, cx);
-                        }
-                        cx.notify();
-                    })),
+                crate::button::button(
+                    "settings-activity-confirm",
+                    theme,
+                    act,
+                    crate::button::Weight::Quiet,
+                )
+                .disabled(!ready)
+                .on_press(self.listener(cx, |view, cx| {
+                    let request = view.state.confirm_activity();
+                    if let Some(request) = request {
+                        view.host.request(request, cx);
+                    }
+                    cx.notify();
+                })),
             );
-        let row = setting_row(theme, "woven-activity-confirm", title, Some(cue), None, Some(actions.into_any_element()))
-            .relative()
-            .children(crate::probe::track("settings-activity-review", probe));
+        let row = setting_row(
+            theme,
+            "woven-activity-confirm",
+            title,
+            Some(cue),
+            None,
+            Some(actions.into_any_element()),
+        )
+        .relative()
+        .children(crate::probe::track("settings-activity-review", probe));
         Some(section(theme, None, vec![row.into_any_element()]))
     }
 
-    fn activity_row(&self, theme: &'static Theme, row: &ActivityRow, cx: &mut Context<Self>) -> AnyElement {
+    fn activity_row(
+        &self,
+        theme: &'static Theme,
+        row: &ActivityRow,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let id = row.id;
         let open = self.state.activity_open() == Some(id);
         let end = div()
@@ -3760,35 +4108,70 @@ impl SettingsView {
             .text_color(rgba(theme.ink3))
             .child(format!("{} {}", row.when, if open { "⌄" } else { "›" }))
             .into_any_element();
-        let line = setting_row(theme, ("woven-activity", id as usize), row.title(), Some(row.cue()), None, Some(end))
-            .relative()
-            .children(crate::probe::track_with(|| (format!("settings-activity-row-{id}"), row.title())))
-            .cursor_pointer()
-            .on_click(self.listener(cx, move |view, cx| view.update_state(cx, |state| state.toggle_activity(id))));
+        let line = setting_row(
+            theme,
+            ("woven-activity", id as usize),
+            row.title(),
+            Some(row.cue()),
+            None,
+            Some(end),
+        )
+        .relative()
+        .children(crate::probe::track_with(|| {
+            (format!("settings-activity-row-{id}"), row.title())
+        }))
+        .cursor_pointer()
+        .on_click(self.listener(cx, move |view, cx| {
+            view.update_state(cx, |state| state.toggle_activity(id))
+        }));
         let detail = open.then(|| {
             let facts = row.details().map(|(label, value)| {
                 div()
                     .flex()
                     .gap(px(12.))
-                    .child(div().flex_none().w(px(120.)).text_color(rgba(theme.ink3)).child(label))
-                    .child(div().flex_1().min_w_0().text_color(rgba(theme.ink2)).child(value))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(120.))
+                            .text_color(rgba(theme.ink3))
+                            .child(label),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_color(rgba(theme.ink2))
+                            .child(value),
+                    )
             });
             let granted = (row.grant.as_ref()).filter(|(agent, _)| {
-                (self.state.grants.iter()).any(|grant| grant.agent == *agent && grant.site == row.origin)
+                (self.state.grants.iter())
+                    .any(|grant| grant.agent == *agent && grant.site == row.origin)
             });
             let revoke = granted.map(|(_, may)| {
-                let words = if *may { "Revoke site permission" } else { "Remove site rule" };
+                let words = if *may {
+                    "Revoke site permission"
+                } else {
+                    "Remove site rule"
+                };
                 div().pt(px(4.)).child(
-                    crate::button::button(SharedString::from(format!("settings-activity-revoke-{id}")), theme, words, crate::button::Weight::Plain)
-                        .on_press(self.listener(cx, move |view, cx| {
-                            let change = view.state.revoke_shown(id);
-                            view.apply(change, cx);
-                        })),
+                    crate::button::button(
+                        SharedString::from(format!("settings-activity-revoke-{id}")),
+                        theme,
+                        words,
+                        crate::button::Weight::Plain,
+                    )
+                    .on_press(self.listener(cx, move |view, cx| {
+                        let change = view.state.revoke_shown(id);
+                        view.apply(change, cx);
+                    })),
                 )
             });
             div()
                 .relative()
-                .children(crate::probe::track_with(|| (format!("settings-activity-detail-{id}"), row.title())))
+                .children(crate::probe::track_with(|| {
+                    (format!("settings-activity-detail-{id}"), row.title())
+                }))
                 .pb(px(ROW_PAD))
                 .flex()
                 .flex_col()
@@ -3797,17 +4180,39 @@ impl SettingsView {
                 .children(facts)
                 .children(revoke)
         });
-        div().flex().flex_col().child(line).children(detail).into_any_element()
+        div()
+            .flex()
+            .flex_col()
+            .child(line)
+            .children(detail)
+            .into_any_element()
     }
 
-    fn room_link(&self, theme: &'static Theme, target: SettingsRoom, cx: &Context<Self>) -> AnyElement {
+    fn room_link(
+        &self,
+        theme: &'static Theme,
+        target: SettingsRoom,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let back = self.state.room.parent() == Some(target);
-        let label = if back { format!("‹ {}", target.name()) } else { format!("{} ›", target.name()) };
+        let label = if back {
+            format!("‹ {}", target.name())
+        } else {
+            format!("{} ›", target.name())
+        };
         let kind = if back { "back" } else { "room" };
         let id = SharedString::from(format!("settings-{kind}-{}", room_key(target)));
-        let weight = if back { crate::button::Weight::Plain } else { crate::button::Weight::Quiet };
+        let weight = if back {
+            crate::button::Weight::Plain
+        } else {
+            crate::button::Weight::Quiet
+        };
         action(id, theme, label, weight)
-            .on_press(cx.listener(move |view, _, _, cx| view.update_state(cx, |state| state.open(target))))
+            .on_press(
+                cx.listener(move |view, _, _, cx| {
+                    view.update_state(cx, |state| state.open(target))
+                }),
+            )
             .into_any_element()
     }
 
@@ -3817,20 +4222,35 @@ impl SettingsView {
             return None;
         }
         if room.parent().unwrap_or(room) == SettingsRoom::Capabilities {
-            let tabs = [("capabilities-integration", "Integration"), ("capabilities-capabilities", "Skills"), ("capabilities-mcps", "MCPs")];
+            let tabs = [
+                ("capabilities-integration", "Integration"),
+                ("capabilities-capabilities", "Skills"),
+                ("capabilities-mcps", "MCPs"),
+            ];
             let selected = match room {
                 SettingsRoom::Integration => tabs[0].0,
                 SettingsRoom::Mcps => tabs[2].0,
                 _ => tabs[1].0,
             };
-            return Some(choice_bar(theme, "capabilities-tabs", "Capabilities", tabs, selected)
-                .on_change(cx.listener(|view, key: &Key, _, cx| {
-                    if let Some(target) = key.strip_prefix("capabilities-").and_then(SettingsRoom::from_slug) {
-                        view.update_state(cx, |state| state.open(target));
-                    }
-                })).into_any_element());
+            return Some(
+                choice_bar(theme, "capabilities-tabs", "Capabilities", tabs, selected)
+                    .on_change(cx.listener(|view, key: &Key, _, cx| {
+                        if let Some(target) = key
+                            .strip_prefix("capabilities-")
+                            .and_then(SettingsRoom::from_slug)
+                        {
+                            view.update_state(cx, |state| state.open(target));
+                        }
+                    }))
+                    .into_any_element(),
+            );
         }
-        room.parent().or_else(|| SettingsRoom::ALL.into_iter().find(|target| target.parent() == Some(room)))
+        room.parent()
+            .or_else(|| {
+                SettingsRoom::ALL
+                    .into_iter()
+                    .find(|target| target.parent() == Some(room))
+            })
             .map(|target| self.room_link(theme, target, cx))
     }
 
@@ -3838,18 +4258,37 @@ impl SettingsView {
         let (title, sections): (SharedString, Vec<AnyElement>) = match self.state.results() {
             Some(found) => {
                 let mut sections = Vec::new();
-                let query=self.state.query().trim().to_lowercase();
+                let query = self.state.query().trim().to_lowercase();
                 for room in SettingsRoom::ALL {
                     let mut rows = Vec::new();
-                    let in_panel = found.iter().any(|pref| pref.room() == room && pref.in_panel())
+                    let in_panel = found
+                        .iter()
+                        .any(|pref| pref.room() == room && pref.in_panel())
                         && self.host.panel(room, cx).is_some();
-                    let keywords=format!("{} {}",room.name(),self.host.search_terms(room)).to_lowercase();
-                    if in_panel ||
-                        (!query.is_empty() && query.split_whitespace().all(|word|keywords.contains(word))) {
-                        rows.push(disclosure(theme,("settings-result",room as usize),format!("Open {}",room.name()),None,None)
-                            .on_press(cx.listener(move|me,_,_,cx|me.update_state(cx,|state|state.open(room)))).into_any_element());
+                    let keywords =
+                        format!("{} {}", room.name(), self.host.search_terms(room)).to_lowercase();
+                    if in_panel
+                        || (!query.is_empty()
+                            && query.split_whitespace().all(|word| keywords.contains(word)))
+                    {
+                        rows.push(
+                            disclosure(
+                                theme,
+                                ("settings-result", room as usize),
+                                format!("Open {}", room.name()),
+                                None,
+                                None,
+                            )
+                            .on_press(cx.listener(move |me, _, _, cx| {
+                                me.update_state(cx, |state| state.open(room))
+                            }))
+                            .into_any_element(),
+                        );
                     }
-                    for &pref in found.iter().filter(|pref| pref.room() == room && !(in_panel && pref.in_panel())) {
+                    for &pref in found
+                        .iter()
+                        .filter(|pref| pref.room() == room && !(in_panel && pref.in_panel()))
+                    {
                         rows.push(self.pref_row(theme, pref, cx));
                         if self.state.managing() == Some(pref) {
                             rows.extend(self.managed_rows(theme, pref, cx));
@@ -3869,7 +4308,16 @@ impl SettingsView {
                 };
                 (title.into(), sections)
             }
-            None => (if self.state.room.parent()==Some(SettingsRoom::Capabilities){SettingsRoom::Capabilities}else{self.state.room}.name().into(), self.room_sections(theme, cx)),
+            None => (
+                if self.state.room.parent() == Some(SettingsRoom::Capabilities) {
+                    SettingsRoom::Capabilities
+                } else {
+                    self.state.room
+                }
+                .name()
+                .into(),
+                self.room_sections(theme, cx),
+            ),
         };
         div()
             .id("woven-settings-pane")
@@ -3887,7 +4335,11 @@ impl SettingsView {
                 div()
                     .flex_none()
                     .relative()
-                    .flex().items_center().justify_between().gap(px(12.)).min_h(px(CONTROL))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.))
+                    .min_h(px(CONTROL))
                     .text_size(px(TITLE))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgba(theme.ink))
@@ -3902,7 +4354,8 @@ impl SettingsView {
 const ACTIVITY_HINT: &str = "Filter by site, agent, or action…";
 const ACTIVITY_NOTE: &str = "Only this profile’s activity. Private tasks never appear. Sites show as host names; prompts, page addresses, form contents and sign-in details are never kept here.";
 const CLEAR_KEEPS: &str = "This clears the local Activity log for these entries. Tasks, saved history, permissions and other profiles don’t change.";
-const EXPORT_HOLDS: &str = "Saves a new text file with time, agent, site, action, decision, result and access level only.";
+const EXPORT_HOLDS: &str =
+    "Saves a new text file with time, agent, site, action, decision, result and access level only.";
 
 fn entries(count: usize) -> String {
     match count {
@@ -4131,8 +4584,13 @@ fn nav_item(
         }))
         .flex_none()
         .h(px(NAV_ITEM))
-        .child(div().absolute().left(px(10.)).child(icon(room.icon(),15.,if on{theme.ink}else{theme.ink2})))
-        .pl(px(34.)).pr(px(10.))
+        .child(div().absolute().left(px(10.)).child(icon(
+            room.icon(),
+            15.,
+            if on { theme.ink } else { theme.ink2 },
+        )))
+        .pl(px(34.))
+        .pr(px(10.))
         .flex()
         .items_center()
         .rounded(px(9.))
@@ -4315,12 +4773,14 @@ impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme_of(window, cx);
         crate::skin::wear(glass::dark(theme), window, cx);
-        if self.history.get(self.position).map(|p|p.0)!=Some(self.state.room) {
-            self.history.truncate(self.position+1);
-            self.scroll=gpui::ScrollHandle::new();
-            self.history.push((self.state.room,self.scroll.clone()));
-            if self.history.len()>60 {self.history.remove(0);}
-            self.position=self.history.len()-1;
+        if self.history.get(self.position).map(|p| p.0) != Some(self.state.room) {
+            self.history.truncate(self.position + 1);
+            self.scroll = gpui::ScrollHandle::new();
+            self.history.push((self.state.room, self.scroll.clone()));
+            if self.history.len() > 60 {
+                self.history.remove(0);
+            }
+            self.position = self.history.len() - 1;
         }
         self.sync_input(window, cx);
         let surface = self.state.prefs.surface;
@@ -4346,7 +4806,9 @@ impl Render for SettingsView {
             .when(glass::translucent(surface), |shell| {
                 shell.child(glass::plate(corner, glass::dark(theme)))
             })
-            .when(cover.is_none(), |root| root.on_key_down(cx.listener(Self::key_down)))
+            .when(cover.is_none(), |root| {
+                root.on_key_down(cx.listener(Self::key_down))
+            })
             .child(rail)
             .child(pane)
             .children(cover);
@@ -4431,12 +4893,37 @@ mod tests {
                 .map(SettingsRoom::name)
                 .collect()
         };
-        assert_eq!(names(Category::General),["General","Usage","Devices","Notifications","Privacy"]);
-        assert_eq!(names(Category::Agents),["Models","Capabilities","Memories","Permissions","Developers"]);
-        assert_eq!(names(Category::Features),["Woven Vault","Context Awareness","Routines","Channels","Projects","Mini popup","Lasso"]);
+        assert_eq!(
+            names(Category::General),
+            ["General", "Usage", "Devices", "Notifications", "Privacy"]
+        );
+        assert_eq!(
+            names(Category::Agents),
+            [
+                "Models",
+                "Capabilities",
+                "Memories",
+                "Permissions",
+                "Developers"
+            ]
+        );
+        assert_eq!(
+            names(Category::Features),
+            [
+                "Woven Vault",
+                "Context Awareness",
+                "Routines",
+                "Channels",
+                "Projects",
+                "Mini popup",
+                "Lasso"
+            ]
+        );
         for room in SettingsRoom::ALL {
-            assert_eq!(SettingsRoom::from_slug(room.slug()),Some(room));
-            if let Some(parent)=room.parent(){assert!(parent.category().is_some());}
+            assert_eq!(SettingsRoom::from_slug(room.slug()), Some(room));
+            if let Some(parent) = room.parent() {
+                assert!(parent.category().is_some());
+            }
         }
         assert_eq!(SettingsRoom::About.category(), None);
         assert_eq!(SettingsRoom::About.name(), "About Woven");
@@ -4499,7 +4986,11 @@ mod tests {
         );
         assert_eq!(
             state.prefs_in(SettingsRoom::General, "Default browser"),
-            [Pref::DefaultBrowser, Pref::ManageSearchEngines, Pref::SearchEngine]
+            [
+                Pref::DefaultBrowser,
+                Pref::ManageSearchEngines,
+                Pref::SearchEngine
+            ]
         );
         let choices = |state: &SettingsState, pref| match state.get(pref) {
             Control::Choice(options, _) => options,
@@ -4524,7 +5015,10 @@ mod tests {
             "Woven isn't your default browser"
         );
         state.is_default = true;
-        assert_eq!(state.get(Pref::DefaultBrowser), Control::Value("Default".into()));
+        assert_eq!(
+            state.get(Pref::DefaultBrowser),
+            Control::Value("Default".into())
+        );
         assert_eq!(
             state.prefs_in(SettingsRoom::SpacesProfiles, "Spaces"),
             [Pref::ArchiveAfter, Pref::NewSpace]
@@ -5059,11 +5553,19 @@ mod tests {
     #[test]
     fn activity_pages_fifty_at_a_time_and_a_new_filter_starts_at_the_first_page() {
         let mut state = state();
-        state.activity = logged((0..120).map(|at| entry("Claude", &format!("step{at}"), "")).collect());
+        state.activity = logged(
+            (0..120)
+                .map(|at| entry("Claude", &format!("step{at}"), ""))
+                .collect(),
+        );
         state.open(SettingsRoom::ActivityLog);
         assert_eq!(state.activity_pages(), 3);
         assert_eq!(state.activity_paged().len(), ACTIVITY_PAGE);
-        assert_eq!(&*state.activity_paged()[0].action, "step0", "newest first, as given");
+        assert_eq!(
+            &*state.activity_paged()[0].action,
+            "step0",
+            "newest first, as given"
+        );
         state.page_activity(1);
         assert_eq!(&*state.activity_paged()[0].action, "step50");
         state.page_activity(5);
@@ -5074,11 +5576,19 @@ mod tests {
         state.page_activity(2);
         state.key("1", false, Some("step11"));
         assert_eq!(state.activity_page(), 0, "typing a filter starts over");
-        assert_eq!(state.activity_shown().len(), 11, "step11 and step110 to step119");
+        assert_eq!(
+            state.activity_shown().len(),
+            11,
+            "step11 and step110 to step119"
+        );
         state.page_activity(2);
         state.filter_activity(ActivityFilter::Refused);
         assert_eq!(state.activity_page(), 0);
-        assert_eq!(state.activity_pages(), 1, "an empty view still has one page");
+        assert_eq!(
+            state.activity_pages(),
+            1,
+            "an empty view still has one page"
+        );
         assert!(state.activity_paged().is_empty());
     }
 
@@ -5093,17 +5603,31 @@ mod tests {
         state.key("x", false, Some("zz"));
         state.inspect_task("task-5");
         assert_eq!(state.room, SettingsRoom::ActivityLog);
-        assert_eq!(state.activity_query(), "", "opening for a task starts unfiltered");
+        assert_eq!(
+            state.activity_query(),
+            "",
+            "opening for a task starts unfiltered"
+        );
         assert_eq!(state.activity_task(), Some("task-5"));
-        let shown: Vec<&str> = state.activity_shown().iter().map(|row| &*row.agent).collect();
+        let shown: Vec<&str> = state
+            .activity_shown()
+            .iter()
+            .map(|row| &*row.agent)
+            .collect();
         assert_eq!(shown, ["Claude Code"]);
-        assert_eq!(state.activity_scope(), "Work profile · One task · All events");
+        assert_eq!(
+            state.activity_scope(),
+            "Work profile · One task · All events"
+        );
         assert_eq!(state.escape(), None, "escape first shows every task");
         assert_eq!(state.activity_task(), None);
         assert_eq!(state.activity_shown().len(), 3);
         assert_eq!(state.escape(), Some(Request::Close));
         state.inspect_task("task-404");
-        assert!(state.activity_shown().is_empty(), "an unknown task shows nothing");
+        assert!(
+            state.activity_shown().is_empty(),
+            "an unknown task shows nothing"
+        );
     }
 
     #[test]
@@ -5138,13 +5662,18 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        assert!(state.confirm_activity().is_none(), "one confirmation, one request");
+        assert!(
+            state.confirm_activity().is_none(),
+            "one confirmation, one request"
+        );
         state.inspect_task("task-2");
         state.review_clear();
         assert!(
             matches!(state.activity_confirm(), Some(ActivityConfirm::Clear(clear)) if clear.ids == [held_id] && clear.kept == 1)
         );
-        assert!(matches!(state.confirm_activity(),Some(Request::ClearActivity(clear)) if clear.ids == [held_id]));
+        assert!(
+            matches!(state.confirm_activity(),Some(Request::ClearActivity(clear)) if clear.ids == [held_id])
+        );
     }
 
     #[test]
@@ -5164,23 +5693,38 @@ mod tests {
         let Some(Request::ExportActivity(export)) = state.confirm_activity() else {
             panic!("export after review");
         };
-        assert_eq!(export.rows.len(), 1, "the reviewed scope, not the newer one");
+        assert_eq!(
+            export.rows.len(),
+            1,
+            "the reviewed scope, not the newer one"
+        );
         assert_eq!(format!("{export:?}"), "ActivityExport(1 rows)");
         let text = export.text("2026-12-14 11:00:00");
-        assert!(text.starts_with("Woven activity\nProfile: Work\nScope: Work profile · Refused\nEntries: 1\n"));
+        assert!(text.starts_with(
+            "Woven activity\nProfile: Work\nScope: Work profile · Refused\nEntries: 1\n"
+        ));
         assert!(text.contains(
             "2026-12-14 10:00:00 | Codex | rail.example | type | Refused | Not done | Not recorded | Asks as usual\n"
         ));
         assert!(!text.contains("click") && !text.contains("drag"));
         state.activity_query = "codex".into();
         state.review_export();
-        let Some(Request::ExportActivity(filtered))=state.confirm_activity() else { panic!() };
+        let Some(Request::ExportActivity(filtered)) = state.confirm_activity() else {
+            panic!()
+        };
         assert!(!filtered.scope.contains("codex"));
         assert!(filtered.scope.contains("Filtered"));
         state.review_export();
         state.inspect_task("task-1");
-        state.take_activity(ActivityLog { profile_id: 8, profile: "Home".into(), rows: Vec::new() });
-        assert!(state.activity_confirm().is_none(), "another profile drops the review");
+        state.take_activity(ActivityLog {
+            profile_id: 8,
+            profile: "Home".into(),
+            rows: Vec::new(),
+        });
+        assert!(
+            state.activity_confirm().is_none(),
+            "another profile drops the review"
+        );
         assert_eq!(state.activity_task(), None);
         assert_eq!(state.activity_filter, ActivityFilter::All);
     }
@@ -5206,14 +5750,35 @@ mod tests {
         let labels: Vec<&str> = facts.iter().map(|(label, _)| *label).collect();
         assert_eq!(
             labels,
-            ["Time", "Agent", "Site", "Action", "Decision", "Result", "Access level", "Site permission"]
+            [
+                "Time",
+                "Agent",
+                "Site",
+                "Action",
+                "Decision",
+                "Result",
+                "Access level",
+                "Site permission"
+            ]
         );
         let values: Vec<&str> = facts.iter().map(|(_, value)| value.as_str()).collect();
         assert_eq!(
             values,
-            ["2026-12-14 10:00:00", "Claude Code", "rail.example", "Clicked", "Allowed", "Failed", "Work on pages", "Always allowed on this site"]
+            [
+                "2026-12-14 10:00:00",
+                "Claude Code",
+                "rail.example",
+                "Clicked",
+                "Allowed",
+                "Failed",
+                "Work on pages",
+                "Always allowed on this site"
+            ]
         );
-        assert_eq!(state.activity.rows[0].cue(), "Claude Code · Allowed · Failed");
+        assert_eq!(
+            state.activity.rows[0].cue(),
+            "Claude Code · Allowed · Failed"
+        );
         match state.revoke_shown(id) {
             Some(Change::Revoke(grant)) => assert_eq!(&*grant.agent, "claude-code"),
             other => panic!("{other:?}"),
@@ -5663,7 +6228,10 @@ mod tests {
         let (_, _, _) = sized(cx);
         let mark = crate::probe::find("settings-room-syncaccount").expect("sync room drawn");
         assert_eq!(mark.label.as_ref(), "Devices");
-        for room in SettingsRoom::ALL.into_iter().filter(|r|r.parent().is_none()) {
+        for room in SettingsRoom::ALL
+            .into_iter()
+            .filter(|r| r.parent().is_none())
+        {
             let id = format!("settings-room-{room:?}").to_lowercase();
             let mark = crate::probe::find(&id).unwrap_or_else(|| panic!("{id} not drawn"));
             assert_eq!(mark.label.as_ref(), room.name());
@@ -5674,12 +6242,17 @@ mod tests {
     fn selecting_the_highlighted_parent_returns_from_each_nested_room(cx: &mut TestAppContext) {
         let (view, _, cx) = sized(cx);
         for child in SettingsRoom::ALL {
-            let Some(parent) = child.parent() else { continue };
+            let Some(parent) = child.parent() else {
+                continue;
+            };
             open_room(child, &view, cx);
             cx.run_until_parked();
             let key = room_key(parent);
             let id = format!("settings-room-{key}");
-            assert_eq!(crate::probe::find(&id).unwrap().label.as_ref(), parent.name());
+            assert_eq!(
+                crate::probe::find(&id).unwrap().label.as_ref(),
+                parent.name()
+            );
             click(cx, &id);
             assert_eq!(room(&view, cx), parent, "from {child:?}");
             if parent != SettingsRoom::Capabilities {
@@ -5911,7 +6484,9 @@ mod tests {
     #[gpui::test]
     fn the_activity_log_leads_back_pages_and_clears_only_after_confirming(cx: &mut TestAppContext) {
         let (view, host, cx) = sized(cx);
-        let rows: Vec<ActivityRow> = (0..60).map(|at| entry("Codex", &format!("step{at}"), "")).collect();
+        let rows: Vec<ActivityRow> = (0..60)
+            .map(|at| entry("Codex", &format!("step{at}"), ""))
+            .collect();
         let first = rows[0].id;
         view.update(cx, |view, cx| {
             view.update_state(cx, |state| {
@@ -5920,15 +6495,26 @@ mod tests {
             })
         });
         cx.run_until_parked();
-        assert!(crate::probe::find("settings-back-permissions").is_some(), "the log keeps its way back");
+        assert!(
+            crate::probe::find("settings-back-permissions").is_some(),
+            "the log keeps its way back"
+        );
         assert!(crate::probe::find("settings-activity-scope").is_some());
         assert!(crate::probe::find(&format!("settings-activity-row-{first}")).is_some());
         click(cx, &format!("settings-activity-row-{first}"));
         assert!(crate::probe::find(&format!("settings-activity-detail-{first}")).is_some());
-        view.update(cx, |view, cx| view.update_state(cx, |state| state.page_activity(1)));
-        assert_eq!(view.read_with(cx, |view, _| view.state().activity_page()), 1);
+        view.update(cx, |view, cx| {
+            view.update_state(cx, |state| state.page_activity(1))
+        });
+        assert_eq!(
+            view.read_with(cx, |view, _| view.state().activity_page()),
+            1
+        );
         assert!(drawn("rail.example · step59", &view, cx));
-        assert!(!drawn("rail.example · step0", &view, cx), "one page at a time");
+        assert!(
+            !drawn("rail.example · step0", &view, cx),
+            "one page at a time"
+        );
         click(cx, "settings-activity-clear");
         assert!(crate::probe::find("settings-activity-review").is_some());
         assert!(host.requests.borrow().is_empty(), "reviewing sends nothing");
@@ -5937,7 +6523,9 @@ mod tests {
             [Request::ClearActivity(clear)] => assert_eq!(clear.ids.len(), 60),
             other => panic!("{other:?}"),
         }
-        view.update(cx, |view, cx| view.update_state(cx, |state| state.open(SettingsRoom::ActivityLog)));
+        view.update(cx, |view, cx| {
+            view.update_state(cx, |state| state.open(SettingsRoom::ActivityLog))
+        });
         cx.run_until_parked();
         click(cx, "settings-back-permissions");
         assert_eq!(room(&view, cx), SettingsRoom::Permissions);

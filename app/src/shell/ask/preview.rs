@@ -188,7 +188,9 @@ impl Composer {
             live.active.set(false);
             live.hide();
         };
-        if !a.update(cx, |agents, cx| agents.show_preview(control, owner, stop, cx)) {
+        if !a.update(cx, |agents, cx| {
+            agents.show_preview(control, owner, stop, cx)
+        }) {
             if !hover {
                 self.notice = Some("The preview is unavailable or open in another window.".into());
                 cx.notify();
@@ -224,9 +226,13 @@ impl Composer {
         let muted = shell
             .as_ref()
             .and_then(|shell| shell.read(cx).tabs.get(&tab).map(|tab| tab.page.muted));
-        let allowed = self.menu.is_none() && !self.side_open()
+        let allowed = self.menu.is_none()
+            && !self.side_open()
             && agents::global(cx).is_some_and(|a| a.read(cx).preview_allowed(&control, cx));
-        let can_preview = allowed && shell.as_ref().is_some_and(|s| s.read(cx).browser.supports_task_tiles());
+        let can_preview = allowed
+            && shell
+                .as_ref()
+                .is_some_and(|s| s.read(cx).browser.supports_task_tiles());
         let preview = self.preview.as_ref().filter(|view| view.control.tab == tab);
         let live = preview.is_some_and(|view| view.tile.placed.get().is_some());
         let state = if self.menu.is_some() || self.side_open() {
@@ -258,7 +264,9 @@ impl Composer {
             .pb(px(8.))
             .children(woven_ui::probe::track("ask-task-page", label.clone()));
         if allowed && let Some(edit) = preview.and_then(|view| view.edit.as_ref()) {
-            return container.child(self.address_row(edit,t,cx)).into_any_element();
+            return container
+                .child(self.address_row(edit, t, cx))
+                .into_any_element();
         }
         if can_preview {
             let shown = control.clone();

@@ -259,48 +259,90 @@ fn a_threads_look_ends_with_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_copy_decision_binds_the_original_tab_and_full_address(cx:&mut TestAppContext){
-    use crate::agents::tool_policy::{Decision,Rule};
-    for case in ["once","changed address","moved","switch","navigation","fence","open rule","denied"] {
-        let run=Run::new("tab-copy-permission",cx);
-        let thread=run.start(Cli::Claude,cx);
-        users_tabs(&run,cx);
-        look(&run,&thread,cx);
-        run.agents.update(cx,|v,cx|{
-            let rule = if case=="open rule" {"open_tab"} else {YOUR_TABS[1]};
-            v.save_rule(Rule::new(rule,Decision::Ask).unwrap(),false,cx).unwrap();
-            if case=="denied"{v.save_rule(Rule::new("open_tab",Decision::Deny).unwrap(),false,cx).unwrap();}
+fn the_copy_decision_binds_the_original_tab_and_full_address(cx: &mut TestAppContext) {
+    use crate::agents::tool_policy::{Decision, Rule};
+    for case in [
+        "once",
+        "changed address",
+        "moved",
+        "switch",
+        "navigation",
+        "fence",
+        "open rule",
+        "denied",
+    ] {
+        let run = Run::new("tab-copy-permission", cx);
+        let thread = run.start(Cli::Claude, cx);
+        users_tabs(&run, cx);
+        look(&run, &thread, cx);
+        run.agents.update(cx, |v, cx| {
+            let rule = if case == "open rule" {
+                "open_tab"
+            } else {
+                YOUR_TABS[1]
+            };
+            v.save_rule(Rule::new(rule, Decision::Ask).unwrap(), false, cx)
+                .unwrap();
+            if case == "denied" {
+                v.save_rule(Rule::new("open_tab", Decision::Deny).unwrap(), false, cx)
+                    .unwrap();
+            }
         });
-        let reply=call(&run.agents,&thread,YOUR_TABS[1],json!({"n":2}),cx);
-        let pending=run.agents.read_with(cx,|v,_|v.tool_reviews(None));
-        if case=="denied" {
+        let reply = call(&run.agents, &thread, YOUR_TABS[1], json!({"n":2}), cx);
+        let pending = run.agents.read_with(cx, |v, _| v.tool_reviews(None));
+        if case == "denied" {
             assert!(pending.is_empty());
             assert!(reply.try_recv().unwrap().error);
-            assert!(its_tabs(&run,&thread).is_empty());
+            assert!(its_tabs(&run, &thread).is_empty());
             continue;
         }
-        assert_eq!(pending.len(),1,"{case}");
-        let decision=&pending[0];
+        assert_eq!(pending.len(), 1, "{case}");
+        let decision = &pending[0];
         assert!(decision.detail.contains("https://news.example"));
         assert!(!decision.detail.contains("/today"));
-        run.agents.update(cx,|v,cx|{
+        run.agents.update(cx, |v, cx| {
             match case {
-                "changed address"=>run.browser.tabs.borrow_mut().iter_mut().find(|t|t.0==11).unwrap().3="https://news.example/other",
-                "moved"=>run.browser.tabs.borrow_mut().iter_mut().find(|t|t.0==11).unwrap().1=4,
-                "switch"=>{v.set_your_tabs(false,cx);v.set_your_tabs(true,cx);}
-                "navigation"=>v.tab_at(11,"https://news.example/today",cx),
-                "fence"=>{v.fence("Default","news.example",cx).unwrap();v.unfence("Default","news.example",cx);}
-                _=>{}
+                "changed address" => {
+                    run.browser
+                        .tabs
+                        .borrow_mut()
+                        .iter_mut()
+                        .find(|t| t.0 == 11)
+                        .unwrap()
+                        .3 = "https://news.example/other"
+                }
+                "moved" => {
+                    run.browser
+                        .tabs
+                        .borrow_mut()
+                        .iter_mut()
+                        .find(|t| t.0 == 11)
+                        .unwrap()
+                        .1 = 4
+                }
+                "switch" => {
+                    v.set_your_tabs(false, cx);
+                    v.set_your_tabs(true, cx);
+                }
+                "navigation" => v.tab_at(11, "https://news.example/today", cx),
+                "fence" => {
+                    v.fence("Default", "news.example", cx).unwrap();
+                    v.unfence("Default", "news.example", cx);
+                }
+                _ => {}
             }
-            v.answer_tool(decision.id,true,cx);
-            v.answer_tool(decision.id,true,cx);
+            v.answer_tool(decision.id, true, cx);
+            v.answer_tool(decision.id, true, cx);
             assert!(v.tool_reviews(None).is_empty());
         });
-        if matches!(case,"once"|"open rule") {
-            assert_eq!(its_tabs(&run,&thread),[(30,"https://news.example/today")]);
+        if matches!(case, "once" | "open rule") {
+            assert_eq!(
+                its_tabs(&run, &thread),
+                [(30, "https://news.example/today")]
+            );
         } else {
-            assert!(reply.try_recv().unwrap().error,"{case}");
-            assert!(its_tabs(&run,&thread).is_empty(),"{case}");
+            assert!(reply.try_recv().unwrap().error, "{case}");
+            assert!(its_tabs(&run, &thread).is_empty(), "{case}");
         }
     }
 }

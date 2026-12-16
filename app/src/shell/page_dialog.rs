@@ -200,10 +200,7 @@ impl Shell {
         if panes.len() < 2 {
             return laid;
         }
-        (
-            self.current_frames(laid.0)[index],
-            laid.1,
-        )
+        (self.current_frames(laid.0)[index], laid.1)
     }
 
     pub fn field_let_go(&mut self, cx: &mut Context<Self>) {

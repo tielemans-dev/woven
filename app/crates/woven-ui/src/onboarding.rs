@@ -2609,7 +2609,10 @@ impl OnboardingView {
                     .flex_col()
                     .gap(px(12.))
                     .child(div().flex().child(start))
-                    .child(sub_text(p, "Start locally. You can set up sync later in Settings → Devices.")),
+                    .child(sub_text(
+                        p,
+                        "Start locally. You can set up sync later in Settings → Devices.",
+                    )),
             )
             .child(div().flex_1().min_h(px(24.)))
             .child(

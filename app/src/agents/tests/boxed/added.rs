@@ -53,8 +53,12 @@ fn told(run: &Run, agent: &str, cx: &mut TestAppContext) -> Option<String> {
 fn reads(run: &Run, agent: &str, cx: &mut TestAppContext) -> Vec<PathBuf> {
     run.agents.read_with(cx, |agents, _| {
         let files = &agents.task(agent).unwrap().files;
-        files.folder.iter().map(|f| f.root().to_path_buf())
-            .chain(files.attached.clone()).collect()
+        files
+            .folder
+            .iter()
+            .map(|f| f.root().to_path_buf())
+            .chain(files.attached.clone())
+            .collect()
     })
 }
 

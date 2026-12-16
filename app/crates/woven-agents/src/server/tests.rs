@@ -139,27 +139,39 @@ fn next(handed: &mut UnboundedReceiver<Event>) -> Option<Event> {
 
 #[test]
 fn local_access_is_independent_of_browser_access_and_closes_on_revoke() {
-    let (server, tokens, mut events)=server();
-    let id=crate::local::Scope::Skills.id("skill-test-token");
-    tokens.lock().unwrap().insert("skill-test-token".into(),id.clone());
-    let (_,refused)=Client::with(&server,"skill-test-token");
+    let (server, tokens, mut events) = server();
+    let id = crate::local::Scope::Skills.id("skill-test-token");
+    tokens
+        .lock()
+        .unwrap()
+        .insert("skill-test-token".into(), id.clone());
+    let (_, refused) = Client::with(&server, "skill-test-token");
     assert!(refused["error"].is_string());
-    server.shared.switches.local.store(true,Ordering::SeqCst);
-    server.shared.switches.others.store(false,Ordering::SeqCst);
-    server.shared.switches.threads.store(false,Ordering::SeqCst);
-    let (mut client,ok)=Client::with(&server,"skill-test-token");
-    assert_eq!(ok,json!({"ok":true}));
-    let answer=client.initialize();
-    assert_eq!(answer["result"]["instructions"],crate::local::GUIDE);
+    server.shared.switches.local.store(true, Ordering::SeqCst);
+    server.shared.switches.others.store(false, Ordering::SeqCst);
+    server
+        .shared
+        .switches
+        .threads
+        .store(false, Ordering::SeqCst);
+    let (mut client, ok) = Client::with(&server, "skill-test-token");
+    assert_eq!(ok, json!({"ok":true}));
+    let answer = client.initialize();
+    assert_eq!(answer["result"]["instructions"], crate::local::GUIDE);
     assert!(matches!(next(&mut events),Some(Event::Hello{agent,..}) if agent==id));
-    let list=client.ask(json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
-    let names=list["result"]["tools"].as_array().unwrap().iter().map(|t|t["name"].as_str().unwrap()).collect::<Vec<_>>();
-    assert_eq!(names,["guide","skills_list","skills_show"]);
+    let list = client.ask(json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
+    let names = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["guide", "skills_list", "skills_show"]);
     tokens.lock().unwrap().remove("skill-test-token");
     server.disconnect(&id);
-    assert_eq!(client.read(),None);
-    let (_,again)=Client::with(&server,"skill-test-token");
-    assert_eq!(again["error"],UNKNOWN_TOKEN);
+    assert_eq!(client.read(), None);
+    let (_, again) = Client::with(&server, "skill-test-token");
+    assert_eq!(again["error"], UNKNOWN_TOKEN);
 }
 
 #[cfg(unix)]
@@ -1258,9 +1270,18 @@ fn a_task_token_is_inside_only() {
 fn task_wait_follows_initialize_and_does_not_hold_up_stop() {
     let client = crate::local::Scope::Tasks.id("fixture");
     let setup = lanes_for(&client, r#"{"method":"initialize","id":1}"#);
-    let wait = lanes_for(&client, r#"{"method":"tools/call","id":2,"params":{"name":"task_wait"}}"#);
-    let stop = lanes_for(&client, r#"{"method":"tools/call","id":3,"params":{"name":"task_stop"}}"#);
-    let blocked = |a:&[Lane], b:&[Lane]|a.iter().any(|lane|b.iter().any(|other|lane.meets(*other)));
-    assert!(blocked(&setup,&wait) && blocked(&setup,&stop));
-    assert!(!blocked(&wait,&stop));
+    let wait = lanes_for(
+        &client,
+        r#"{"method":"tools/call","id":2,"params":{"name":"task_wait"}}"#,
+    );
+    let stop = lanes_for(
+        &client,
+        r#"{"method":"tools/call","id":3,"params":{"name":"task_stop"}}"#,
+    );
+    let blocked = |a: &[Lane], b: &[Lane]| {
+        a.iter()
+            .any(|lane| b.iter().any(|other| lane.meets(*other)))
+    };
+    assert!(blocked(&setup, &wait) && blocked(&setup, &stop));
+    assert!(!blocked(&wait, &stop));
 }

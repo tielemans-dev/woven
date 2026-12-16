@@ -5,22 +5,24 @@ use crate::agents::timeline::{Change, History, Period};
 use crate::agents::tool_policy::{Decision, Rule};
 use crate::local_store::Store;
 
-mod jobs;
 mod foreground;
+mod jobs;
 mod memory_services;
 #[cfg(unix)]
 mod peers;
-mod triggers;
 mod projects;
+mod triggers;
 
 #[gpui::test]
 fn reviewed_skill_text_stays_disabled_and_bound_to_its_source(cx: &mut TestAppContext) {
     let t = Local::new(cx);
-    let source = t.a.read_with(cx, |v, cx| v.skill_draft_source(1, None, cx)).unwrap();
+    let source =
+        t.a.read_with(cx, |v, cx| v.skill_draft_source(1, None, cx))
+            .unwrap();
     let save = |body: &str, cx: &mut TestAppContext| {
-        t.a.update(cx, |v, cx| v.save_skill_draft(
-            &source, None, "Plan a walk", "Outdoors", body, cx,
-        ))
+        t.a.update(cx, |v, cx| {
+            v.save_skill_draft(&source, None, "Plan a walk", "Outdoors", body, cx)
+        })
     };
     t.b.front.set(Some(3));
     assert!(save("Plan the route.", cx).is_err());
@@ -36,7 +38,9 @@ fn reviewed_skill_text_stays_disabled_and_bound_to_its_source(cx: &mut TestAppCo
         let skill = &library[0].current;
         assert_eq!(skill.body, "Plan the route.");
         assert_eq!(skill.skill.description, "Outdoors");
-        assert!(skill.skill.disabled && skill.skill.words.is_empty() && skill.skill.sites.is_empty());
+        assert!(
+            skill.skill.disabled && skill.skill.words.is_empty() && skill.skill.sites.is_empty()
+        );
         assert!(v.material_options(1, Kind::Skill, "plan a walk").is_empty());
         assert_eq!(v.tasks().count(), 0);
     });
@@ -50,7 +54,10 @@ fn private_ask_needs_both_settings_and_does_not_authorize_other_clients(cx: &mut
         a.set_threads(true, cx);
         assert!(!a.private_ask_enabled(cx));
         for (threads, private) in [(true, false), (true, true), (true, false), (false, true)] {
-            cx.set_global(Ui2Prefs { private_threads: private, ..Default::default() });
+            cx.set_global(Ui2Prefs {
+                private_threads: private,
+                ..Default::default()
+            });
             a.set_threads(threads, cx);
             assert_eq!(a.private_ask_enabled(cx), threads && private);
             assert!(!a.other_apps());

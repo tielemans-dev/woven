@@ -15,7 +15,7 @@ pub(super) struct Held {
     rows: Vec<u64>,
     at: usize,
     shown: bool,
-    preview:bool,
+    preview: bool,
     _delay: Option<Task<()>>,
     escape: Option<gpui::Subscription>,
 }
@@ -41,10 +41,10 @@ impl Shell {
             let count = held.rows.len();
             held.at = step(held.at, forward, count);
             if !held.preview {
-                let row=held.rows[held.at];
-                let tab=self.row_tab(row);
-                self.walked=Some(tab);
-                return self.select(tab,cx);
+                let row = held.rows[held.at];
+                let tab = self.row_tab(row);
+                self.walked = Some(tab);
+                return self.select(tab, cx);
             }
             match held.shown {
                 true => self.browser.tab_switcher(Ask::Select(held.at), cx),
@@ -52,14 +52,14 @@ impl Shell {
             }
             return;
         }
-        let prefs=cx.try_global::<crate::woven2_settings::Ui2Prefs>();
-        let preview=prefs.is_none_or(|prefs|prefs.tab_preview);
-        let by_tab=prefs.is_some_and(|p|p.tab_cycle==woven_ui::settings::TabCycle::Order);
+        let prefs = cx.try_global::<crate::woven2_settings::Ui2Prefs>();
+        let preview = prefs.is_none_or(|prefs| prefs.tab_preview);
+        let by_tab = prefs.is_some_and(|p| p.tab_cycle == woven_ui::settings::TabCycle::Order);
         let mut order: Vec<u64> = Vec::new();
         for row in self
             .recent
             .iter()
-            .filter(|_|!by_tab)
+            .filter(|_| !by_tab)
             .map(|&tab| self.row_of(tab))
             .chain(rows.iter().copied())
         {
@@ -87,7 +87,7 @@ impl Shell {
             self.browser.watch_control(cx);
         }
         let start = self.selected;
-        let keyboard = matches!(from,"page"|"ui");
+        let keyboard = matches!(from, "page" | "ui");
         self.walked = Some(tab);
         self.select(tab, cx);
         let delay = cx.spawn(async move |shell, cx| {
@@ -100,14 +100,18 @@ impl Shell {
                 })
                 .ok();
         });
-        let owner=cx.weak_entity();
-        let escape=cx.intercept_keystrokes(move|event,_,cx|{
-            if event.keystroke.key=="escape" && owner.update(cx,|shell,cx|shell.cancel_walk(cx)).unwrap_or(false) {
+        let owner = cx.weak_entity();
+        let escape = cx.intercept_keystrokes(move |event, _, cx| {
+            if event.keystroke.key == "escape"
+                && owner
+                    .update(cx, |shell, cx| shell.cancel_walk(cx))
+                    .unwrap_or(false)
+            {
                 cx.stop_propagation();
             }
         });
         self.held = Some(Held {
-            escape:Some(escape),
+            escape: Some(escape),
             start,
             rows: order,
             at: next,
@@ -134,27 +138,38 @@ impl Shell {
         }
     }
 
-    pub fn cancel_walk(&mut self,cx:&mut Context<Self>)->bool{
-        if self.held.is_none(){return false;}
-        self.heard(Heard::Stay,cx);
+    pub fn cancel_walk(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.held.is_none() {
+            return false;
+        }
+        self.heard(Heard::Stay, cx);
         true
     }
 
-    pub(super) fn refresh_walk(&mut self,cx:&mut Context<Self>){
-        let Some(held)=self.held.as_ref()else{return;};
-        let visible=self.sidebar_rows();
-        if held.rows.iter().all(|row|visible.contains(row)){return;}
-        let Some(held)=self.held.as_mut()else{return;};
-        let at=held.at;
-        let mut next=held.rows[..at].iter().filter(|row|visible.contains(row)).count();
-        held.rows.retain(|row|visible.contains(row));
-        if held.rows.len()<2{
-            return self.end_walk(None,cx);
+    pub(super) fn refresh_walk(&mut self, cx: &mut Context<Self>) {
+        let Some(held) = self.held.as_ref() else {
+            return;
+        };
+        let visible = self.sidebar_rows();
+        if held.rows.iter().all(|row| visible.contains(row)) {
+            return;
         }
-        next=next.min(held.rows.len()-1);
-        held.at=next;
-        if held.shown{
-            held.shown=false;
+        let Some(held) = self.held.as_mut() else {
+            return;
+        };
+        let at = held.at;
+        let mut next = held.rows[..at]
+            .iter()
+            .filter(|row| visible.contains(row))
+            .count();
+        held.rows.retain(|row| visible.contains(row));
+        if held.rows.len() < 2 {
+            return self.end_walk(None, cx);
+        }
+        next = next.min(held.rows.len() - 1);
+        held.at = next;
+        if held.shown {
+            held.shown = false;
             self.show_switcher(cx);
         }
     }
@@ -164,7 +179,7 @@ impl Shell {
             return;
         };
         held._delay = None;
-        if !held.preview||held.shown {
+        if !held.preview || held.shown {
             return;
         }
         let (rows, at) = (held.rows.clone(), held.at);

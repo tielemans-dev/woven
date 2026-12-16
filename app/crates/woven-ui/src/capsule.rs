@@ -683,7 +683,8 @@ impl CapsuleView {
 
     pub fn find_selection(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         self.start_find(window, cx);
-        self.find_input.update(cx, |input, cx| input.reset(text.into(), window, cx));
+        self.find_input
+            .update(cx, |input, cx| input.reset(text.into(), window, cx));
     }
 
     pub fn start_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1331,7 +1332,7 @@ impl CapsuleView {
                     div()
                         .id("woven-site-security")
                         .relative()
-                        .children(crate::probe::track("woven-site-security",words))
+                        .children(crate::probe::track("woven-site-security", words))
                         .text_size(px(WHISPER_TEXT))
                         .text_color(rgba(color))
                         .child(format!("{words} ›"))
@@ -1451,7 +1452,11 @@ impl CapsuleView {
                     );
                 }
                 if let Some(on) = page.system_engine {
-                    let label = if on { "Reload in Woven’s engine" } else { "Reload in Safari’s engine" };
+                    let label = if on {
+                        "Reload in Woven’s engine"
+                    } else {
+                        "Reload in Safari’s engine"
+                    };
                     rows.insert(
                         3,
                         row("woven-site-engine".into(), label)
@@ -1469,14 +1474,21 @@ impl CapsuleView {
                         row("woven-site-auto-pip".into(), "Automatic Picture in Picture")
                             .child(value(state.label(), theme.ink3))
                             .on_click(self.on(
-                                CapsuleAction::SitePermission(SitePermission::AutoPictureInPicture, to),
+                                CapsuleAction::SitePermission(
+                                    SitePermission::AutoPictureInPicture,
+                                    to,
+                                ),
                                 cx,
                             ))
                             .into_any_element(),
                     );
                 }
                 if let Some(floating) = page.picture_in_picture {
-                    let label = if floating { "Return video to tab" } else { "Enter Picture in Picture" };
+                    let label = if floating {
+                        "Return video to tab"
+                    } else {
+                        "Enter Picture in Picture"
+                    };
                     rows.insert(
                         3,
                         row("woven-site-pip".into(), label)
@@ -1588,7 +1600,11 @@ impl Focusable for CapsuleView {
 
 impl Render for CapsuleView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = if self.capsule.private { Theme::of(true) } else { theme_of(window, cx) };
+        let theme = if self.capsule.private {
+            Theme::of(true)
+        } else {
+            theme_of(window, cx)
+        };
         let standalone = self.in_toolbar && self.capsule.popover().is_some();
         let shape = self.shape();
         let target_open = matches!(shape, Shape::Pill { .. });
@@ -1723,7 +1739,11 @@ impl Render for CapsuleView {
                 .flex_col()
                 .gap(px(ROW_GAP))
                 .rounded(px(POPOVER_RADIUS))
-                .bg(if standalone { rgba(theme.page).into() } else { glass::tint(theme) })
+                .bg(if standalone {
+                    rgba(theme.page).into()
+                } else {
+                    glass::tint(theme)
+                })
                 .shadow(glass::shadows(theme))
                 .children(self.popover_rows(theme, popover, cx))
         });
@@ -2035,11 +2055,19 @@ mod tests {
     #[gpui::test]
     fn find_selection_starts_one_search_and_is_ready_to_replace(cx: &mut TestAppContext) {
         let (view, host, cx) = open(secure(), cx);
-        view.update_in(cx, |view, window, cx| view.find_selection("sample 一".into(), window, cx));
+        view.update_in(cx, |view, window, cx| {
+            view.find_selection("sample 一".into(), window, cx)
+        });
         cx.run_until_parked();
-        assert_eq!(&*host.actions.borrow(), &[CapsuleAction::Find("sample 一".into())]);
+        assert_eq!(
+            &*host.actions.borrow(),
+            &[CapsuleAction::Find("sample 一".into())]
+        );
         cx.simulate_input("new");
-        assert_eq!(host.actions.borrow().last(), Some(&CapsuleAction::Find("new".into())));
+        assert_eq!(
+            host.actions.borrow().last(),
+            Some(&CapsuleAction::Find("new".into()))
+        );
         cx.simulate_keystrokes("escape");
         assert_eq!(view.read_with(cx, |view, _| view.morph()), Morph::Page);
     }
@@ -2386,12 +2414,19 @@ mod tests {
     }
 
     #[gpui::test]
-    fn blocking_uses_the_sites_live_state_and_disappears_on_unsupported_pages(cx: &mut TestAppContext) {
+    fn blocking_uses_the_sites_live_state_and_disappears_on_unsupported_pages(
+        cx: &mut TestAppContext,
+    ) {
         crate::probe::enable();
-        let page = PageState { blocking: Some((true, "12".into())), ..secure() };
+        let page = PageState {
+            blocking: Some((true, "12".into())),
+            ..secure()
+        };
         assert_eq!(site_extra_rows(&page), 1);
         let (view, host, cx) = open(page, cx);
-        view.update_in(cx, |view, window, cx| view.toggle(Popover::SiteControls, window, cx));
+        view.update_in(cx, |view, window, cx| {
+            view.toggle(Popover::SiteControls, window, cx)
+        });
         assert!(drawn("On · 12 blocked", &view, cx));
         click_mark("woven-site-blocker", cx);
         assert_eq!(*host.actions.borrow(), [CapsuleAction::BlockAds(false)]);

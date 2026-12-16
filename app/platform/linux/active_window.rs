@@ -102,7 +102,8 @@ fn is_active(watch: &Watch, ui_view: *mut c_void, active: Option<u32>) -> bool {
         return false;
     };
     let transient_for = window_in(watch, active, AtomEnum::WM_TRANSIENT_FOR.into());
-    parent_of(watch, ui_view).is_some_and(|parent| parent == active || Some(parent) == transient_for)
+    parent_of(watch, ui_view)
+        .is_some_and(|parent| parent == active || Some(parent) == transient_for)
 }
 
 fn parent_of(watch: &Watch, ui_view: *mut c_void) -> Option<u32> {

@@ -21,7 +21,10 @@ fn branding(root: &std::path::Path) {
     println!("cargo:rustc-env=PRODUCT_NAME={}", product_text.trim());
     let mut letters = product_text.trim().chars();
     let initial = letters.next().expect("empty product name").to_uppercase();
-    println!("cargo:rustc-env=PRODUCT_TITLE={initial}{}", letters.as_str());
+    println!(
+        "cargo:rustc-env=PRODUCT_TITLE={initial}{}",
+        letters.as_str()
+    );
     println!("cargo:rerun-if-changed={}", product.display());
     let command = match std::env::var_os("CARGO_FEATURE_REWORK") {
         Some(_) => {

@@ -118,7 +118,14 @@ pub(super) struct Look {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Edit {
-    Batch {space:u64, tabs:Vec<u64>, show:Option<u64>, rows:Vec<u64>, groups:Vec<Folder>, reopen:bool},
+    Batch {
+        space: u64,
+        tabs: Vec<u64>,
+        show: Option<u64>,
+        rows: Vec<u64>,
+        groups: Vec<Folder>,
+        reopen: bool,
+    },
     Reopen {
         tabs: Vec<u64>,
         show: Option<u64>,
@@ -314,10 +321,22 @@ impl Edit {
         };
         let ids = |ids: &mut Vec<u64>| ids.iter_mut().for_each(|each| id_of(each, from, to));
         match self {
-            Edit::Batch{tabs,show,rows,groups,..}=>{
-                ids(tabs);ids(rows);
-                if let Some(tab)=show{id(tab);}
-                for group in groups{id(&mut group.id);ids(&mut group.children);}
+            Edit::Batch {
+                tabs,
+                show,
+                rows,
+                groups,
+                ..
+            } => {
+                ids(tabs);
+                ids(rows);
+                if let Some(tab) = show {
+                    id(tab);
+                }
+                for group in groups {
+                    id(&mut group.id);
+                    ids(&mut group.children);
+                }
             }
             Edit::Reopen { tabs, show } => {
                 ids(tabs);
@@ -388,7 +407,10 @@ impl Edit {
             | Edit::Wake { tab, .. }
             | Edit::Sleep(tab) => id(tab),
             Edit::Set(prop, _) => match prop {
-                Prop::TabName(each) | Prop::SavedAddress(each) | Prop::FolderName(each) | Prop::SplitName(each) => id(each),
+                Prop::TabName(each)
+                | Prop::SavedAddress(each)
+                | Prop::FolderName(each)
+                | Prop::SplitName(each) => id(each),
                 Prop::SpaceName(_) => {}
             },
             Edit::UndoClear { .. }
@@ -500,44 +522,94 @@ impl Edit {
                 Some(Edit::DeleteBoard { profile, id })
             }
             Edit::DeleteBoard { profile, id } => shell.take_board(profile, id, cx),
-            Edit::Batch{space,tabs,show,mut rows,mut groups,reopen}=>{
+            Edit::Batch {
+                space,
+                tabs,
+                show,
+                mut rows,
+                mut groups,
+                reopen,
+            } => {
                 if !reopen {
-                    if shell.space!=space||tabs.iter().any(|&t|!shell.today().contains(&t)||!shell.safe_for_bulk_close(t,cx)){return None;}
-                    return shell.close_batch_now(tabs,cx);
-                }
-                let mut opened=Vec::new();
-                let mut focus=None;
-                for old in tabs{
-                    let tab=shell.browser.reopen_tab(old,cx);
-                    if tab==0{continue;}
-                    shell.history.rekey(old,tab);
-                    for row in &mut rows{id_of(row,old,tab);}
-                    for group in &mut groups{
-                        for child in &mut group.children{id_of(child,old,tab);}
+                    if shell.space != space
+                        || tabs.iter().any(|&t| {
+                            !shell.today().contains(&t) || !shell.safe_for_bulk_close(t, cx)
+                        })
+                    {
+                        return None;
                     }
-                    if show==Some(old){focus=Some(tab);}
+                    return shell.close_batch_now(tabs, cx);
+                }
+                let mut opened = Vec::new();
+                let mut focus = None;
+                for old in tabs {
+                    let tab = shell.browser.reopen_tab(old, cx);
+                    if tab == 0 {
+                        continue;
+                    }
+                    shell.history.rekey(old, tab);
+                    for row in &mut rows {
+                        id_of(row, old, tab);
+                    }
+                    for group in &mut groups {
+                        for child in &mut group.children {
+                            id_of(child, old, tab);
+                        }
+                    }
+                    if show == Some(old) {
+                        focus = Some(tab);
+                    }
                     opened.push(tab);
                 }
-                if opened.is_empty(){return None;}
-                for group in groups{
-                    if shell.is_folder_anywhere(group.id){
-                        for (at,&tab) in group.children.iter().enumerate(){
-                            if opened.contains(&tab){shell.browser.move_tab(tab,false,group.id,at,cx);}
+                if opened.is_empty() {
+                    return None;
+                }
+                for group in groups {
+                    if shell.is_folder_anywhere(group.id) {
+                        for (at, &tab) in group.children.iter().enumerate() {
+                            if opened.contains(&tab) {
+                                shell.browser.move_tab(tab, false, group.id, at, cx);
+                            }
                         }
-                    }else{
-                        let children:Vec<_>=group.children.iter().copied().filter(|id|opened.contains(id)).collect();
-                        if children.len()<2{continue;}
-                        let new=shell.browser.create_today_folder(group.space,&group.name,&children,cx);
-                        if new!=0{
-                            shell.history.rekey(group.id,new);
-                            for row in &mut rows{id_of(row,group.id,new);}
-                            if !group.open{shell.browser.set_folder_open(new,false,cx);}
+                    } else {
+                        let children: Vec<_> = group
+                            .children
+                            .iter()
+                            .copied()
+                            .filter(|id| opened.contains(id))
+                            .collect();
+                        if children.len() < 2 {
+                            continue;
+                        }
+                        let new = shell.browser.create_today_folder(
+                            group.space,
+                            &group.name,
+                            &children,
+                            cx,
+                        );
+                        if new != 0 {
+                            shell.history.rekey(group.id, new);
+                            for row in &mut rows {
+                                id_of(row, group.id, new);
+                            }
+                            if !group.open {
+                                shell.browser.set_folder_open(new, false, cx);
+                            }
                         }
                     }
                 }
-                shell.browser.unsort_today(space,&[],&[],&rows,cx);
-                if let Some(tab)=focus{shell.select(tab,cx);}
-                Some(Edit::Batch{space,tabs:opened,show:None,rows:Vec::new(),groups:Vec::new(),reopen:false})
+                shell.browser.unsort_today(space, &[], &[], &rows, cx);
+                if let Some(tab) = focus {
+                    shell.select(tab, cx);
+                }
+                Some(Edit::Batch {
+                    space,
+                    tabs: opened,
+                    show: None,
+                    rows: Vec::new(),
+                    groups: Vec::new(),
+                    reopen: false,
+                })
             }
             Edit::Reopen { tabs: closed, show } => {
                 let mut tabs = Vec::new();
@@ -705,7 +777,7 @@ impl Edit {
                 let undo = shell.unsplit_of(tab, with)?;
                 shell.browser.split_with(tab, with, left, cx);
                 if let Some(index) = look.middle {
-                    shell.browser.move_in_split(tab,index,cx);
+                    shell.browser.move_in_split(tab, index, cx);
                 }
                 shell.give_look(with, &look, cx);
                 Some(undo)
@@ -715,7 +787,10 @@ impl Edit {
                     return None;
                 };
                 let (panes, mut look) = shell.split_of(tab)?;
-                look.middle = panes.iter().position(|&id| id==tab).filter(|i|*i>0 && *i+1<panes.len());
+                look.middle = panes
+                    .iter()
+                    .position(|&id| id == tab)
+                    .filter(|i| *i > 0 && *i + 1 < panes.len());
                 let shown = shell.selected;
                 match *back {
                     join @ Edit::Join { .. } => {
@@ -887,7 +962,10 @@ impl Shell {
         let reopens_nothing = |edit: &Edit| {
             matches!(
                 edit,
-                Edit::Batch{reopen:true,..} | Edit::Reopen { .. } | Edit::Repin { .. } | Edit::UndoClear { .. }
+                Edit::Batch { reopen: true, .. }
+                    | Edit::Reopen { .. }
+                    | Edit::Repin { .. }
+                    | Edit::UndoClear { .. }
             )
         };
         if reopens_nothing(&edit)
@@ -904,8 +982,8 @@ impl Shell {
         self.send_edit_titles(false, cx);
     }
 
-    pub fn undo_offer_visible(&self,cx:&gpui::App)->bool{
-        self.desktop.active&&self.undo_offered&&self.browser.undo_toast_showing(cx)
+    pub fn undo_offer_visible(&self, cx: &gpui::App) -> bool {
+        self.desktop.active && self.undo_offered && self.browser.undo_toast_showing(cx)
     }
 
     pub(super) fn undo(&mut self, cx: &mut Context<Self>) -> bool {
@@ -921,9 +999,11 @@ impl Shell {
         self.keep(What::REMOVE_FROM_HISTORY, edit, cx);
     }
 
-    pub(super) fn undo_journal(&mut self,removal:u64,cx:&mut Context<Self>)->bool {
-        let own=self.history.stack.last(true).is_some_and(|entry|matches!(entry.edit,
-            Edit::UndoArchive{removal:id,id:Some(_)}|Edit::PutBackSuggestion(id) if removal==id));
+    pub(super) fn undo_journal(&mut self, removal: u64, cx: &mut Context<Self>) -> bool {
+        let own = self.history.stack.last(true).is_some_and(|entry| {
+            matches!(entry.edit,
+            Edit::UndoArchive{removal:id,id:Some(_)}|Edit::PutBackSuggestion(id) if removal==id)
+        });
         own && self.undo(cx)
     }
 
@@ -1081,24 +1161,47 @@ impl Shell {
         })
     }
 
-    fn close_batch_now(&mut self,tabs:Vec<u64>,cx:&mut Context<Self>)->Option<Edit>{
-        let space=self.space;
-        let here=self.shown_space()?;
-        let rows:Vec<_>=self.today_rows(space).into_iter().map(|(row,_)|row).collect();
-        let touched:std::collections::HashSet<_>=tabs.iter().map(|&id|here.folder_of(id)).filter(|&id|id!=0).collect();
-        let groups=touched.into_iter().filter_map(|id|match self.folder_snapshot(id)?{Edit::Restore(f)=>Some(f),_=>None}).collect();
-        let show=self.shown_among(&tabs);
+    fn close_batch_now(&mut self, tabs: Vec<u64>, cx: &mut Context<Self>) -> Option<Edit> {
+        let space = self.space;
+        let here = self.shown_space()?;
+        let rows: Vec<_> = self
+            .today_rows(space)
+            .into_iter()
+            .map(|(row, _)| row)
+            .collect();
+        let touched: std::collections::HashSet<_> = tabs
+            .iter()
+            .map(|&id| here.folder_of(id))
+            .filter(|&id| id != 0)
+            .collect();
+        let groups = touched
+            .into_iter()
+            .filter_map(|id| match self.folder_snapshot(id)? {
+                Edit::Restore(f) => Some(f),
+                _ => None,
+            })
+            .collect();
+        let show = self.shown_among(&tabs);
         self.unchoose(cx);
-        for &tab in tabs.iter().rev(){
-            self.browser.close(tab,false,&|id|self.url(id),cx);
+        for &tab in tabs.iter().rev() {
+            self.browser.close(tab, false, &|id| self.url(id), cx);
         }
-        Some(Edit::Batch{space,tabs,show,rows,groups,reopen:true})
+        Some(Edit::Batch {
+            space,
+            tabs,
+            show,
+            rows,
+            groups,
+            reopen: true,
+        })
     }
 
-    pub(super) fn close_regular_batch(&mut self,tabs:Vec<u64>,cx:&mut Context<Self>){
-        if tabs.is_empty(){return;}
-        let edit=self.close_batch_now(tabs,cx);
-        self.keep(What::CLOSE_TABS,edit,cx);
+    pub(super) fn close_regular_batch(&mut self, tabs: Vec<u64>, cx: &mut Context<Self>) {
+        if tabs.is_empty() {
+            return;
+        }
+        let edit = self.close_batch_now(tabs, cx);
+        self.keep(What::CLOSE_TABS, edit, cx);
     }
 
     pub(super) fn close_tab(&mut self, tab: u64, split: bool, cx: &mut Context<Self>) {
@@ -1309,12 +1412,12 @@ impl Shell {
 
     fn give_look(&mut self, tab: u64, look: &Look, cx: &mut Context<Self>) {
         if !look.layout.is_empty() {
-            self.browser.set_split_layout(tab,&look.layout,cx);
-        }else if look.stacked {
+            self.browser.set_split_layout(tab, &look.layout, cx);
+        } else if look.stacked {
             self.browser.set_split_stacked(tab, true, cx);
         }
-        if !look.shares.is_empty(){
-            self.browser.set_split_shares(tab,Some(&look.shares),cx);
+        if !look.shares.is_empty() {
+            self.browser.set_split_shares(tab, Some(&look.shares), cx);
         }
         if !look.name.is_empty() {
             self.browser.set_split_name(tab, &look.name, cx);
@@ -1327,7 +1430,10 @@ impl Shell {
     pub(super) fn separate_tab(&mut self, tab: u64, cx: &mut Context<Self>) {
         let join = match (self.join_of(tab), self.split_of(tab)) {
             (Some(Edit::Join { tab, with, left }), Some((panes, mut look))) => {
-                look.middle = panes.iter().position(|&id| id==tab).filter(|i|*i>0 && *i+1<panes.len());
+                look.middle = panes
+                    .iter()
+                    .position(|&id| id == tab)
+                    .filter(|i| *i > 0 && *i + 1 < panes.len());
                 Some(Edit::Split {
                     tab,
                     with,
@@ -1525,24 +1631,50 @@ impl Shell {
         Some(Edit::Put { tab, spot, url })
     }
 
-    pub fn drop_on_row(&mut self,space:u64,from:u64,to:u64,cx:&mut Context<Self>){
-        if space==0||self.space!=space||from==to||self.is_folder(from)||self.in_agent_use(from,cx)||self.in_agent_use(to,cx){return;}
-        let Some(now)=self.spot_of(from).filter(|s|s.space==space)else{return;};
-        let Some(mut target)=self.spot_of(to).filter(|s|s.space==space)else{return;};
-        if self.is_folder(to){
-            target.at=match target.at{
-                At::Pinned{..}=>At::Pinned{folder:to,index:0},
-                At::Today{..}=>At::Today{folder:to,index:0},
-                _=>return,
+    pub fn drop_on_row(&mut self, space: u64, from: u64, to: u64, cx: &mut Context<Self>) {
+        if space == 0
+            || self.space != space
+            || from == to
+            || self.is_folder(from)
+            || self.in_agent_use(from, cx)
+            || self.in_agent_use(to, cx)
+        {
+            return;
+        }
+        let Some(now) = self.spot_of(from).filter(|s| s.space == space) else {
+            return;
+        };
+        let Some(mut target) = self.spot_of(to).filter(|s| s.space == space) else {
+            return;
+        };
+        if self.is_folder(to) {
+            target.at = match target.at {
+                At::Pinned { .. } => At::Pinned {
+                    folder: to,
+                    index: 0,
+                },
+                At::Today { .. } => At::Today {
+                    folder: to,
+                    index: 0,
+                },
+                _ => return,
             };
         }
-        if target==now{return;}
-        if matches!(target.at,At::Favorite(_))&&(!self.has_room_for(from)||self.private){return;}
-        if self.private&&!matches!(target.at,At::Today{..}){return;}
-        if self.panes(from).len()>1&&self.panes(from).contains(&to){return;}
-        let before=self.put_back(from);
-        self.put(from,&now,&target,cx);
-        self.keep(What::MOVE_TAB,before,cx);
+        if target == now {
+            return;
+        }
+        if matches!(target.at, At::Favorite(_)) && (!self.has_room_for(from) || self.private) {
+            return;
+        }
+        if self.private && !matches!(target.at, At::Today { .. }) {
+            return;
+        }
+        if self.panes(from).len() > 1 && self.panes(from).contains(&to) {
+            return;
+        }
+        let before = self.put_back(from);
+        self.put(from, &now, &target, cx);
+        self.keep(What::MOVE_TAB, before, cx);
         self.browser.focus_ui(cx);
     }
 

@@ -25,7 +25,7 @@ pub enum Folder {
 pub struct Folders {
     view: Vec<Granted>,
     edit: Vec<Granted>,
-    version:u64,
+    version: u64,
 }
 
 impl Folders {
@@ -64,7 +64,7 @@ impl Folders {
             Some(at) => here[at] = folder,
             None => here.push(folder),
         }
-        self.version+=1;
+        self.version += 1;
         true
     }
 
@@ -74,8 +74,8 @@ impl Folders {
             Row::Read => index,
         };
         let added = self.row_mut(row);
-        let removed=(index < added.len()).then(|| added.remove(index))?;
-        self.version+=1;
+        let removed = (index < added.len()).then(|| added.remove(index))?;
+        self.version += 1;
         Some(removed)
     }
 
@@ -91,8 +91,16 @@ impl Folders {
                 .map(|folder| folder.root().to_string_lossy().into_owned())
                 .collect()
         };
-        let ids: serde_json::Map<String, Value> = self.view.iter().chain(&self.edit)
-            .map(|folder| (folder.root().to_string_lossy().into_owned(), json!(folder.file_id())))
+        let ids: serde_json::Map<String, Value> = self
+            .view
+            .iter()
+            .chain(&self.edit)
+            .map(|folder| {
+                (
+                    folder.root().to_string_lossy().into_owned(),
+                    json!(folder.file_id()),
+                )
+            })
             .collect();
         json!({ "view": paths(&self.view), "edit": paths(&self.edit), "ids": ids })
     }
@@ -112,8 +120,12 @@ impl Folders {
                 .filter_map(Value::as_str);
             for path in paths {
                 match files::grant(Path::new(path), never) {
-                    Some(folder) if folder.root() == Path::new(path)
-                        && ids.is_none_or(|ids| ids.get(path) == Some(&json!(folder.file_id()))) => {
+                    Some(folder)
+                        if folder.root() == Path::new(path)
+                            && ids.is_none_or(|ids| {
+                                ids.get(path) == Some(&json!(folder.file_id()))
+                            }) =>
+                    {
                         folders.add(row, folder);
                     }
                     _ => crate::log!("browser: agents folders left one out"),
@@ -148,19 +160,38 @@ impl Agents {
         self.folders.listed()
     }
 
-    pub fn folders_version(&self) -> u64 { self.folders.version }
+    pub fn folders_version(&self) -> u64 {
+        self.folders.version
+    }
 
     pub fn inspect_folder(&self, picked: &Path) -> Option<Granted> {
-        if !picked.symlink_metadata().ok()?.is_dir() {return None;}
-        let folder=files::grant(picked,&Never::here(Some(self.tasks_dir())))?;
-        let path=folder.root().to_str()?;
-        if path.chars().any(|c|c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')) { return None; }
+        if !picked.symlink_metadata().ok()?.is_dir() {
+            return None;
+        }
+        let folder = files::grant(picked, &Never::here(Some(self.tasks_dir())))?;
+        let path = folder.root().to_str()?;
+        if path
+            .chars()
+            .any(|c| c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+        {
+            return None;
+        }
         Some(folder)
     }
 
-    pub fn grant_folder(&mut self, row: Row, picked:&Granted, version:u64, cx:&mut Context<Self>) -> bool {
-        if version != self.folders.version || self.inspect_folder(picked.root()).as_ref()!=Some(picked) {return false;}
-        self.store_folder(row,picked.clone(),cx)
+    pub fn grant_folder(
+        &mut self,
+        row: Row,
+        picked: &Granted,
+        version: u64,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if version != self.folders.version
+            || self.inspect_folder(picked.root()).as_ref() != Some(picked)
+        {
+            return false;
+        }
+        self.store_folder(row, picked.clone(), cx)
     }
 
     pub(super) fn folder_row(&self, folder: &Granted) -> Row {
@@ -176,13 +207,24 @@ impl Agents {
         let overlap = |picked: &Granted| {
             never.within(picked.root(), folder.root()) || never.within(folder.root(), picked.root())
         };
-        let sessions: Vec<String> = self.tasks.tasks.iter()
-            .filter(|t|t.folder_session.as_ref().is_some_and(|s|overlap(&s.folder)))
-            .map(|t|t.agent.clone()).collect();
+        let sessions: Vec<String> = self
+            .tasks
+            .tasks
+            .iter()
+            .filter(|t| {
+                t.folder_session
+                    .as_ref()
+                    .is_some_and(|s| overlap(&s.folder))
+            })
+            .map(|t| t.agent.clone())
+            .collect();
         for agent in sessions {
             self.close_folder_session(&agent, cx);
         }
-        let affected: Vec<String> = self.tasks.tasks.iter()
+        let affected: Vec<String> = self
+            .tasks
+            .tasks
+            .iter()
             .filter(|t| t.holds_files() && t.files.folder.as_ref().is_some_and(overlap))
             .map(|t| t.agent.clone())
             .collect();
@@ -191,7 +233,9 @@ impl Agents {
                 self.revoke_folder(&agent, cx);
                 continue;
             }
-            let Some(task) = self.task_mut(&agent) else { continue };
+            let Some(task) = self.task_mut(&agent) else {
+                continue;
+            };
             task.file_version += 1;
             task.reach_changed = true;
             let told = "The user changed folder permissions. Check current access before working with files.";
@@ -212,10 +256,10 @@ impl Agents {
             crate::log!("browser: agents folders refused one for {}", row_name(row));
             return false;
         };
-        self.store_folder(row,folder,cx)
+        self.store_folder(row, folder, cx)
     }
 
-    fn store_folder(&mut self,row:Row,folder:Granted,cx:&mut Context<Self>)->bool {
+    fn store_folder(&mut self, row: Row, folder: Granted, cx: &mut Context<Self>) -> bool {
         let name = name_of(&folder);
         if self.folders.add(row, folder.clone()) {
             self.folder_changed(&folder, false, cx);
@@ -333,7 +377,10 @@ mod tests {
         folders.add(Row::Change, first);
         let saved = folders.saved();
         let never = Never::here(None);
-        assert_eq!(Folders::read(Some(&saved), &never).listed(), folders.listed());
+        assert_eq!(
+            Folders::read(Some(&saved), &never).listed(),
+            folders.listed()
+        );
         std::fs::rename(&root, root.with_file_name("original")).unwrap();
         std::fs::create_dir(&root).unwrap();
         assert!(Folders::read(Some(&saved), &never).listed().is_empty());

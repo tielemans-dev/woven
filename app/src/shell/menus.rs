@@ -199,13 +199,19 @@ pub fn new_profile_name(names: &[SharedString]) -> String {
         .unwrap_or_default()
 }
 
-pub fn check_profile_name<'a>(name: &str, others: impl Iterator<Item = &'a str>) -> Result<(), &'static str> {
+pub fn check_profile_name<'a>(
+    name: &str,
+    others: impl Iterator<Item = &'a str>,
+) -> Result<(), &'static str> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
         return Err("Use a profile name with 1 to 64 characters on one line.");
     }
     let normal = name.to_lowercase();
-    if others.into_iter().any(|s| s.trim().to_lowercase() == normal) {
+    if others
+        .into_iter()
+        .any(|s| s.trim().to_lowercase() == normal)
+    {
         return Err("Another profile already uses that name.");
     }
     Ok(())
@@ -418,13 +424,22 @@ impl Shell {
     }
 
     fn link_warning(&self, profile: u64, cx: &App) -> String {
-        let Some(agents) = crate::agents::global(cx) else {return String::new();};
-        let Some(path) = self.browser.profile_folder(profile) else {return String::new();};
-        let Some(owner) = path.file_name().and_then(|n| n.to_str()) else {return String::new();};
+        let Some(agents) = crate::agents::global(cx) else {
+            return String::new();
+        };
+        let Some(path) = self.browser.profile_folder(profile) else {
+            return String::new();
+        };
+        let Some(owner) = path.file_name().and_then(|n| n.to_str()) else {
+            return String::new();
+        };
         match agents.read(cx).profile_links(owner) {
             Ok(0) => String::new(),
-            Ok(count) => format!(" Shared task links ({count}) may remain public. Deleting the profile removes your local controls. To revoke links first, open Ask → + → Shared task links in this profile."),
-            Err(_) => " Couldn’t check for shared task links. Any links will stay on their hosts.".to_owned(),
+            Ok(count) => format!(
+                " Shared task links ({count}) may remain public. Deleting the profile removes your local controls. To revoke links first, open Ask → + → Shared task links in this profile."
+            ),
+            Err(_) => " Couldn’t check for shared task links. Any links will stay on their hosts."
+                .to_owned(),
         }
     }
 
@@ -486,8 +501,10 @@ impl Shell {
             })
         };
         if count.is_empty() {
-            let detail = format!("Its logins, cookies, history and extensions are deleted for good, and \
-                          that can't be undone.{warning}");
+            let detail = format!(
+                "Its logins, cookies, history and extensions are deleted for good, and \
+                          that can't be undone.{warning}"
+            );
             let message = format!("Delete the “{name}” profile?");
             return self.browser.confirm(
                 message,
@@ -688,17 +705,36 @@ impl Shell {
         self.browser.tell(question, made, cx);
     }
 
-    fn make_profile(&mut self, space: u64, name: &str, separate: bool, cx: &mut Context<Self>) -> Option<u64> {
-        if let Err(why) = check_profile_name(name, self.profiles.iter().map(|(_, name)|name.as_ref())) {
-            self.browser.toast(why,None,std::time::Duration::from_secs(4),cx);
+    fn make_profile(
+        &mut self,
+        space: u64,
+        name: &str,
+        separate: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
+        if let Err(why) =
+            check_profile_name(name, self.profiles.iter().map(|(_, name)| name.as_ref()))
+        {
+            self.browser
+                .toast(why, None, std::time::Duration::from_secs(4), cx);
             return None;
         }
-        if !self.spaces.iter().any(|s| s.id == space && s.agent.is_empty()) || self.private {
+        if !self
+            .spaces
+            .iter()
+            .any(|s| s.id == space && s.agent.is_empty())
+            || self.private
+        {
             return None;
         }
         let profile = self.browser.create_profile(name, cx);
         if profile == 0 {
-            self.browser.toast("Couldn’t create a new profile.",None,std::time::Duration::from_secs(4),cx);
+            self.browser.toast(
+                "Couldn’t create a new profile.",
+                None,
+                std::time::Duration::from_secs(4),
+                cx,
+            );
             return None;
         }
         log!("browser: create profile {profile} {name}");

@@ -983,22 +983,30 @@ fn the_next_launch_removes_what_a_task_deleted_from_the_archive_kept(cx: &mut Te
 #[gpui::test]
 fn explicitly_saved_tasks_survive_the_temporary_archive_limit(cx: &mut TestAppContext) {
     use crate::agents::task::Organization;
-    let run=Run::new("saved-archive",cx);
+    let run = Run::new("saved-archive", cx);
     for at in 1..=12 {
-        let agent=run.start(Cli::Claude,cx);
+        let agent = run.start(Cli::Claude, cx);
         run.ran(at);
-        run.finish(&agent,cx);
-        run.agents.update(cx,|agents,cx|{
-            agents.organize(1,&agent,Organization::Pin(at==1),cx).unwrap();
-            agents.dismiss_task(&agent,cx);
+        run.finish(&agent, cx);
+        run.agents.update(cx, |agents, cx| {
+            agents
+                .organize(1, &agent, Organization::Pin(at == 1), cx)
+                .unwrap();
+            agents.dismiss_task(&agent, cx);
         });
     }
-    quit(&run,cx);
-    let next=next(&run,cx);
+    quit(&run, cx);
+    let next = next(&run, cx);
     assert!(next.purged(cx).is_empty());
-    assert_eq!(rows(&next).len(),12);
-    assert_eq!(archive(&next,cx).len(),12);
-    assert_eq!(rows(&next).iter().filter(|row| row["pinned"]==true).count(),1);
+    assert_eq!(rows(&next).len(), 12);
+    assert_eq!(archive(&next, cx).len(), 12);
+    assert_eq!(
+        rows(&next)
+            .iter()
+            .filter(|row| row["pinned"] == true)
+            .count(),
+        1
+    );
 }
 
 #[gpui::test]

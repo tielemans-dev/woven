@@ -94,7 +94,7 @@ pub struct MenuBar {
     pub spaces: Vec<SharedString>,
     pub extensions: Vec<Extension>,
     pub sidebar_hidden: bool,
-    pub horizontal:bool,
+    pub horizontal: bool,
     pub has_window: bool,
     pub layout_enabled: bool,
     pub full_url: bool,
@@ -214,7 +214,7 @@ fn same_scalars(a: &MenuBar, b: &MenuBar) -> bool {
         sidebar_backups: _,
     } = a;
     *sidebar_hidden == b.sidebar_hidden
-        && *horizontal==b.horizontal
+        && *horizontal == b.horizontal
         && *has_window == b.has_window
         && *layout_enabled == b.layout_enabled
         && *full_url == b.full_url
@@ -262,16 +262,23 @@ impl Shell {
     }
 
     fn menu_offers(&self, command: Command) -> bool {
-        if self.desktop.active && self.new_tab && (command.needs_visible_page() || command == Command::Stop) {
+        if self.desktop.active
+            && self.new_tab
+            && (command.needs_visible_page() || command == Command::Stop)
+        {
             return false;
         }
-        if self.desktop.ask.controlling(){return super::commands::private_step_allows(command);}
+        if self.desktop.ask.controlling() {
+            return super::commands::private_step_allows(command);
+        }
         match command {
             Command::CopyUrl | Command::CopyMarkdownLink => {
                 self.offers(command) || !self.chosen.is_empty()
             }
             Command::Cast => self.offers(command) || self.cast.is_some(),
-            Command::ResetSpaceTabs => !self.one_space() && self.little.is_none() && !self.pinned().is_empty(),
+            Command::ResetSpaceTabs => {
+                !self.one_space() && self.little.is_none() && !self.pinned().is_empty()
+            }
             command => self.offers(command),
         }
     }
@@ -296,9 +303,11 @@ impl Shell {
     fn menu_scalars(&self, cx: &App, merge: bool) -> MenuBar {
         MenuBar {
             sidebar_hidden: self.menu_sidebar_hidden(),
-            horizontal:self.desktop.horizontal,
+            horizontal: self.desktop.horizontal,
             has_window: true,
-            layout_enabled: self.desktop.active && self.has_toolbar() && !self.desktop.ask.controlling(),
+            layout_enabled: self.desktop.active
+                && self.has_toolbar()
+                && !self.desktop.ask.controlling(),
             full_url: self.desktop.full_url,
             hide_capture_menu: self.desktop.hide_capture_menu,
             ask_shown: self.desktop.ask.showing() && !self.desktop.ask.controlling(),
@@ -335,8 +344,12 @@ impl Shell {
     }
 
     fn menu_profiles(&self) -> Option<(impl Iterator<Item = ProfileChoice> + '_, bool)> {
-        if self.one_space() || self.little.is_some() || self.is_sign_in()
-            || self.shown_space().is_some_and(|space| !space.agent.is_empty())
+        if self.one_space()
+            || self.little.is_some()
+            || self.is_sign_in()
+            || self
+                .shown_space()
+                .is_some_and(|space| !space.agent.is_empty())
         {
             return None;
         }
@@ -611,7 +624,10 @@ mod tests {
                 cx,
             );
             shell.set_space(1, cx);
-            assert_eq!(shell.temporary_site(10).as_deref(), Some("https://example.com:444"));
+            assert_eq!(
+                shell.temporary_site(10).as_deref(),
+                Some("https://example.com:444")
+            );
             assert!(shell.temporary_site(11).is_none());
             for address in [
                 "https://user:secret@example.com/",
@@ -625,7 +641,10 @@ mod tests {
                 assert!(!shell.offers(Command::TemporarySignIn), "{address}");
             }
             shell.set_page(10, page("http://[::1]:8080/path?query"), cx);
-            assert_eq!(shell.temporary_site(10).as_deref(), Some("http://[::1]:8080"));
+            assert_eq!(
+                shell.temporary_site(10).as_deref(),
+                Some("http://[::1]:8080")
+            );
             shell.private = true;
             assert!(shell.temporary_site(10).is_none());
         });
@@ -662,31 +681,31 @@ mod tests {
         let (other, second) = shell_with(cx, &[], &[13], Folders::default());
         shell.update(cx, |shell, cx| {
             shell.set_title(10, "A story".into(), cx);
-            shell.set_selected(10,cx);
+            shell.set_selected(10, cx);
             shell.run(Command::NameWindow, "ui", cx);
         });
         assert_eq!(host.told_fields.borrow()[0].0, "");
         let save = host.told_action.take().unwrap();
-        cx.update(|cx| save(vec!["  北\u{202e}の海  ".into()],cx));
+        cx.update(|cx| save(vec!["  北\u{202e}の海  ".into()], cx));
         assert_eq!(*host.window_title.borrow(), "北の海");
-        other.update(cx, |shell,cx| {
+        other.update(cx, |shell, cx| {
             shell.set_title(13, "Second".into(), cx);
-            shell.set_selected(13,cx);
+            shell.set_selected(13, cx);
         });
         assert_eq!(*second.window_title.borrow(), "Second");
-        shell.update(cx, |shell,cx| {
-            shell.set_title(11, "Another tab".into(),cx);
-            shell.set_selected(11,cx);
+        shell.update(cx, |shell, cx| {
+            shell.set_title(11, "Another tab".into(), cx);
+            shell.set_selected(11, cx);
             shell.run(Command::NameWindow, "ui", cx);
         });
         assert_eq!(host.told_fields.borrow()[0].0, "北の海");
         drop(host.told_action.take());
         assert_eq!(*host.window_title.borrow(), "北の海");
-        shell.update(cx, |shell,cx|shell.run(Command::NameWindow,"ui",cx));
+        shell.update(cx, |shell, cx| shell.run(Command::NameWindow, "ui", cx));
         let clear = host.told_action.take().unwrap();
-        cx.update(|cx|clear(vec!["  ".into()],cx));
+        cx.update(|cx| clear(vec!["  ".into()], cx));
         assert_eq!(*host.window_title.borrow(), "Another tab");
-        assert_eq!(shell.read_with(cx,|shell,_|shell.title(10)), "A story");
+        assert_eq!(shell.read_with(cx, |shell, _| shell.title(10)), "A story");
     }
 
     #[gpui::test]
@@ -904,18 +923,20 @@ mod tests {
     fn enabled(bar: &super::MenuBar, command: Command) -> bool {
         let items = shown_items(bar);
         let mut found = items.iter().filter(|(_, each, _)| *each == command);
-        let (_, _, disabled) = found.next().unwrap_or_else(|| panic!("{command:?} in the menus"));
+        let (_, _, disabled) = found
+            .next()
+            .unwrap_or_else(|| panic!("{command:?} in the menus"));
         assert!(
-            items.iter().filter(|(_, each, _)| *each == command).all(|item| item.2 == *disabled),
+            items
+                .iter()
+                .filter(|(_, each, _)| *each == command)
+                .all(|item| item.2 == *disabled),
             "{command:?} shows one state"
         );
         !disabled
     }
 
-    fn built(
-        shell: &gpui::Entity<crate::shell::Shell>,
-        cx: &mut TestAppContext,
-    ) -> super::MenuBar {
+    fn built(shell: &gpui::Entity<crate::shell::Shell>, cx: &mut TestAppContext) -> super::MenuBar {
         shell.update(cx, |shell, cx| {
             shell.update_menus(cx);
             assert!(shell.menus_match(cx));
@@ -977,7 +998,9 @@ mod tests {
     }
 
     #[gpui::test]
-    fn new_task_opens_the_same_home_and_ask_on_home_never_attaches_the_covered_page(cx: &mut TestAppContext) {
+    fn new_task_opens_the_same_home_and_ask_on_home_never_attaches_the_covered_page(
+        cx: &mut TestAppContext,
+    ) {
         let (shell, host) = shell_with(cx, &[], &[10], Folders::default());
         shell.update(cx, |shell, cx| {
             shell.desktop_layout(false, false, false, true, cx);
@@ -989,11 +1012,11 @@ mod tests {
                 assert!(shell.new_tab_visible());
                 assert_eq!(shell.selected, 10);
                 assert!(!shell.desktop.ask.showing());
-                let calls=host.take();
-                assert!(calls.iter().any(|entry| entry=="home ask"));
-                assert!(!calls.iter().any(|entry| entry=="task editor"));
+                let calls = host.take();
+                assert!(calls.iter().any(|entry| entry == "home ask"));
+                assert!(!calls.iter().any(|entry| entry == "task editor"));
             }
-            shell.run(Command::Stop,"ui",cx);
+            shell.run(Command::Stop, "ui", cx);
             assert!(!shell.new_tab_visible());
             assert_eq!(shell.selected, 10);
         });
@@ -1014,9 +1037,17 @@ mod tests {
         shell.update(cx, |shell, cx| shell.set_new_tab(true, cx));
         let blank = built(&shell, cx);
         for command in [
-            Command::TogglePin, Command::Find, Command::Print, Command::SavePage,
-            Command::CopyUrl, Command::Reload, Command::Back, Command::ZoomOut, Command::DevTools,
-            Command::AdjacentTab, Command::TemporarySignIn,
+            Command::TogglePin,
+            Command::Find,
+            Command::Print,
+            Command::SavePage,
+            Command::CopyUrl,
+            Command::Reload,
+            Command::Back,
+            Command::ZoomOut,
+            Command::DevTools,
+            Command::AdjacentTab,
+            Command::TemporarySignIn,
         ] {
             assert!(!blank.offers(command), "{command:?}");
         }
@@ -1040,8 +1071,12 @@ mod tests {
         let (shell, _) = shell_with(cx, &[], &[], Folders::default());
         let empty = built(&shell, cx);
         for command in [
-            Command::TogglePin, Command::NextTab, Command::PreviousTab, Command::FocusSidebar,
-            Command::AdjacentTab, Command::ResetSpaceTabs,
+            Command::TogglePin,
+            Command::NextTab,
+            Command::PreviousTab,
+            Command::FocusSidebar,
+            Command::AdjacentTab,
+            Command::ResetSpaceTabs,
         ] {
             assert!(!enabled(&empty, command), "{command:?}");
         }
@@ -1069,7 +1104,9 @@ mod tests {
         assert!(enabled(&bar, Command::Find));
         assert!(enabled(&bar, Command::ClearCacheAndRefresh));
         assert!(enabled(&bar, Command::AddSplit));
-        shell.update(cx, |shell, cx| shell.set_page(10, web(false, true, true), cx));
+        shell.update(cx, |shell, cx| {
+            shell.set_page(10, web(false, true, true), cx)
+        });
         let bar = built(&shell, cx);
         assert!(!enabled(&bar, Command::Back));
         assert!(enabled(&bar, Command::Forward));
@@ -1113,11 +1150,22 @@ mod tests {
         ] {
             shell.update(cx, |shell, cx| {
                 let tabs = vec![10, 11];
-                shell.set_tabs(1, Vec::new(), tabs, vec![split(stacked)], Folders::default(), cx)
+                shell.set_tabs(
+                    1,
+                    Vec::new(),
+                    tabs,
+                    vec![split(stacked)],
+                    Folders::default(),
+                    cx,
+                )
             });
             let bar = built(&shell, cx);
             assert_eq!(orientation(&bar), title);
-            for command in [Command::CloseSplitPane, Command::SeparateSplit, Command::FlipSplit] {
+            for command in [
+                Command::CloseSplitPane,
+                Command::SeparateSplit,
+                Command::FlipSplit,
+            ] {
                 assert!(enabled(&bar, command), "{command:?} in a split");
             }
         }
@@ -1151,7 +1199,12 @@ mod tests {
         ] {
             assert!(!enabled(&bar, command), "{command:?}");
         }
-        for command in [Command::NewTab, Command::Back, Command::Reload, Command::Find] {
+        for command in [
+            Command::NewTab,
+            Command::Back,
+            Command::Reload,
+            Command::Find,
+        ] {
             assert!(enabled(&bar, command), "{command:?}");
         }
     }
@@ -1203,10 +1256,17 @@ mod tests {
         let view = |bar: &super::MenuBar| {
             let menus = crate::menu_bar_items::menus(bar, None, None, false, false, true);
             assert!(menus.iter().all(|menu| menu.name != "Bookmarks"));
-            let view = (menus.into_iter()).find(|menu| menu.name == "View").expect("View");
+            let view = (menus.into_iter())
+                .find(|menu| menu.name == "View")
+                .expect("View");
             let mut out = Vec::new();
             for item in &view.items {
-                if let gpui::MenuItem::Action { name, action, disabled, .. } = item
+                if let gpui::MenuItem::Action {
+                    name,
+                    action,
+                    disabled,
+                    ..
+                } = item
                     && action.as_any().downcast_ref::<crate::shell::Run>()
                         == Some(&crate::shell::Run(Command::ToggleFullScreen))
                 {
@@ -1274,6 +1334,9 @@ mod tests {
         cx.run_until_parked();
         assert!(!host.menu_bar.borrow().offers(Command::Back));
         let current = shell.update(cx, |shell, cx| shell.menu_bar(cx));
-        assert!(*host.menu_bar.borrow() == current, "the settled menus are current");
+        assert!(
+            *host.menu_bar.borrow() == current,
+            "the settled menus are current"
+        );
     }
 }

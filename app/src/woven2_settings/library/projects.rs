@@ -357,7 +357,9 @@ impl LibraryView {
             _ => return None,
         };
         let current = entries.iter().find(|e| e.pick() == *project);
-        let mut card = panel(t).child(woven_ui::settings::heading(heading)).child(note(t, explain));
+        let mut card = panel(t)
+            .child(woven_ui::settings::heading(heading))
+            .child(note(t, explain));
         if let Some(change) = current {
             card = card.child(title(change.current.name.clone()));
             match edit {

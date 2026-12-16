@@ -18,7 +18,7 @@ pub(super) struct Pane {
     profile: u64,
     pub(super) tab: u64,
     previous: u64,
-    confirmation:Option<TabControl>,
+    confirmation: Option<TabControl>,
     error: Option<&'static str>,
 }
 
@@ -49,7 +49,7 @@ impl Shell {
                 profile,
                 tab,
                 previous,
-                confirmation:None,
+                confirmation: None,
                 error: None,
             }
         });
@@ -62,30 +62,53 @@ impl Shell {
     }
 
     pub(in crate::shell) fn leave_private_tab(&mut self, next: u64, cx: &mut Context<Self>) {
-        let Some(pane)=&self.desktop.ask.control else{return;};
-        let view=pane.read(cx);
-        if view.tab==next{return;}
-        if self.task_core!=0 && next!=0 && self.space==view.home && self.ask_profile()==Some(view.profile){
-            let owner=cx.weak_entity();
-            let id=pane.entity_id();
-            let agent=view.agent.clone();
-            let home=view.home;
-            cx.defer(move|cx|{
-                let held=agents::global(cx)
-                    .and_then(|a|a.read(cx).private_tab(&agent,home,Some(next),cx))
+        let Some(pane) = &self.desktop.ask.control else {
+            return;
+        };
+        let view = pane.read(cx);
+        if view.tab == next {
+            return;
+        }
+        if self.task_core != 0
+            && next != 0
+            && self.space == view.home
+            && self.ask_profile() == Some(view.profile)
+        {
+            let owner = cx.weak_entity();
+            let id = pane.entity_id();
+            let agent = view.agent.clone();
+            let home = view.home;
+            cx.defer(move |cx| {
+                let held = agents::global(cx)
+                    .and_then(|a| a.read(cx).private_tab(&agent, home, Some(next), cx))
                     .filter(TabControl::protected);
-                _=owner.update(cx,|shell,cx|{
-                    let Some(open)=shell.desktop.ask.control.as_ref().filter(|p|p.entity_id()==id) else{return;};
-                    if shell.browser.shown_now()!=next{return;}
-                    if held.is_some() && shell.space==home && shell.ask_profile()==Some(open.read(cx).profile) {
-                        open.update(cx,|pane,cx| {
-                            pane.tab=next;
-                            pane.confirmation=None;
-                            pane.error=None;
+                _ = owner.update(cx, |shell, cx| {
+                    let Some(open) = shell
+                        .desktop
+                        .ask
+                        .control
+                        .as_ref()
+                        .filter(|p| p.entity_id() == id)
+                    else {
+                        return;
+                    };
+                    if shell.browser.shown_now() != next {
+                        return;
+                    }
+                    if held.is_some()
+                        && shell.space == home
+                        && shell.ask_profile() == Some(open.read(cx).profile)
+                    {
+                        open.update(cx, |pane, cx| {
+                            pane.tab = next;
+                            pane.confirmation = None;
+                            pane.error = None;
                             cx.notify();
                         });
                         cx.notify();
-                    } else {shell.detach_private_controls(cx);}
+                    } else {
+                        shell.detach_private_controls(cx);
+                    }
                 });
             });
             return;
@@ -93,16 +116,24 @@ impl Shell {
         self.detach_private_controls(cx);
     }
 
-    pub(in crate::shell) fn detach_private_controls(&mut self,cx:&mut Context<Self>){
-        if self.desktop.ask.control.take().is_none(){return;}
-        self.desktop.ask.drag=None;
+    pub(in crate::shell) fn detach_private_controls(&mut self, cx: &mut Context<Self>) {
+        if self.desktop.ask.control.take().is_none() {
+            return;
+        }
+        self.desktop.ask.drag = None;
         self.lay_out_page(cx);
         self.update_menus(cx);
         cx.notify();
     }
 
-    pub(in crate::shell) fn end_private_step(&mut self, resume: bool, cx: &mut Context<Self>) -> bool {
-        let Some(pane) = self.desktop.ask.control.as_ref() else { return false; };
+    pub(in crate::shell) fn end_private_step(
+        &mut self,
+        resume: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(pane) = self.desktop.ask.control.as_ref() else {
+            return false;
+        };
         self.hide_controls(pane.entity_id(), resume, cx);
         true
     }
@@ -179,19 +210,30 @@ impl Pane {
         cx.defer(move |cx| _ = owner.update(cx, |shell, cx| shell.hide_controls(id, true, cx)));
     }
 
-    fn popup(&mut self, control:&TabControl,cx:&mut Context<Self>) {
-        if self.current(cx).as_ref()!=Some(control) {
-            self.error=Some(CHANGED);
+    fn popup(&mut self, control: &TabControl, cx: &mut Context<Self>) {
+        if self.current(cx).as_ref() != Some(control) {
+            self.error = Some(CHANGED);
             cx.notify();
             return;
         }
-        let Some(a)=agents::global(cx) else{return;};
-        if let Some(child)=control.child {
-            let Some(other)=a.read(cx).private_tab(&self.agent,self.home,Some(child),cx) else{return;};
-            if !other.popup || !other.protected(){return;}
-            _=self.owner.update(cx,|shell,cx|shell.browser.select(child,cx));
-        } else if let Err(e)=a.update(cx,|a,cx|a.close_popup(control,self.home,cx)){
-            self.error=Some(e);
+        let Some(a) = agents::global(cx) else {
+            return;
+        };
+        if let Some(child) = control.child {
+            let Some(other) = a
+                .read(cx)
+                .private_tab(&self.agent, self.home, Some(child), cx)
+            else {
+                return;
+            };
+            if !other.popup || !other.protected() {
+                return;
+            }
+            _ = self
+                .owner
+                .update(cx, |shell, cx| shell.browser.select(child, cx));
+        } else if let Err(e) = a.update(cx, |a, cx| a.close_popup(control, self.home, cx)) {
+            self.error = Some(e);
             cx.notify();
         }
     }
@@ -202,14 +244,14 @@ impl Pane {
             && let Some(a) = agents::global(cx)
         {
             if give_back && control.inactive {
-                if self.confirmation.as_ref()!=Some(control) {
-                    self.confirmation=Some(control.clone());
-                    self.error=None;
+                if self.confirmation.as_ref() != Some(control) {
+                    self.confirmation = Some(control.clone());
+                    self.error = None;
                     cx.notify();
                     return;
                 }
-                self.confirmation=None;
-                a.update(cx,|a,cx|a.allow_when_resumed(control,self.home,cx))
+                self.confirmation = None;
+                a.update(cx, |a, cx| a.allow_when_resumed(control, self.home, cx))
             } else {
                 a.update(cx, |a, cx| a.resolve_tab(control, self.home, give_back, cx))
             }
@@ -271,9 +313,17 @@ impl Render for Pane {
         let Some(control) = self.current(cx) else {
             return root.child(note(t, CHANGED)).into_any_element();
         };
-        if self.confirmation.as_ref()!=Some(&control){self.confirmation=None;}
-        let confirming=self.confirmation.is_some();
-        let action=if confirming{"Allow on resume"}else if control.inactive{"Give back…"}else{"Give back"};
+        if self.confirmation.as_ref() != Some(&control) {
+            self.confirmation = None;
+        }
+        let confirming = self.confirmation.is_some();
+        let action = if confirming {
+            "Allow on resume"
+        } else if control.inactive {
+            "Give back…"
+        } else {
+            "Give back"
+        };
         let decline = control.clone();
         let returned = control.clone();
         let popup = control.clone();
@@ -330,21 +380,33 @@ impl Composer {
         }
     }
 
-    pub(super) fn open_controlled_tab(&mut self, held: TabControl, destination: Option<String>, cx:&mut Context<Self>) {
+    pub(super) fn open_controlled_tab(
+        &mut self,
+        held: TabControl,
+        destination: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let owner = self.owner.clone();
         let home = held.home();
         self.notice = None;
         self.close(cx);
         cx.defer(move |cx| {
             let current = agents::global(cx)
-                .and_then(|a| a.read(cx).private_tab(held.agent(), home, Some(held.tab), cx))
+                .and_then(|a| {
+                    a.read(cx)
+                        .private_tab(held.agent(), home, Some(held.tab), cx)
+                })
                 .filter(|current| current.same_hold(&held));
-            let Some(current) = current else {return;};
+            let Some(current) = current else {
+                return;
+            };
             _ = owner.update(cx, |shell, cx| {
                 let ready = current == held && shell.space == home && shell.ask_profile().is_some();
                 shell.show_private_tab(current, cx);
-                if ready && let Some(url) = destination
-                    && shell.desktop.ask.private_step(cx) == Some(held.tab) {
+                if ready
+                    && let Some(url) = destination
+                    && shell.desktop.ask.private_step(cx) == Some(held.tab)
+                {
                     shell.browser.follow(held.tab, &url, cx);
                 }
             });
@@ -382,10 +444,21 @@ impl Composer {
                                         "Private tab"
                                     }))
                                     .child(
-                                        button("ask-handoff", t, if self.small(){"Open in browser"}else{"Open tab"}, Weight::Quiet)
-                                            .on_press(cx.listener(move |me, _, _, cx| {
+                                        button(
+                                            "ask-handoff",
+                                            t,
+                                            if self.small() {
+                                                "Open in browser"
+                                            } else {
+                                                "Open tab"
+                                            },
+                                            Weight::Quiet,
+                                        )
+                                        .on_press(
+                                            cx.listener(move |me, _, _, cx| {
                                                 me.control(&control, true, cx)
-                                            })),
+                                            }),
+                                        ),
                                     )
                                     .when(decline.waiting, |el| {
                                         let decision = decline.clone();
@@ -399,13 +472,19 @@ impl Composer {
                             )
                             .child(note(
                                 t,
-                                format!("{} · {} · Preview hidden for privacy", label(&decline), purpose(&decline)),
+                                format!(
+                                    "{} · {} · Preview hidden for privacy",
+                                    label(&decline),
+                                    purpose(&decline)
+                                ),
                             )),
                     )
                     .into_any_element(),
             );
         }
-        if self.small(){return None;}
+        if self.small() {
+            return None;
+        }
         let tab = agents.current_task_tab(convo)?;
         let control = agents.private_tab(&convo.agent, home, Some(tab), cx)?;
         Some(self.preview_row(control, t, cx))

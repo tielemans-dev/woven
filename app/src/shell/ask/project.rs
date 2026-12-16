@@ -80,11 +80,9 @@ impl Composer {
         let agents = entity.read(cx);
         let mut choices = Vec::new();
         let mut offer = |source, label| {
-            if !self
-                .attached
-                .iter()
-                .any(|a| matches!(&a.source,Attachment::Project(item) if item.choice.source==source))
-            {
+            if !self.attached.iter().any(
+                |a| matches!(&a.source,Attachment::Project(item) if item.choice.source==source),
+            ) {
                 choices.push(Choice {
                     project: project.clone(),
                     destination: self.agent.clone(),

@@ -14,7 +14,10 @@ pub struct SpaceLayout<'a> {
 
 impl Shell {
     pub fn space_layout(&self, id: u64) -> Option<SpaceLayout<'_>> {
-        let space = self.spaces.iter().find(|space| space.id == id && space.agent.is_empty())?;
+        let space = self
+            .spaces
+            .iter()
+            .find(|space| space.id == id && space.agent.is_empty())?;
         Some(SpaceLayout {
             shown: space.shown,
             pinned: &space.pinned,
@@ -99,7 +102,8 @@ impl Shell {
         }
         self.set_new_tab(false, cx);
         let away = saved && self.page(tab).away_from_pinned_url;
-        self.desktop.focus_after = (self.selected!=tab && self.desktop.active && !away).then_some(tab);
+        self.desktop.focus_after =
+            (self.selected != tab && self.desktop.active && !away).then_some(tab);
         self.select(tab, cx);
         if away {
             self.back_to_pinned_url(vec![tab], cx);
@@ -107,7 +111,10 @@ impl Shell {
     }
 
     pub fn close_sidebar_tab(&mut self, tab: u64, cx: &mut Context<Self>) {
-        if self.favorites().contains(&tab) || self.pinned().contains(&tab) || self.today().contains(&tab) {
+        if self.favorites().contains(&tab)
+            || self.pinned().contains(&tab)
+            || self.today().contains(&tab)
+        {
             self.close_tab(tab, false, cx);
         }
     }
@@ -159,8 +166,8 @@ impl Shell {
         let (space, selected) = (self.space, self.selected);
         match command {
             Command::AdjacentTab if self.today().contains(&tab) => {
-                self.run(Command::AdjacentTab,"ui2",cx);
-                self.desktop.after=Some(tab);
+                self.run(Command::AdjacentTab, "ui2", cx);
+                self.desktop.after = Some(tab);
                 return;
             }
             Command::RenameTab => return self.rename_tab(tab, cx),
@@ -356,11 +363,15 @@ mod tests {
         shell.update(cx, |shell, cx| {
             shell.set_favorites(vec![(40, 1)], cx);
             for tab in [10, 11, 40] {
-                shell.set_page(tab, crate::shell::Page {
-                    url: "https://example.test/away".into(),
-                    away_from_pinned_url: true,
-                    ..Default::default()
-                }, cx);
+                shell.set_page(
+                    tab,
+                    crate::shell::Page {
+                        url: "https://example.test/away".into(),
+                        away_from_pinned_url: true,
+                        ..Default::default()
+                    },
+                    cx,
+                );
             }
             shell.set_selected(10, cx);
             host.take();

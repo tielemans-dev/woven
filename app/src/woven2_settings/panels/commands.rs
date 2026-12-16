@@ -72,16 +72,15 @@ impl Models {
                 .relative()
                 .children(woven_ui::probe::track(id("state"), status.clone()))
                 .child(icon(Icon::Keyboard, 16., t.ink2))
-                .child(div().flex_1().min_w_0()
-                    .child(title(name))
-                    .child(note(t, format!("{} · {detail}", cli.program()))))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(title(name))
+                        .child(note(t, format!("{} · {detail}", cli.program()))),
+                )
                 .child(note(t, status));
-            let mut item = div()
-                .flex()
-                .flex_none()
-                .flex_col()
-                .min_w_0()
-                .gap(px(6.));
+            let mut item = div().flex().flex_none().flex_col().min_w_0().gap(px(6.));
             if enabled
                 && access == RunnerAccess::NeedsTrust
                 && let Some((_, candidate)) = self
@@ -156,7 +155,14 @@ impl Models {
                             }),
                         ),
                     );
-                    item=item.child(note(t,concat!("Revoking trust stops this command’s ", env!("PRODUCT_TITLE"), " tasks. It can’t remove data the command already received.")));
+                    item = item.child(note(
+                        t,
+                        concat!(
+                            "Revoking trust stops this command’s ",
+                            env!("PRODUCT_TITLE"),
+                            " tasks. It can’t remove data the command already received."
+                        ),
+                    ));
                 }
                 if access.enabled() && cli == Cli::Claude {
                     let offer = a.assistant_row(cli).offer;
@@ -199,7 +205,13 @@ impl Models {
                 }
                 header = header.child(controls);
             }
-            rows.push(div().py(px(9.)).child(header).child(item).into_any_element());
+            rows.push(
+                div()
+                    .py(px(9.))
+                    .child(header)
+                    .child(item)
+                    .into_any_element(),
+            );
         }
         (!rows.is_empty()).then(|| section(t, Some("Local commands"), rows))
     }

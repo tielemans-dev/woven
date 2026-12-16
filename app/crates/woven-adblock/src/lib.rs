@@ -691,14 +691,16 @@ fn cache_name(setup: &Setup) -> String {
 
 pub fn is_engine_cache_file(name: &str) -> bool {
     let name = name.strip_suffix(".part").unwrap_or(name);
-    let Some((kind, contents)) = name.strip_prefix("engine-")
+    let Some((kind, contents)) = name
+        .strip_prefix("engine-")
         .and_then(|name| name.strip_suffix(".dat"))
-        .and_then(|key| key.split_once('-')) else {
+        .and_then(|key| key.split_once('-'))
+    else {
         return false;
     };
-    [kind, contents].iter().all(|part| {
-        part.len() == 16 && part.bytes().all(|byte| byte.is_ascii_hexdigit())
-    })
+    [kind, contents]
+        .iter()
+        .all(|part| part.len() == 16 && part.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 
 enum Cached {
@@ -774,8 +776,11 @@ fn compile_and_keep(setup: &Setup, cache: Option<&Path>) -> Engine {
         for entry in fs::read_dir(cache).into_iter().flatten().flatten() {
             let file = entry.file_name();
             let file = file.to_string_lossy();
-            if file != name && file.ends_with(".dat") && is_engine_cache_file(&file)
-                && entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            if file != name
+                && file.ends_with(".dat")
+                && is_engine_cache_file(&file)
+                && entry.file_type().is_ok_and(|kind| kind.is_file())
+            {
                 _ = fs::remove_file(entry.path());
             }
         }

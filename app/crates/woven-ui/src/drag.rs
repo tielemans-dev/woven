@@ -45,7 +45,12 @@ impl SplitDrag {
     }
 
     fn band_at(&self, point: Pt) -> Option<Side> {
-        if self.sheet.contains(point) || point.x<self.sheet.right() || point.x>self.viewport_width || point.y<0. || point.y>self.sheet.bottom(){
+        if self.sheet.contains(point)
+            || point.x < self.sheet.right()
+            || point.x > self.viewport_width
+            || point.y < 0.
+            || point.y > self.sheet.bottom()
+        {
             return None;
         }
         let left_band = self.sheet.right()..=self.sheet.right() + EDGE_BAND;
@@ -53,7 +58,7 @@ impl SplitDrag {
             x if x >= self.viewport_width - EDGE_BAND => Some(Side::Right),
             x if left_band.contains(&x) => Some(Side::Left),
             _ if point.y < EDGE_BAND => Some(Side::Top),
-            _ if point.y >= self.sheet.bottom()-EDGE_BAND => Some(Side::Bottom),
+            _ if point.y >= self.sheet.bottom() - EDGE_BAND => Some(Side::Bottom),
             _ => None,
         }
     }
@@ -115,13 +120,18 @@ mod tests {
     }
 
     #[test]
-    fn only_dropping_inside_the_window_can_add_a_stacked_pane(){
-        for (pt,side) in [(Pt::new(700.,54.),Some(Side::Top)),(Pt::new(700.,786.),Some(Side::Bottom)),(Pt::new(700.,899.),None),(Pt::new(1499.,788.),None)]{
-            let mut drag=SplitDrag::start(8,sheet(),1400.);
-            let start=Instant::now();
-            drag.moved(pt,start);
-            drag.dwell_elapsed(start+motion::SPLIT_DWELL);
-            assert_eq!(drag.drop().map(|(_,edge)|edge),side);
+    fn only_dropping_inside_the_window_can_add_a_stacked_pane() {
+        for (pt, side) in [
+            (Pt::new(700., 54.), Some(Side::Top)),
+            (Pt::new(700., 786.), Some(Side::Bottom)),
+            (Pt::new(700., 899.), None),
+            (Pt::new(1499., 788.), None),
+        ] {
+            let mut drag = SplitDrag::start(8, sheet(), 1400.);
+            let start = Instant::now();
+            drag.moved(pt, start);
+            drag.dwell_elapsed(start + motion::SPLIT_DWELL);
+            assert_eq!(drag.drop().map(|(_, edge)| edge), side);
         }
     }
 

@@ -24,7 +24,7 @@ impl Command {
         use Command::*;
         match self {
             NewTab => &["New Tab…"],
-            AdjacentTab => &["New Tab Below","New Tab to the Right"],
+            AdjacentTab => &["New Tab Below", "New Tab to the Right"],
             SearchTabs => &["Search Tabs…"],
             AskPage => &[crate::product::ASK],
             NewTask => &["Ask in New Tab"],
@@ -156,7 +156,7 @@ impl Command {
             ViewBoosts => &["View Boosts…"],
             ViewBoards => &["View Boards…"],
             AddSplit => &["Add Split View"],
-            AddBelow=>&["New Horizontal Split View"],
+            AddBelow => &["New Horizontal Split View"],
             NewNote => &["New Note"],
             NewNoteSplit => &["New Note Split"],
             NewBoard => &["New Board"],

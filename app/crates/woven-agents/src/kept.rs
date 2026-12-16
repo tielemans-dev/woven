@@ -169,7 +169,7 @@ impl Past {
 
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct Labels {
-    pub saved:bool,
+    pub saved: bool,
     pub listed: bool,
     pub pinned: bool,
     pub unread: bool,
@@ -281,8 +281,8 @@ impl Kept {
         );
     }
 
-    pub fn saved(&self,id:&Id)->bool {
-        self.records.iter().any(|r|&r.id==id && r.labels.saved)
+    pub fn saved(&self, id: &Id) -> bool {
+        self.records.iter().any(|r| &r.id == id && r.labels.saved)
     }
 
     pub fn left(&self) -> Vec<(Id, Road, Past)> {
@@ -411,12 +411,17 @@ impl Kept {
             self.hold_for(None, road, id, card, profile.unwrap_or_default(), None);
             if let Some(record) = self.records.last_mut() {
                 let mark = |key: &str| each.get(key).and_then(Value::as_bool).unwrap_or_default();
-                record.labels = Labels{
-                    explicit_return:mark("explicit_return"),
-                    saved:mark("saved") || mark("listed") || mark("pinned"),
-                    listed: mark("listed"), pinned: mark("pinned"),
-                    unread: mark("unread"), renamed: mark("renamed"), restricted:mark("restricted"),
-                    project: text("workspace").filter(|id| id.len()==32 && id.bytes().all(|b|b.is_ascii_hexdigit())).map(str::to_owned),
+                record.labels = Labels {
+                    explicit_return: mark("explicit_return"),
+                    saved: mark("saved") || mark("listed") || mark("pinned"),
+                    listed: mark("listed"),
+                    pinned: mark("pinned"),
+                    unread: mark("unread"),
+                    renamed: mark("renamed"),
+                    restricted: mark("restricted"),
+                    project: text("workspace")
+                        .filter(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+                        .map(str::to_owned),
                 };
                 record.projects = (each.get("projects").and_then(Value::as_array).into_iter())
                     .flatten()
@@ -481,10 +486,22 @@ impl Kept {
                     row["ended"] = json!(past.at);
                     row["profile"] = json!(record.profile);
                     row["card"] = json!(record.card.as_str());
-                    for (key,on) in [("saved",record.labels.saved),("listed",record.labels.listed),("pinned",record.labels.pinned),("unread",record.labels.unread),("renamed",record.labels.renamed),("restricted",record.labels.restricted),("explicit_return",record.labels.explicit_return)] {
-                        if on { row[key]=json!(true); }
+                    for (key, on) in [
+                        ("saved", record.labels.saved),
+                        ("listed", record.labels.listed),
+                        ("pinned", record.labels.pinned),
+                        ("unread", record.labels.unread),
+                        ("renamed", record.labels.renamed),
+                        ("restricted", record.labels.restricted),
+                        ("explicit_return", record.labels.explicit_return),
+                    ] {
+                        if on {
+                            row[key] = json!(true);
+                        }
                     }
-                    if let Some(project)=&record.labels.project { row["workspace"]=json!(project); }
+                    if let Some(project) = &record.labels.project {
+                        row["workspace"] = json!(project);
+                    }
                     if !record.left.is_empty() {
                         row["left"] = json!(record.left);
                     }

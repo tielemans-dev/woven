@@ -93,7 +93,12 @@ impl VaultView {
             return None;
         }
         let origin = self.services.app.vault_origin(cx)?;
-        if !s.data.items.iter().any(|i| i.group == s.group && i.matches_site(&origin)) {
+        if !s
+            .data
+            .items
+            .iter()
+            .any(|i| i.group == s.group && i.matches_site(&origin))
+        {
             return None;
         }
         Some(
@@ -105,7 +110,9 @@ impl VaultView {
                         return;
                     }
                     me.change(cx, |session, cx| {
-                        if session.filter.read(cx).composing() || !session.filter.read(cx).text().is_empty() {
+                        if session.filter.read(cx).composing()
+                            || !session.filter.read(cx).text().is_empty()
+                        {
                             return Ok(());
                         }
                         session.clear();
@@ -216,9 +223,7 @@ impl VaultView {
                 .items
                 .iter()
                 .filter(|i| {
-                    i.group == s.group
-                        && i.matches_site(&request.origin)
-                        && i.found_by(&filter)
+                    i.group == s.group && i.matches_site(&request.origin) && i.found_by(&filter)
                 })
                 .peekable();
             if candidates.peek().is_none() {

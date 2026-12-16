@@ -82,23 +82,23 @@ pub mod ad_block;
 pub mod address_wrap;
 pub mod agent_history;
 pub mod agents;
-pub(crate) mod local_store;
-mod local_files;
-#[cfg(target_os="macos")]
-#[path="../platform/mac/dictation.rs"]
-mod dictation;
-#[cfg(target_os = "linux")]
-#[path = "../platform/linux/dictation.rs"]
-mod dictation;
-#[cfg(target_os="macos")]
-#[path="../platform/mac/window_picker.rs"]
-mod window_picker;
 pub mod awake;
 pub mod bc_safe;
 pub mod boards;
 pub mod boost_editor;
 pub mod boost_style;
 pub mod boosts;
+#[cfg(target_os = "macos")]
+#[path = "../platform/mac/dictation.rs"]
+mod dictation;
+#[cfg(target_os = "linux")]
+#[path = "../platform/linux/dictation.rs"]
+mod dictation;
+mod local_files;
+pub(crate) mod local_store;
+#[cfg(target_os = "macos")]
+#[path = "../platform/mac/window_picker.rs"]
+mod window_picker;
 pub use woven_agents::broom;
 pub use woven_agents::permission;
 pub mod build_info;

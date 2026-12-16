@@ -54,13 +54,28 @@ pub(super) fn password_continuation(rows: &[&str], at: usize) -> Option<usize> {
     let name = rows[at].trim().strip_suffix([':', '='])?.trim_end();
     if !matches!(
         name,
-        "password" | "temporary password" | "passphrase" | "passwd" | "pin" | "passcode"
-            | "security answer" | "secret" | "api key" | "api_key" | "api-key" | "access token"
-            | "authorization" | "cookie" | "bearer"
+        "password"
+            | "temporary password"
+            | "passphrase"
+            | "passwd"
+            | "pin"
+            | "passcode"
+            | "security answer"
+            | "secret"
+            | "api key"
+            | "api_key"
+            | "api-key"
+            | "access token"
+            | "authorization"
+            | "cookie"
+            | "bearer"
     ) {
         return None;
     }
-    rows[at + 1..].iter().position(|row| !row.trim().is_empty()).map(|next| at + 1 + next)
+    rows[at + 1..]
+        .iter()
+        .position(|row| !row.trim().is_empty())
+        .map(|next| at + 1 + next)
 }
 
 pub(super) fn code_end(rows: &[&str], at: usize) -> Option<usize> {
@@ -82,15 +97,19 @@ pub(super) fn code_end(rows: &[&str], at: usize) -> Option<usize> {
         "your code",
     ];
     let row = rows[at];
-    let start = code.iter().filter_map(|&label| {
-        if !matches!(label, "otp" | "2fa") {
-            return row.find(label);
-        }
-        row.match_indices(label).find_map(|(i, _)| {
-            (!row[..i].ends_with(char::is_alphabetic)
-                && !row[i + label.len()..].starts_with(char::is_alphabetic)).then_some(i)
+    let start = code
+        .iter()
+        .filter_map(|&label| {
+            if !matches!(label, "otp" | "2fa") {
+                return row.find(label);
+            }
+            row.match_indices(label).find_map(|(i, _)| {
+                (!row[..i].ends_with(char::is_alphabetic)
+                    && !row[i + label.len()..].starts_with(char::is_alphabetic))
+                .then_some(i)
+            })
         })
-    }).min()?;
+        .min()?;
     let before = row[..start].chars().filter(|c| c.is_numeric()).count() >= 4;
     let mut digits = 0;
     let mut last_digit = at;
@@ -108,7 +127,11 @@ pub(super) fn code_end(rows: &[&str], at: usize) -> Option<usize> {
             }
         }
     }
-    if digits >= 4 { Some(last_digit) } else { before.then_some(at) }
+    if digits >= 4 {
+        Some(last_digit)
+    } else {
+        before.then_some(at)
+    }
 }
 
 pub(crate) fn check_shared_text(text: &str) -> Result<(), &'static str> {

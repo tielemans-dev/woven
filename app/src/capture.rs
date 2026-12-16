@@ -14,7 +14,20 @@ use crate::elevation::Level;
 use crate::menu::Look;
 use crate::toast;
 
-actions!(capture, [Leave, Undo, Done, Up, Down, Left, Right, CopyPicture, SavePicture]);
+actions!(
+    capture,
+    [
+        Leave,
+        Undo,
+        Done,
+        Up,
+        Down,
+        Left,
+        Right,
+        CopyPicture,
+        SavePicture
+    ]
+);
 
 mod boards;
 pub use boards::{Board, BoardAnswer, board_answered, boards_listed};
@@ -252,15 +265,23 @@ impl Session {
         let y = f32::from(chosen.top()) - RING;
         let right = f32::from(page.size.width) - MENU_WIDTH - MARGIN;
         let bottom = f32::from(page.size.height) - self.menu_height() - MARGIN;
-        if self.region.is_some(){
-            let below=f32::from(chosen.bottom())+MARGIN;
-            let above=f32::from(chosen.top())-self.menu_height()-MARGIN;
-            let side=f32::from(chosen.right())+MARGIN;
-            let left=f32::from(chosen.left())-MENU_WIDTH-MARGIN;
-            if side<=right{return point(px(side),px(y.min(bottom).max(MARGIN)));}
-            if below<=bottom{return point(px(x.min(right).max(MARGIN)),px(below));}
-            if above>=MARGIN{return point(px(x.min(right).max(MARGIN)),px(above));}
-            if left>=MARGIN{return point(px(left),px(y.min(bottom).max(MARGIN)));}
+        if self.region.is_some() {
+            let below = f32::from(chosen.bottom()) + MARGIN;
+            let above = f32::from(chosen.top()) - self.menu_height() - MARGIN;
+            let side = f32::from(chosen.right()) + MARGIN;
+            let left = f32::from(chosen.left()) - MENU_WIDTH - MARGIN;
+            if side <= right {
+                return point(px(side), px(y.min(bottom).max(MARGIN)));
+            }
+            if below <= bottom {
+                return point(px(x.min(right).max(MARGIN)), px(below));
+            }
+            if above >= MARGIN {
+                return point(px(x.min(right).max(MARGIN)), px(above));
+            }
+            if left >= MARGIN {
+                return point(px(left), px(y.min(bottom).max(MARGIN)));
+            }
         }
         point(px(x.min(right).max(MARGIN)), px(y.min(bottom).max(MARGIN)))
     }
@@ -282,21 +303,30 @@ impl Session {
         point(px(x.min(right).max(MARGIN)), px(y.min(bottom).max(MARGIN)))
     }
 
-    fn first_action(&self)->Action{
-        if self.region.is_some(){Action::Shortcut(0)}else{Action::SendTo}
+    fn first_action(&self) -> Action {
+        if self.region.is_some() {
+            Action::Shortcut(0)
+        } else {
+            Action::SendTo
+        }
     }
-    fn label(&self,action:Action)->SharedString{
-        match action{
-            Action::Shortcut(i)=>self.region.as_ref().and_then(|r|r.label(i)).map(|s|s.to_owned().into()).unwrap_or_default(),
-            _=>action.label().into()
+    fn label(&self, action: Action) -> SharedString {
+        match action {
+            Action::Shortcut(i) => self
+                .region
+                .as_ref()
+                .and_then(|r| r.label(i))
+                .map(|s| s.to_owned().into())
+                .unwrap_or_default(),
+            _ => action.label().into(),
         }
     }
     fn rows(&self) -> impl Iterator<Item = Option<Action>> + use<> {
-        let count=self.region.as_ref().map_or(0,|r|r.count());
+        let count = self.region.as_ref().map_or(0, |r| r.count());
         let (library, boards) = (self.library, !self.boards.is_empty());
-        let extra=(1..count).map(|i|Some(Action::Shortcut(i)));
-        extra.chain(ROWS.iter().copied().filter(move |row|match row{
-            _ if count>0=>*row==Some(Action::Retake),
+        let extra = (1..count).map(|i| Some(Action::Shortcut(i)));
+        extra.chain(ROWS.iter().copied().filter(move |row| match row {
+            _ if count > 0 => *row == Some(Action::Retake),
             Some(Action::SaveToLibrary | Action::NewBoard) => library,
             Some(Action::AddToBoard) => library && boards,
             _ => true,
@@ -405,11 +435,18 @@ pub fn start(
     press: Option<Point<Pixels>>,
     cx: &mut App,
 ) {
-    cx.defer(move |cx| start_now(tab, frame, radius, library, look, press,None,cx));
+    cx.defer(move |cx| start_now(tab, frame, radius, library, look, press, None, cx));
 }
 
-pub fn start_lasso(tab:u64,frame:Bounds<Pixels>,radius:f32,region:crate::shell::quick::Region,look:Look,cx:&mut App){
-    cx.defer(move|cx|start_now(tab,frame,radius,false,look,None,Some(region),cx));
+pub fn start_lasso(
+    tab: u64,
+    frame: Bounds<Pixels>,
+    radius: f32,
+    region: crate::shell::quick::Region,
+    look: Look,
+    cx: &mut App,
+) {
+    cx.defer(move |cx| start_now(tab, frame, radius, false, look, None, Some(region), cx));
 }
 
 fn start_now(
@@ -419,7 +456,7 @@ fn start_now(
     library: bool,
     look: Look,
     press: Option<Point<Pixels>>,
-    region:Option<crate::shell::quick::Region>,
+    region: Option<crate::shell::quick::Region>,
     cx: &mut App,
 ) {
     crate::lazy_window::ready::<Capture>(cx);
@@ -433,7 +470,8 @@ fn start_now(
         }
         let request = capture.request();
         capture.session = Some(Session {
-            tab,region,
+            tab,
+            region,
             frame,
             radius,
             snapshot_request: request,
@@ -597,7 +635,9 @@ pub fn test_save(png: &[u8]) -> bool {
 }
 
 pub fn tab_closed(tab: u64, cx: &mut App) {
-    update(cx, |capture, window, cx| capture.went_stale(tab, "tab closed", window, cx));
+    update(cx, |capture, window, cx| {
+        capture.went_stale(tab, "tab closed", window, cx)
+    });
 }
 
 fn describe(rect: Bounds<Pixels>) -> String {
@@ -632,24 +672,36 @@ fn snapshot(png: &[u8]) -> Option<Snapshot> {
     })
 }
 
-fn crop_selection(image:&RenderImage,frame:Bounds<Pixels>,chosen:Bounds<Pixels>)->Option<Vec<u8>>{
+fn crop_selection(
+    image: &RenderImage,
+    frame: Bounds<Pixels>,
+    chosen: Bounds<Pixels>,
+) -> Option<Vec<u8>> {
     use image::ImageEncoder;
-    let size=image.size(0);
-    let (width,height)=(size.width.0 as usize,size.height.0 as usize);
-    let scale_x=width as f32/f32::from(frame.size.width);
-    let scale_y=height as f32/f32::from(frame.size.height);
-    let left=(f32::from(chosen.left())*scale_x).ceil() as usize;
-    let top=(f32::from(chosen.top())*scale_y).ceil() as usize;
-    let right=((f32::from(chosen.right())*scale_x) as usize).min(width);
-    let bottom=((f32::from(chosen.bottom())*scale_y) as usize).min(height);
-    let (w,h)=(right.checked_sub(left)?,bottom.checked_sub(top)?);
-    if w==0||h==0||w.checked_mul(h)?>16_777_216{return None;}
-    let bytes=image.as_bytes(0)?;
-    let mut crop=Vec::with_capacity(w*h*4);
-    for row in top..bottom{crop.extend_from_slice(bytes.get((row*width+left)*4..(row*width+right)*4)?);}
-    for px in crop.chunks_exact_mut(4){px.swap(0,2);}
-    let mut out=Vec::new();
-    image::codecs::png::PngEncoder::new(&mut out).write_image(&crop,w as u32,h as u32,image::ExtendedColorType::Rgba8).ok()?;
+    let size = image.size(0);
+    let (width, height) = (size.width.0 as usize, size.height.0 as usize);
+    let scale_x = width as f32 / f32::from(frame.size.width);
+    let scale_y = height as f32 / f32::from(frame.size.height);
+    let left = (f32::from(chosen.left()) * scale_x).ceil() as usize;
+    let top = (f32::from(chosen.top()) * scale_y).ceil() as usize;
+    let right = ((f32::from(chosen.right()) * scale_x) as usize).min(width);
+    let bottom = ((f32::from(chosen.bottom()) * scale_y) as usize).min(height);
+    let (w, h) = (right.checked_sub(left)?, bottom.checked_sub(top)?);
+    if w == 0 || h == 0 || w.checked_mul(h)? > 16_777_216 {
+        return None;
+    }
+    let bytes = image.as_bytes(0)?;
+    let mut crop = Vec::with_capacity(w * h * 4);
+    for row in top..bottom {
+        crop.extend_from_slice(bytes.get((row * width + left) * 4..(row * width + right) * 4)?);
+    }
+    for px in crop.chunks_exact_mut(4) {
+        px.swap(0, 2);
+    }
+    let mut out = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut out)
+        .write_image(&crop, w as u32, h as u32, image::ExtendedColorType::Rgba8)
+        .ok()?;
     Some(out)
 }
 
@@ -723,12 +775,19 @@ impl Capture {
             .detach();
         } else if let Some((_, action)) = session.pending.filter(|&(at, _)| at == request) {
             session.pending = None;
-            if let Action::Shortcut(i)=action{
-                let region=session.region.take();
-                self.left(Close::new(Why::Chosen,By::Pointer),Some("selection"),window,cx);
-                if let (Some(region),Some(png))=(region,png){
-                    cx.defer(move|cx|region.apply(i,png,cx));
-                }else{cx.defer(|cx|toast::show("Select a smaller area.",None,TOAST_TIME,cx));}
+            if let Action::Shortcut(i) = action {
+                let region = session.region.take();
+                self.left(
+                    Close::new(Why::Chosen, By::Pointer),
+                    Some("selection"),
+                    window,
+                    cx,
+                );
+                if let (Some(region), Some(png)) = (region, png) {
+                    cx.defer(move |cx| region.apply(i, png, cx));
+                } else {
+                    cx.defer(|cx| toast::show("Select a smaller area.", None, TOAST_TIME, cx));
+                }
                 return;
             }
             let frame = session.frame;
@@ -1005,7 +1064,9 @@ impl Capture {
         else {
             return;
         };
-        if session.region.is_some() && !matches!(action,Action::Shortcut(_)|Action::Retake){return;}
+        if session.region.is_some() && !matches!(action, Action::Shortcut(_) | Action::Retake) {
+            return;
+        }
         if action == Action::AddToBoard {
             return self.light(
                 |session| {
@@ -1041,16 +1102,23 @@ impl Capture {
         if let Some(session) = self.session.as_mut() {
             session.pending = Some((request, action));
         }
-        if matches!(action,Action::Shortcut(_)) {
-            let Some(session)=self.session.as_ref()else{return};
-            let colour=session.snapshot.as_ref().map(|f|f.colour.clone());
-            let frame=session.frame;
-            let crop=cx.background_spawn(async move{colour.and_then(|image|crop_selection(&image,frame,chosen))});
-            cx.spawn(async move|_,cx|{
-                let png=crop.await;
-                _=cx.update(|cx|captured(tab,request,png,cx));
-            }).detach();
-        }else{self.host.capture(tab, request, false, Some(chosen));}
+        if matches!(action, Action::Shortcut(_)) {
+            let Some(session) = self.session.as_ref() else {
+                return;
+            };
+            let colour = session.snapshot.as_ref().map(|f| f.colour.clone());
+            let frame = session.frame;
+            let crop = cx.background_spawn(async move {
+                colour.and_then(|image| crop_selection(&image, frame, chosen))
+            });
+            cx.spawn(async move |_, cx| {
+                let png = crop.await;
+                _ = cx.update(|cx| captured(tab, request, png, cx));
+            })
+            .detach();
+        } else {
+            self.host.capture(tab, request, false, Some(chosen));
+        }
     }
 
     fn cancel_edit(&mut self, cx: &mut Context<Self>) {
@@ -1192,12 +1260,18 @@ impl Capture {
         let palette = look.palette();
         let highlight = look.plate();
         let lit = move |action: Action| lit.contains(&Some(action));
-        let session=self.session.as_ref().expect("menu of active capture");
+        let session = self.session.as_ref().expect("menu of active capture");
         let row = |action: Action| {
-            let id=match action{Action::Shortcut(i)=>format!("selection-action-{i}"),_=>action.name().to_string()};
+            let id = match action {
+                Action::Shortcut(i) => format!("selection-action-{i}"),
+                _ => action.name().to_string(),
+            };
             div()
                 .id(SharedString::from(id.clone()))
-                .relative().when(matches!(action,Action::Shortcut(_)),|row|row.children(woven_ui::probe::track(id,session.label(action))))
+                .relative()
+                .when(matches!(action, Action::Shortcut(_)), |row| {
+                    row.children(woven_ui::probe::track(id, session.label(action)))
+                })
                 .h(px(ROW))
                 .mx(px(PADDING))
                 .px(px(ROW_X))
@@ -1259,10 +1333,10 @@ impl Capture {
                 None => line(),
             })
             .collect();
-        let first=session.first_action();
+        let first = session.first_action();
         let field = row(first)
             .when(!lit(first), |field| field.bg(rgba(palette.line)))
-            .on_click(cx.listener(move|capture, _, _, cx| capture.run(first, cx)))
+            .on_click(cx.listener(move |capture, _, _, cx| capture.run(first, cx)))
             .child(div().min_w_0().truncate().child(session.label(first)));
         div()
             .id("capture-menu")
@@ -1458,9 +1532,11 @@ impl Capture {
                 .text_size(px(PILL_TEXT_SIZE))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgba(palette.label))
-                .child(SharedString::from(
-                    if session.region.is_some(){"Drag to select part of this page"}else{"Click or drag to capture a portion of this page"},
-                ))
+                .child(SharedString::from(if session.region.is_some() {
+                    "Drag to select part of this page"
+                } else {
+                    "Click or drag to capture a portion of this page"
+                }))
         });
         let menu = session
             .chosen

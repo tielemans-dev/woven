@@ -833,7 +833,9 @@ pub mod words {
             Refused::Attached => {
                 "Not done: an attached file is only for reading. Go on without changing it.".into()
             }
-            Refused::ReadOnly => "Not done: the user made this folder read-only. Go on without changing it.".into(),
+            Refused::ReadOnly => {
+                "Not done: the user made this folder read-only. Go on without changing it.".into()
+            }
             Refused::OtherNames => "Not done: this file also exists under another name \
                                     elsewhere, so it can only be read. Go on without changing it."
                 .into(),

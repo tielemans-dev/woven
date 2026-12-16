@@ -30,7 +30,9 @@ pub(super) const REACH_CHANGED: &str = "Not done: the user changed what this tas
 
 impl Agents {
     pub(super) fn has_files(&self, agent: &str) -> bool {
-        self.task(agent).is_some_and(|task| task.cli().is_some() && task.folder_session.is_none() && !self.explicit_return(agent))
+        self.task(agent).is_some_and(|task| {
+            task.cli().is_some() && task.folder_session.is_none() && !self.explicit_return(agent)
+        })
     }
 
     pub(super) fn read_pdf(
@@ -136,7 +138,11 @@ mod unix {
             Some(Reaches {
                 tier: task.tier,
                 folder: task.files.folder.clone(),
-                row: task.files.folder.as_ref().map_or(Row::Read, |folder| self.folder_row(folder)),
+                row: task
+                    .files
+                    .folder
+                    .as_ref()
+                    .map_or(Row::Read, |folder| self.folder_row(folder)),
                 version: task.file_version,
                 attached: task.files.attached.clone(),
                 tasks: self.tasks_dir(),

@@ -236,8 +236,13 @@ impl Shell {
     }
 
     pub fn switch_profile(&mut self, profile: u64, cx: &mut Context<Self>) {
-        let Some(current) = self.personal_profile() else { return; };
-        if self.one_space() || current == profile || !self.profiles.iter().any(|(id, _)| *id == profile) {
+        let Some(current) = self.personal_profile() else {
+            return;
+        };
+        if self.one_space()
+            || current == profile
+            || !self.profiles.iter().any(|(id, _)| *id == profile)
+        {
             return;
         }
         if let Some(space) = self.users_space_in(profile) {

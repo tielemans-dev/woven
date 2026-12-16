@@ -1788,8 +1788,8 @@ pub fn profile_set_secure_connections(profile: Id, on: bool) -> bool {
     unsafe { bc::bc_profile_set_secure_connections(profile, on) }
 }
 
-pub fn profile_archive_after(profile:Id)->f64{
-    unsafe {bc::bc_profile_archive_after(profile)}
+pub fn profile_archive_after(profile: Id) -> f64 {
+    unsafe { bc::bc_profile_archive_after(profile) }
 }
 
 pub fn profile_set_archive_after(profile: Id, seconds: f64) -> bool {

@@ -265,11 +265,17 @@ fn a_reply_to_stopped_work_uses_only_conversation_text() {
             came: "Content outside the conversation".into(),
             failed: false,
         },
-        Record::Answer {text: "Two hours by train.".into(), at: "12:04".into()},
+        Record::Answer {
+            text: "Two hours by train.".into(),
+            at: "12:04".into(),
+        },
     ]);
-    assert_eq!(prior, vec![
-        Item::User(vec![Part::Text("Compare the routes.".into())]),
-        Item::Said("Checking times.".into()),
-        Item::Said("Two hours by train.".into()),
-    ]);
+    assert_eq!(
+        prior,
+        vec![
+            Item::User(vec![Part::Text("Compare the routes.".into())]),
+            Item::Said("Checking times.".into()),
+            Item::Said("Two hours by train.".into()),
+        ]
+    );
 }

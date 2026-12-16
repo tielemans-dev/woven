@@ -355,13 +355,16 @@ pub fn sweep(root: &Path, kept: &[CardId]) {
 }
 
 fn stopped_messages(records: Vec<super::log::Record>) -> Vec<crate::agents::model::Item> {
-    use crate::agents::model::{Item, Part};
     use super::log::Record;
-    records.into_iter().filter_map(|record| match record {
-        Record::You(text) => Some(Item::User(vec![Part::Text(text)])),
-        Record::Said(text) | Record::Answer {text, ..} => Some(Item::Said(text)),
-        _ => None,
-    }).collect()
+    use crate::agents::model::{Item, Part};
+    records
+        .into_iter()
+        .filter_map(|record| match record {
+            Record::You(text) => Some(Item::User(vec![Part::Text(text)])),
+            Record::Said(text) | Record::Answer { text, .. } => Some(Item::Said(text)),
+            _ => None,
+        })
+        .collect()
 }
 
 #[derive(Debug)]
@@ -478,7 +481,10 @@ impl Queue {
     }
 
     pub fn finish(&self) {
-        let _writer = self.writer.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _writer = self
+            .writer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         loop {
             let job = {
                 let mut waiting = self

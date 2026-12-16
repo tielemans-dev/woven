@@ -157,8 +157,9 @@ impl Shell {
 
     fn agent_pointer_drawn(&self, window: &mut Window, cx: &App) -> Option<AnyElement> {
         let pointer = self.agent_pointer.as_ref()?;
-        if !self.agent_pointer_shown() || crate::agents::global(cx)
-            .is_none_or(|a| a.read(cx).hides_pointer(pointer.tab)) {
+        if !self.agent_pointer_shown()
+            || crate::agents::global(cx).is_none_or(|a| a.read(cx).hides_pointer(pointer.tab))
+        {
             return None;
         }
         let (pane, scale) = self.pane_of(pointer.tab)?;

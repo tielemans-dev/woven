@@ -382,7 +382,11 @@ fn a_local_server_with_no_answer_in_time_is_never_sent_the_turn_twice() {
         "{:?}",
         start.elapsed()
     );
-    assert_eq!(stand.seen.lock().unwrap().len(), 1, "a local turn is never re-sent");
+    assert_eq!(
+        stand.seen.lock().unwrap().len(),
+        1,
+        "a local turn is never re-sent"
+    );
 }
 
 #[test]
@@ -398,8 +402,14 @@ fn an_offline_local_server_says_so_and_nothing_goes_to_the_cloud() {
     let [Delta::Failed(Failure::Other(why))] = &turn(&FAKE, &offline)[..] else {
         panic!("not an offline message");
     };
-    assert!(why.contains(&format!("127.0.0.1:{port}")) && why.contains("didn’t respond"), "{why}");
-    assert!(cloud.seen.lock().unwrap().is_empty(), "no fallback to another provider");
+    assert!(
+        why.contains(&format!("127.0.0.1:{port}")) && why.contains("didn’t respond"),
+        "{why}"
+    );
+    assert!(
+        cloud.seen.lock().unwrap().is_empty(),
+        "no fallback to another provider"
+    );
     assert!(http::local("http://localhost:11434/v1") && http::local("http://[::1]:1234"));
     assert!(!http::local("https://api.openai.com") && !http::local("http://127.0.0.1.example.org"));
 }
@@ -416,13 +426,40 @@ fn a_limit_is_never_retried_and_reads_its_wait_from_every_place_makers_put_it() 
         (status(429, "retry-after-ms: 1500\r\n", ""), Some(2)),
         (status(429, "", &gemini), Some(38)),
         (status(429, "retry-after: soon\r\n", ""), None),
-        (status(429, "retry-after: Wed, 21 Oct 2015 07:28:00 GMT\r\n", ""), Some(0)),
-        (status(429, "x-ratelimit-remaining-requests: 0\r\nx-ratelimit-reset-requests: 1m3s12ms\r\n", ""), Some(64)),
-        (status(429, "x-ratelimit-remaining-tokens: 1\r\nx-ratelimit-reset-tokens: 5m\r\n", ""), None),
-        (status(429, "x-ratelimit-remaining-tokens: 0\r\nx-ratelimit-reset-tokens: 1hour\r\n", ""), None),
+        (
+            status(429, "retry-after: Wed, 21 Oct 2015 07:28:00 GMT\r\n", ""),
+            Some(0),
+        ),
+        (
+            status(
+                429,
+                "x-ratelimit-remaining-requests: 0\r\nx-ratelimit-reset-requests: 1m3s12ms\r\n",
+                "",
+            ),
+            Some(64),
+        ),
+        (
+            status(
+                429,
+                "x-ratelimit-remaining-tokens: 1\r\nx-ratelimit-reset-tokens: 5m\r\n",
+                "",
+            ),
+            None,
+        ),
+        (
+            status(
+                429,
+                "x-ratelimit-remaining-tokens: 0\r\nx-ratelimit-reset-tokens: 1hour\r\n",
+                "",
+            ),
+            None,
+        ),
     ] {
         let stand = stand(vec![answer, events(&[json!({ "done": "stop" })])]);
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
         let [Delta::Failed(Failure::Limit(until))] = turn(&FAKE, &stand)[..] else {
             panic!("not a limit");
         };
@@ -430,7 +467,11 @@ fn a_limit_is_never_retried_and_reads_its_wait_from_every_place_makers_put_it() 
             (Some(until), Some(wait)) => assert!((now + wait..=now + wait + 1).contains(&until)),
             (until, wait) => assert_eq!(until, wait),
         }
-        assert_eq!(stand.seen.lock().unwrap().len(), 1, "a limit isn't sent again");
+        assert_eq!(
+            stand.seen.lock().unwrap().len(),
+            1,
+            "a limit isn't sent again"
+        );
     }
 }
 
@@ -439,7 +480,10 @@ fn a_retired_model_is_withdrawn_whatever_status_its_server_uses() {
     let retired = json!({ "error": { "message": "The model `old` does not exist", "code": "model_not_found" } })
         .to_string();
     for code in [400, 404] {
-        let stand = stand(vec![status(code, "", &retired), events(&[json!({ "done": "stop" })])]);
+        let stand = stand(vec![
+            status(code, "", &retired),
+            events(&[json!({ "done": "stop" })]),
+        ]);
         assert_eq!(turn(&FAKE, &stand), [Delta::Failed(Failure::Withdrawn)]);
         assert_eq!(stand.seen.lock().unwrap().len(), 1);
     }
@@ -486,19 +530,39 @@ fn a_key_is_never_printed_even_where_its_maker_repeats_it() {
 #[test]
 fn each_directory_uses_only_its_own_header_and_keeps_keys_out_of_the_catalogue() {
     let listings: [(&dyn Wire, &str, Value, &str); 4] = [
-        (&openai::OpenAi, "authorization: bearer ", json!({"data":[
-            {"id":"gpt-4o"}, {"id":format!("gpt-{KEY}")}
-        ]}), "gpt-4o"),
-        (&anthropic::Anthropic, "x-api-key: ", json!({"data":[
-            {"id":"claude-sonnet-4-5"}, {"id":"claude-other","display_name":KEY}
-        ]}), "claude-sonnet-4-5"),
-        (&gemini::Gemini, "x-goog-api-key: ", json!({"models":[
-            {"name":"models/gemini-2.5-pro","supportedGenerationMethods":["generateContent"]},
-            {"name":format!("models/gemini-{KEY}"),"supportedGenerationMethods":["generateContent"]}
-        ]}), "gemini-2.5-pro"),
-        (&Compat, "authorization: bearer ", json!({"data":[
-            {"id":"local-model"}, {"id":"other","name":format!("Echo {KEY}")}
-        ]}), "local-model"),
+        (
+            &openai::OpenAi,
+            "authorization: bearer ",
+            json!({"data":[
+                {"id":"gpt-4o"}, {"id":format!("gpt-{KEY}")}
+            ]}),
+            "gpt-4o",
+        ),
+        (
+            &anthropic::Anthropic,
+            "x-api-key: ",
+            json!({"data":[
+                {"id":"claude-sonnet-4-5"}, {"id":"claude-other","display_name":KEY}
+            ]}),
+            "claude-sonnet-4-5",
+        ),
+        (
+            &gemini::Gemini,
+            "x-goog-api-key: ",
+            json!({"models":[
+                {"name":"models/gemini-2.5-pro","supportedGenerationMethods":["generateContent"]},
+                {"name":format!("models/gemini-{KEY}"),"supportedGenerationMethods":["generateContent"]}
+            ]}),
+            "gemini-2.5-pro",
+        ),
+        (
+            &Compat,
+            "authorization: bearer ",
+            json!({"data":[
+                {"id":"local-model"}, {"id":"other","name":format!("Echo {KEY}")}
+            ]}),
+            "local-model",
+        ),
     ];
     for (wire, header, response, expected) in listings {
         let server = stand(vec![status(200, "", &response.to_string())]);
@@ -507,9 +571,18 @@ fn each_directory_uses_only_its_own_header_and_keeps_keys_out_of_the_catalogue()
         assert_eq!(models[0].id, expected);
         let seen = server.seen.lock().unwrap();
         assert_eq!(seen.len(), 1);
-        assert!(seen[0].head.starts_with(&format!("get {} ", wire.listing().to_lowercase())));
+        assert!(
+            seen[0]
+                .head
+                .starts_with(&format!("get {} ", wire.listing().to_lowercase()))
+        );
         assert_eq!(seen[0].head.matches(KEY).count(), 1);
-        assert!(seen[0].head.lines().any(|line| line == format!("{header}{KEY}")));
+        assert!(
+            seen[0]
+                .head
+                .lines()
+                .any(|line| line == format!("{header}{KEY}"))
+        );
         assert!(seen[0].body.is_empty());
     }
 }
@@ -1182,55 +1255,99 @@ fn a_step_with_no_calls_lists_its_tools_and_lets_none_be_called() {
 }
 
 #[test]
-fn transport_checks_the_daily_stop_before_retrying_a_busy_provider(){
-    let server=stand(vec![status(503,"",""),status(402,"","")]);
-    let endpoint=endpoint(&server);
-    let cancel=http::Cancel::new(endpoint.patience);
-    let records=Arc::new(Mutex::new(Vec::new()));
-    let record=records.clone();
-    let meter:meter::Meter=Arc::new(move||{
-        if !record.lock().unwrap().is_empty(){return Err("daily stop");}
-        let record=record.clone();
-        Ok(Some(Box::new(move|report|record.lock().unwrap().push(report))))
+fn transport_checks_the_daily_stop_before_retrying_a_busy_provider() {
+    let server = stand(vec![status(503, "", ""), status(402, "", "")]);
+    let endpoint = endpoint(&server);
+    let cancel = http::Cancel::new(endpoint.patience);
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let record = records.clone();
+    let meter: meter::Meter = Arc::new(move || {
+        if !record.lock().unwrap().is_empty() {
+            return Err("daily stop");
+        }
+        let record = record.clone();
+        Ok(Some(Box::new(move |report| {
+            record.lock().unwrap().push(report)
+        })))
     });
-    let outcome=http::stream_metered(&FAKE,&endpoint,"m",&ask("Hi"),&cancel,Some(&meter),&mut |_|panic!("blocked"));
-    assert_eq!(outcome,Err("daily stop"));
-    assert_eq!(server.seen.lock().unwrap().len(),1);
-    assert_eq!(*records.lock().unwrap(),[meter::Report::default()]);
+    let outcome = http::stream_metered(
+        &FAKE,
+        &endpoint,
+        "m",
+        &ask("Hi"),
+        &cancel,
+        Some(&meter),
+        &mut |_| panic!("blocked"),
+    );
+    assert_eq!(outcome, Err("daily stop"));
+    assert_eq!(server.seen.lock().unwrap().len(), 1);
+    assert_eq!(*records.lock().unwrap(), [meter::Report::default()]);
 }
 
 #[test]
-fn provider_limits_are_reported_exactly_once_before_delivering_the_error(){
-    let server=stand(vec![status(402,"",""),status(429,"retry-after: 60\r\n","")]);
-    let endpoint=endpoint(&server);
-    let records=Arc::new(Mutex::new(Vec::new()));
-    let record=records.clone();
-    let meter:meter::Meter=Arc::new(move||{
-        let record=record.clone();
-        Ok(Some(Box::new(move|report|record.lock().unwrap().push(report))))
+fn provider_limits_are_reported_exactly_once_before_delivering_the_error() {
+    let server = stand(vec![
+        status(402, "", ""),
+        status(429, "retry-after: 60\r\n", ""),
+    ]);
+    let endpoint = endpoint(&server);
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let record = records.clone();
+    let meter: meter::Meter = Arc::new(move || {
+        let record = record.clone();
+        Ok(Some(Box::new(move |report| {
+            record.lock().unwrap().push(report)
+        })))
     });
-    for notice in [meter::Notice::Credit,meter::Notice::Rate]{
-        let cancel=http::Cancel::new(endpoint.patience);
-        http::stream_metered(&FAKE,&endpoint,"m",&ask("Hi"),&cancel,Some(&meter),&mut |delta|{
-            assert!(matches!(delta,Delta::Failed(_)));
-            assert_eq!(records.lock().unwrap().last().unwrap().notice,Some(notice));
-        }).unwrap();
+    for notice in [meter::Notice::Credit, meter::Notice::Rate] {
+        let cancel = http::Cancel::new(endpoint.patience);
+        http::stream_metered(
+            &FAKE,
+            &endpoint,
+            "m",
+            &ask("Hi"),
+            &cancel,
+            Some(&meter),
+            &mut |delta| {
+                assert!(matches!(delta, Delta::Failed(_)));
+                assert_eq!(records.lock().unwrap().last().unwrap().notice, Some(notice));
+            },
+        )
+        .unwrap();
     }
-    assert_eq!(records.lock().unwrap().len(),2);
+    assert_eq!(records.lock().unwrap().len(), 2);
 }
 
 #[test]
-fn incomplete_or_overflowed_counts_are_never_reported_as_free(){
-    for counts in [json!({"prompt_tokens":60}),json!({"prompt_tokens":4294967300u64,"completion_tokens":12})]{
-        let deltas=read(&Compat,&[json!({"usage":counts,"choices":[]})]);
-        assert!(!deltas.iter().any(|d|matches!(d,Delta::Usage{..})));
+fn incomplete_or_overflowed_counts_are_never_reported_as_free() {
+    for counts in [
+        json!({"prompt_tokens":60}),
+        json!({"prompt_tokens":4294967300u64,"completion_tokens":12}),
+    ] {
+        let deltas = read(&Compat, &[json!({"usage":counts,"choices":[]})]);
+        assert!(!deltas.iter().any(|d| matches!(d, Delta::Usage { .. })));
     }
-    assert_eq!(read(&openai::OpenAi,&[json!({"type":"response.completed","response":{"usage":{"input_tokens":34}}})]),[Delta::Ended(Stop::Done)]);
-    let deltas=read(&anthropic::Anthropic,&[
-        json!({"type":"message_start","message":{"usage":{"input_tokens":4294967295u32,"cache_read_input_tokens":2}}}),
-        json!({"type":"message_delta","usage":{"output_tokens":4}}),
-        json!({"type":"message_stop"})]);
-    assert_eq!(deltas,[Delta::Ended(Stop::Done)]);
-    let deltas=read(&gemini::Gemini,&[json!({"usageMetadata":{"promptTokenCount":50,"candidatesTokenCount":4294967295u32,"thoughtsTokenCount":9}})]);
-    assert!(!deltas.iter().any(|d|matches!(d,Delta::Usage{..})));
+    assert_eq!(
+        read(
+            &openai::OpenAi,
+            &[json!({"type":"response.completed","response":{"usage":{"input_tokens":34}}})]
+        ),
+        [Delta::Ended(Stop::Done)]
+    );
+    let deltas = read(
+        &anthropic::Anthropic,
+        &[
+            json!({"type":"message_start","message":{"usage":{"input_tokens":4294967295u32,"cache_read_input_tokens":2}}}),
+            json!({"type":"message_delta","usage":{"output_tokens":4}}),
+            json!({"type":"message_stop"}),
+        ],
+    );
+    assert_eq!(deltas, [Delta::Ended(Stop::Done)]);
+    let deltas = read(
+        &gemini::Gemini,
+        &[
+            json!({"usageMetadata":{"promptTokenCount":50,"candidatesTokenCount":4294967295u32,"thoughtsTokenCount":9}}),
+        ],
+    );
+    assert!(!deltas.iter().any(|d| matches!(d, Delta::Usage { .. })));
 }

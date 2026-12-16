@@ -319,7 +319,7 @@ impl super::Agents {
 
     pub fn mark_sensitive(&mut self, profile: &str, host: &str, on: bool, cx: &mut Context<Self>) {
         self.marked(profile, host, on);
-        self.cancel_site_reviews(profile,host,cx);
+        self.cancel_site_reviews(profile, host, cx);
         cx.notify();
     }
 

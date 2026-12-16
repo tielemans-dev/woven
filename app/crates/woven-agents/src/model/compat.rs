@@ -269,9 +269,14 @@ impl Reader for Chunks {
             });
         }
         if let Some(usage) = chunk.get("usage").filter(|usage| usage.is_object()) {
-            let count = |key:&str|usage.get(key).and_then(Value::as_u64).and_then(|n|u32::try_from(n).ok());
-            if let Some((input,output))=count("prompt_tokens").zip(count("completion_tokens")){
-                deltas.push(Delta::Usage{input,output});
+            let count = |key: &str| {
+                usage
+                    .get(key)
+                    .and_then(Value::as_u64)
+                    .and_then(|n| u32::try_from(n).ok())
+            };
+            if let Some((input, output)) = count("prompt_tokens").zip(count("completion_tokens")) {
+                deltas.push(Delta::Usage { input, output });
             }
         }
         deltas

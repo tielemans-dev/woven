@@ -109,8 +109,10 @@ pub fn why(host: &str, tool: &Offered, sensitive: bool) -> &'static str {
     let mut name = String::new();
     let mut lower = false;
     for c in tool.name.chars() {
-        if lower && c.is_uppercase() { name.push(' '); }
-        name.push(if matches!(c,'_'|'-'|'.') {' '} else {c});
+        if lower && c.is_uppercase() {
+            name.push(' ');
+        }
+        name.push(if matches!(c, '_' | '-' | '.') { ' ' } else { c });
         lower = c.is_lowercase();
     }
     let words = format!("{name} {} {}", tool.title, tool.description);
@@ -203,7 +205,13 @@ mod tests {
             RUNS_PAGE_CODE
         );
         assert_eq!(at(&tool("checkout", "", "")), page::ORDER);
-        for name in ["grantAccess", "grant_access", "change-role", "make.admin", "changePermissions"] {
+        for name in [
+            "grantAccess",
+            "grant_access",
+            "change-role",
+            "make.admin",
+            "changePermissions",
+        ] {
             assert_eq!(at(&tool(name, "", "")), page::PERMISSION);
         }
         assert_eq!(at(&tool("sendInvitations", "", "")), page::SENDS);

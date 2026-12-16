@@ -40,7 +40,10 @@ impl Agents {
     pub fn sign_in(&mut self, cli: Cli, cx: &mut Context<Self>) {
         if !self.command_allowed(cli) {
             self.revoke_runner(cli, cx);
-            self.tasks.sign_ins.rows.insert(cli, Row::Failed(Some(self.runner_access(cli).detail().into())));
+            self.tasks.sign_ins.rows.insert(
+                cli,
+                Row::Failed(Some(self.runner_access(cli).detail().into())),
+            );
             cx.notify();
             return;
         }
@@ -211,7 +214,12 @@ impl Agents {
         let trust = self.tasks.trust.get(&cli).cloned();
         let check = trust.clone();
         let out = cx.background_spawn(async move {
-            if let Some(check) = check && !found.program.as_deref().is_some_and(|path| check.allows(cli, path)) {
+            if let Some(check) = check
+                && !found
+                    .program
+                    .as_deref()
+                    .is_some_and(|path| check.allows(cli, path))
+            {
                 return Err(None);
             }
             clients.sign_out(cli, &found)
@@ -221,7 +229,9 @@ impl Agents {
         cx.spawn(async move |agents, cx| {
             let out = out.await;
             _ = agents.update(cx, |agents, cx| {
-                if trust.is_some_and(|trust| !trust.active()) { return; }
+                if trust.is_some_and(|trust| !trust.active()) {
+                    return;
+                }
                 let row = match out {
                     Ok(()) => Row::Idle,
                     Err(said) => Row::Failed(said),

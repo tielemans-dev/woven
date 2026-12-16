@@ -89,14 +89,20 @@ pub trait Clients: Send + Sync {
     fn connect(&self, client: Client, entry: &Entry) -> Result<(), String>;
     fn disconnect(&self, client: Client, name: &str) -> Result<(), String>;
     fn found(&self, client: Client) -> bool;
-    fn update_command(&self,address:&Path,prior:Option<&str>,entry:Option<&Entry>,name:&str)->Result<(),String>{
-        self.command_matches(address,prior)?;
+    fn update_command(
+        &self,
+        address: &Path,
+        prior: Option<&str>,
+        entry: Option<&Entry>,
+        name: &str,
+    ) -> Result<(), String> {
+        self.command_matches(address, prior)?;
         match entry {
-            Some(entry)=>self.connect(Client::Command,entry),
-            None=>self.disconnect(Client::Command,name),
+            Some(entry) => self.connect(Client::Command, entry),
+            None => self.disconnect(Client::Command, name),
         }
     }
-    fn command_matches(&self,_address:&Path,prior:Option<&str>)->Result<bool,String>{
+    fn command_matches(&self, _address: &Path, prior: Option<&str>) -> Result<bool, String> {
         Ok(prior.is_some())
     }
     fn searches(&self, _folder: &Path) -> bool {
@@ -110,7 +116,11 @@ pub trait Clients: Send + Sync {
     fn remove_skills(&self, kept: &[super::skill::Kept]) -> Vec<(Client, super::skill::Removed)>;
     fn look_skills(&self, kept: &[super::skill::Kept]) -> Vec<super::skill::Place>;
     fn skill_at(&self, kept: &super::skill::Kept) -> Option<PathBuf>;
-    fn look_for_task_cli(&self, cli: super::runner::Cli, trust: Option<&super::ready::Trust>) -> super::ready::Found {
+    fn look_for_task_cli(
+        &self,
+        cli: super::runner::Cli,
+        trust: Option<&super::ready::Trust>,
+    ) -> super::ready::Found {
         super::ready::look_with_consent(cli, trust)
     }
     fn signs_in_boxed(&self, cli: super::runner::Cli) -> bool {
@@ -138,24 +148,37 @@ pub struct System;
 
 impl Clients for System {
     #[cfg(unix)]
-    fn update_command(&self,address:&Path,prior:Option<&str>,entry:Option<&Entry>,_name:&str)->Result<(),String>{
+    fn update_command(
+        &self,
+        address: &Path,
+        prior: Option<&str>,
+        entry: Option<&Entry>,
+        _name: &str,
+    ) -> Result<(), String> {
         match entry {
-            Some(entry)=>command_install(entry)?.add_owned(address,&entry.token,prior),
-            None=>command_install(&Entry::default())?.remove_owned(prior),
+            Some(entry) => command_install(entry)?.add_owned(address, &entry.token, prior),
+            None => command_install(&Entry::default())?.remove_owned(prior),
         }
     }
-    fn command_matches(&self,address:&Path,prior:Option<&str>)->Result<bool,String>{
-        let install=command_install(&Entry::default())?;
-        #[cfg(unix)]{
+    fn command_matches(&self, address: &Path, prior: Option<&str>) -> Result<bool, String> {
+        let install = command_install(&Entry::default())?;
+        #[cfg(unix)]
+        {
             install.check_owner(prior)?;
-            Ok(prior.is_some_and(|token|install.command_matches(address,token)))
+            Ok(prior.is_some_and(|token| install.command_matches(address, token)))
         }
-        #[cfg(windows)]{
-            let value=super::cli::Agent::read(&install.file);
-            if value.as_ref().is_some_and(|agent|Some(agent.token.as_str())!=prior){
-                return Err("The command configuration changed. Woven left the other file in place.".into());
+        #[cfg(windows)]
+        {
+            let value = super::cli::Agent::read(&install.file);
+            if value
+                .as_ref()
+                .is_some_and(|agent| Some(agent.token.as_str()) != prior)
+            {
+                return Err(
+                    "The command configuration changed. Woven left the other file in place.".into(),
+                );
             }
-            Ok(value.is_some_and(|agent|agent.address==address) && install.program.is_file())
+            Ok(value.is_some_and(|agent| agent.address == address) && install.program.is_file())
         }
     }
     fn connect(&self, client: Client, entry: &Entry) -> Result<(), String> {
@@ -179,7 +202,7 @@ impl Clients for System {
             Client::Command => {
                 let socket = entry.args.last().map(PathBuf::from).unwrap_or_default();
                 #[cfg(unix)]
-                return command_install(entry)?.add_owned(&socket,&entry.token,None);
+                return command_install(entry)?.add_owned(&socket, &entry.token, None);
                 #[cfg(windows)]
                 command_install(entry)?.add(&socket, &entry.token)
             }
@@ -198,7 +221,7 @@ impl Clients for System {
             }
             Client::Other => Ok(()),
             Client::Command => {
-                let install=command_install(&Entry::default())?;
+                let install = command_install(&Entry::default())?;
                 #[cfg(unix)]
                 return install.remove_owned(None);
                 #[cfg(windows)]

@@ -50,8 +50,8 @@ pub(crate) unsafe extern "C" fn history_deleted(
         },
     };
     update_app_later(move |cx| {
-        crate::woven2::forget_search_history(profile,cx);
-        crate::woven2::journal_changed(Some(profile),cx);
+        crate::woven2::forget_search_history(profile, cx);
+        crate::woven2::journal_changed(Some(profile), cx);
         browser::shell::history_deleted(profile, deleted, cx);
         update_shells_in(cx, |shell, cx| shell.history_forgotten(profile, cx));
     });
@@ -90,7 +90,11 @@ pub(crate) unsafe extern "C" fn history_listed(
         pages.len()
     );
     update_app_later(move |cx| {
-        if crate::woven2::search_history(profile,request,&pages,cx) || crate::woven2::history_listed(profile,request,&pages,more,cx){return;}
+        if crate::woven2::search_history(profile, request, &pages, cx)
+            || crate::woven2::history_listed(profile, request, &pages, more, cx)
+        {
+            return;
+        }
         update_shells_in(cx, |shell, cx| {
             shell.history_listed(profile, request, pages.clone(), more, cx)
         })
@@ -247,12 +251,15 @@ pub(crate) unsafe extern "C" fn sync_devices_changed(
     let peers = if devices.is_null() || count > 256 {
         Vec::new()
     } else {
-        unsafe { std::slice::from_raw_parts(devices, count) }.iter().map(|d| account::Device {
-            id: core_text(d.id),
-            name: core_text(d.name),
-            os: core_text(d.os),
-            current: d.current,
-        }).collect()
+        unsafe { std::slice::from_raw_parts(devices, count) }
+            .iter()
+            .map(|d| account::Device {
+                id: core_text(d.id),
+                name: core_text(d.name),
+                os: core_text(d.os),
+                current: d.current,
+            })
+            .collect()
     };
     update_app_later(move |cx| browser::woven2_settings::sync_devices_changed(peers, cx));
 }

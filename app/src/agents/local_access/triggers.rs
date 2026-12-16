@@ -134,7 +134,11 @@ impl Agents {
         let source = grant.client.label();
         let hash = format!(
             "{:x}",
-            Sha256::digest(format!("{}-{}-{key}", crate::product::format_id::EVENT, call.agent))
+            Sha256::digest(format!(
+                "{}-{}-{key}",
+                crate::product::format_id::EVENT,
+                call.agent
+            ))
         );
         let now = Utc::now().timestamp();
         let ask = self

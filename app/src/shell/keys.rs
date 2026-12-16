@@ -137,10 +137,16 @@ fn defaults(command: Command) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn binding_commands()->Vec<Command>{
-    let mut list=Vec::new();
-    for cmd in SHORTCUTS.iter().map(|&(_,c,_)|c).chain(BAR_COMMANDS.iter().map(|&(_,c,_)|c)){
-        if !list.contains(&cmd){list.push(cmd);}
+pub(crate) fn binding_commands() -> Vec<Command> {
+    let mut list = Vec::new();
+    for cmd in SHORTCUTS
+        .iter()
+        .map(|&(_, c, _)| c)
+        .chain(BAR_COMMANDS.iter().map(|&(_, c, _)| c))
+    {
+        if !list.contains(&cmd) {
+            list.push(cmd);
+        }
     }
     list
 }
@@ -160,7 +166,10 @@ fn bindings_of(key: &str, command: Command, action: Box<dyn Action>, cx: &App) -
     let contexts: &[&str] = match (
         super::commands::moves_pane(command),
         super::commands::window_level(command)
-            || matches!(command, Command::NewTab | Command::NewTask | Command::Settings),
+            || matches!(
+                command,
+                Command::NewTab | Command::NewTask | Command::Settings
+            ),
     ) {
         (true, _) => &[KEY_CONTEXT, crate::dialog::KEY_CONTEXT],
         (_, true) => &[KEY_CONTEXT, super::commands::OVERLAY_KEY_CONTEXT],
@@ -1092,14 +1101,17 @@ mod tests {
                     .key_context(KEY_CONTEXT)
                     .track_focus(&self.0)
                     .size_full()
-                    .child(div().key_context(ask::KEY_CONTEXT)
-                        .capture_key_down(cx.listener(|me, e: &gpui::KeyDownEvent, _, cx| {
-                            if e.keystroke.key == "escape" {
-                                me.2 += 1;
-                                cx.stop_propagation();
-                            }
-                        }))
-                        .child(self.1.clone()))
+                    .child(
+                        div()
+                            .key_context(ask::KEY_CONTEXT)
+                            .capture_key_down(cx.listener(|me, e: &gpui::KeyDownEvent, _, cx| {
+                                if e.keystroke.key == "escape" {
+                                    me.2 += 1;
+                                    cx.stop_propagation();
+                                }
+                            }))
+                            .child(self.1.clone()),
+                    )
             }
         }
 
@@ -1111,22 +1123,26 @@ mod tests {
             cx.bind_keys([ask::escape_binding()]);
             cx.on_action(move |run: &Run, _| runs.borrow_mut().push(run.0));
         });
-        let window = cx.update(|cx| {
-            cx.open_window(Default::default(), |window, cx| {
-                cx.new(|cx| {
-                    let input = cx.new(|cx| TextInput::new("", cx));
-                    window.focus(&input.read(cx).focus_handle(cx), cx);
-                    Panel(cx.focus_handle(), input, 0)
+        let window = cx
+            .update(|cx| {
+                cx.open_window(Default::default(), |window, cx| {
+                    cx.new(|cx| {
+                        let input = cx.new(|cx| TextInput::new("", cx));
+                        window.focus(&input.read(cx).focus_handle(cx), cx);
+                        Panel(cx.focus_handle(), input, 0)
+                    })
                 })
             })
-        }).unwrap();
+            .unwrap();
         let mut cx = VisualTestContext::from_window(window.into(), cx);
         cx.simulate_keystrokes("escape cmd-t");
         assert_eq!(ran.take(), [Command::NewTab]);
-        window.update(&mut cx, |panel, window, cx| {
-            assert_eq!(panel.2, 1);
-            window.focus(&panel.0, cx);
-        }).unwrap();
+        window
+            .update(&mut cx, |panel, window, cx| {
+                assert_eq!(panel.2, 1);
+                window.focus(&panel.0, cx);
+            })
+            .unwrap();
         cx.simulate_keystrokes("escape");
         assert_eq!(ran.take(), [Command::Stop]);
     }

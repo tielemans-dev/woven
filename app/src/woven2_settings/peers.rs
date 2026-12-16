@@ -10,10 +10,7 @@ use gpui::{
 };
 use woven_agents::peer::{self, Role};
 use woven_text_input::TextInput;
-use woven_ui::{
-    button::Weight, settings::action as button,
-    tokens::Theme,
-};
+use woven_ui::{button::Weight, settings::action as button, tokens::Theme};
 
 const OFF: &str = "Open a regular profile to manage its channels.";
 const LOST: &str = "This pairing is no longer available.";
@@ -404,7 +401,8 @@ impl Channels {
                                 line()
                                     .child(title(format!("{} · {ready}{context}", info.model)))
                                     .child(
-                                        button("worker-check", t, "Check now", Weight::Plain).disabled(row.active || info.busy)
+                                        button("worker-check", t, "Check now", Weight::Plain)
+                                            .disabled(row.active || info.busy)
                                             .on_press(cx.listener({
                                                 let id = row.id.clone();
                                                 move |me, _, _, cx| {
@@ -489,7 +487,11 @@ impl Channels {
                         card = card.child(note(
                             t,
                             format!(
-                                concat!("{} waiting for delivery · ", env!("COMMAND_NAME"), " host alerts {}"),
+                                concat!(
+                                    "{} waiting for delivery · ",
+                                    env!("COMMAND_NAME"),
+                                    " host alerts {}"
+                                ),
                                 row.pending, row.name
                             ),
                         ));
@@ -652,10 +654,26 @@ impl Render for Channels {
                     .children(rows.iter().enumerate().filter(|(_,r)|r.worker).map(|(i,r)|self.sender(t,i,r,options,cx)));
             }
         }
-        root.child(section(t, Some("Messaging apps"), vec![
-            setting(t, "channels-messages", "Apple Messages", None, note(t, "Coming later")),
-            setting(t, "channels-bots", "Slack, Telegram and Discord", None, note(t, "Coming later")),
-        ]))
+        root.child(section(
+            t,
+            Some("Messaging apps"),
+            vec![
+                setting(
+                    t,
+                    "channels-messages",
+                    "Apple Messages",
+                    None,
+                    note(t, "Coming later"),
+                ),
+                setting(
+                    t,
+                    "channels-bots",
+                    "Slack, Telegram and Discord",
+                    None,
+                    note(t, "Coming later"),
+                ),
+            ],
+        ))
         .into_any_element()
     }
 }

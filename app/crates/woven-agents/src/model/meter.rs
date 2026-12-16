@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use super::{Delta, Failure};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Notice {

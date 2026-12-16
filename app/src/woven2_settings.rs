@@ -12,11 +12,12 @@ use woven_agents::tier::Tier;
 use woven_ui::field::{Effort, ModelChoice};
 use woven_ui::model::{ActivityEntry, SiteGrant, SpaceSummary, SurfaceStyle};
 use woven_ui::settings::{
-    AboutInfo, ActivityClear, ActivityExport, ActivityLog, AddressPill, AppStarts, ArchiveAfter, CloseAgentTabs, Change, Choice, HookRow, LinkRule, ListedSite,
-    NOT_RUN, Notify, PageZoom, Pref, Preferences, Profile, ProfilePrefs, Provider, ReleaseTrack,
-    Request, SearchEngines, Secret, SettingsHost, SettingsRoom, SettingsState, SettingsView,
+    AboutInfo, ActivityClear, ActivityExport, ActivityLog, AddressPill, AppStarts, ArchiveAfter,
+    Change, Choice, CloseAgentTabs, HookRow, LinkRule, ListedSite, NOT_RUN, Notify, PageZoom, Pref,
+    Preferences, Profile, ProfilePrefs, Provider, ReleaseTrack, Request, SearchEngines, Secret,
+    SectionOrder, SettingsHost, SettingsRoom, SettingsState, SettingsView, Sidebar, SiteList,
+    SiteLists, StartMode, Startup, TabCycle, TabEdge, TabLayout, TaskDensity, TaskOrder,
     UpdateAction, UpdateInfo,
-    Sidebar, SiteList, SiteLists, Startup, TaskOrder, TaskDensity, TabCycle, TabEdge, TabLayout, SectionOrder, StartMode,
 };
 
 use crate::account::{self, Status};
@@ -35,10 +36,14 @@ pub const ACTIVITY_SHOWN: usize = woven_ui::settings::ACTIVITY_PAGE;
 
 const PREFS_FILE: &str = "ui2-settings";
 
-const AGENT_SECONDS: [(CloseAgentTabs,f64);7]=[
-    (CloseAgentTabs::M5,300.),(CloseAgentTabs::M10,600.),(CloseAgentTabs::M15,900.),
-    (CloseAgentTabs::M30,1800.),(CloseAgentTabs::H1,3600.),(CloseAgentTabs::H2,7200.),
-    (CloseAgentTabs::Never,0.),
+const AGENT_SECONDS: [(CloseAgentTabs, f64); 7] = [
+    (CloseAgentTabs::M5, 300.),
+    (CloseAgentTabs::M10, 600.),
+    (CloseAgentTabs::M15, 900.),
+    (CloseAgentTabs::M30, 1800.),
+    (CloseAgentTabs::H1, 3600.),
+    (CloseAgentTabs::H2, 7200.),
+    (CloseAgentTabs::Never, 0.),
 ];
 const ARCHIVE_SECONDS: [(ArchiveAfter, f64); 5] = [
     (ArchiveAfter::Hours12, 12. * 3600.),
@@ -91,21 +96,48 @@ pub trait AppHost {
     fn choose_downloads(&self, cx: &mut App);
     fn run(&self, command: Command, cx: &mut App);
     fn reset_shortcuts(&self, cx: &mut App);
-    fn extension_shortcuts(&self,_cx:&App)->Vec<(String,String)>{Vec::new()}
-    fn extension_status(&self, _space: u64, _id: &str, _cx: &App) -> Option<crate::shell::ExtensionStatus> { None }
-    fn apply_shortcuts(&self,_keys:&crate::shell::UserKeys,_cx:&mut App)->bool{false}
+    fn extension_shortcuts(&self, _cx: &App) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    fn extension_status(
+        &self,
+        _space: u64,
+        _id: &str,
+        _cx: &App,
+    ) -> Option<crate::shell::ExtensionStatus> {
+        None
+    }
+    fn apply_shortcuts(&self, _keys: &crate::shell::UserKeys, _cx: &mut App) -> bool {
+        false
+    }
     fn is_default_browser(&self) -> bool;
     fn make_default_browser(&self);
     fn front_space(&self, cx: &App) -> u64;
-    fn personal_profile(&self,_cx:&App)->Option<u64>{None}
-    fn vault_origin(&self,_cx:&App)->Option<String>{None}
-    fn selection_actions(&self,_text:bool,_modifier:u8){}
-    fn page_selection_available(&self) -> bool { cfg!(target_os="macos") }
-    fn archive_keeps_edits(&self) -> bool { false }
-    fn lasso(&self,_cx:&mut App)->Result<(),&'static str>{Err("Open a regular web page first.")}
-    fn mini_shortcut(&self,_kind:u8)->bool{false}
-    fn mini_popup(&self,_cx:&mut App)->Result<(),&'static str>{Err("Open a regular browser window first.")}
-    fn library_task(&self,_space:u64,_launch:shell::ask::Launch,_cx:&mut App)->bool{false}
+    fn personal_profile(&self, _cx: &App) -> Option<u64> {
+        None
+    }
+    fn vault_origin(&self, _cx: &App) -> Option<String> {
+        None
+    }
+    fn selection_actions(&self, _text: bool, _modifier: u8) {}
+    fn page_selection_available(&self) -> bool {
+        cfg!(target_os = "macos")
+    }
+    fn archive_keeps_edits(&self) -> bool {
+        false
+    }
+    fn lasso(&self, _cx: &mut App) -> Result<(), &'static str> {
+        Err("Open a regular web page first.")
+    }
+    fn mini_shortcut(&self, _kind: u8) -> bool {
+        false
+    }
+    fn mini_popup(&self, _cx: &mut App) -> Result<(), &'static str> {
+        Err("Open a regular browser window first.")
+    }
+    fn library_task(&self, _space: u64, _launch: shell::ask::Launch, _cx: &mut App) -> bool {
+        false
+    }
     fn kept_room(&self) -> Option<SettingsRoom> {
         None
     }
@@ -216,12 +248,12 @@ impl Default for Ui2Prefs {
 impl Global for Ui2Prefs {}
 
 impl Ui2Prefs {
-    pub fn restore_toolbar(&mut self){
-        let defaults=Self::default();
-        self.toolbar_passwords=defaults.toolbar_passwords;
-        self.toolbar_extensions=defaults.toolbar_extensions;
-        self.toolbar_downloads=defaults.toolbar_downloads;
-        self.toolbar_ask=defaults.toolbar_ask;
+    pub fn restore_toolbar(&mut self) {
+        let defaults = Self::default();
+        self.toolbar_passwords = defaults.toolbar_passwords;
+        self.toolbar_extensions = defaults.toolbar_extensions;
+        self.toolbar_downloads = defaults.toolbar_downloads;
+        self.toolbar_ask = defaults.toolbar_ask;
     }
     pub fn to_text(&self) -> String {
         [
@@ -274,7 +306,9 @@ impl Ui2Prefs {
                 "show-full-url" => prefs.show_full_url = value == "on",
                 "show-capture-menu" => prefs.show_capture_menu = value == "on",
                 "task-order" => prefs.task_order = labelled(value).unwrap_or(prefs.task_order),
-                "task-density" => prefs.task_density = labelled(value).unwrap_or(prefs.task_density),
+                "task-density" => {
+                    prefs.task_density = labelled(value).unwrap_or(prefs.task_density)
+                }
                 "show-pins" => prefs.show_pins = value == "on",
                 "shrink-tabs" => prefs.shrink_tabs = value == "on",
                 "tab-preview" => prefs.tab_preview = value == "on",
@@ -427,7 +461,7 @@ pub struct Live {
     pub warn_before_quitting: bool,
     pub ask_where_to_save: bool,
     pub archive_after: f64,
-    pub close_agent_tabs:f64,
+    pub close_agent_tabs: f64,
     pub unload_idle_tabs: bool,
     pub restore_pinned_urls: Option<bool>,
     pub page_zoom: f64,
@@ -472,7 +506,7 @@ impl Default for Live {
             warn_before_quitting: prefs.ask_before_quitting,
             ask_where_to_save: prefs.ask_where_to_save,
             archive_after: 12. * 3600.,
-            close_agent_tabs:900.,
+            close_agent_tabs: 900.,
             unload_idle_tabs: prefs.unload_idle_tabs,
             restore_pinned_urls: prefs.restore_pinned_urls,
             page_zoom: 1.,
@@ -564,16 +598,24 @@ fn nudge(notify: Notify) -> Nudge {
     }
 }
 
-fn profile_search(profile:u64, current:&str, list:&str) -> SearchEngines {
-    let mut choices=Vec::new();
-    let mut selected=None;
+fn profile_search(profile: u64, current: &str, list: &str) -> SearchEngines {
+    let mut choices = Vec::new();
+    let mut selected = None;
     let mut keys = std::collections::HashSet::new();
-    for (keyword,name) in list.lines().filter_map(|s|s.split_once('\t')) {
-        if keyword.is_empty() || name.trim().is_empty() || !keys.insert(keyword) { continue; }
-        if keyword==current { selected=Some(choices.len()); }
+    for (keyword, name) in list.lines().filter_map(|s| s.split_once('\t')) {
+        if keyword.is_empty() || name.trim().is_empty() || !keys.insert(keyword) {
+            continue;
+        }
+        if keyword == current {
+            selected = Some(choices.len());
+        }
         choices.push((Arc::from(keyword), Arc::from(name)));
     }
-    SearchEngines{profile, selected, choices}
+    SearchEngines {
+        profile,
+        selected,
+        choices,
+    }
 }
 
 pub fn activity_entry(activity: &agents::Activity, name: &str, now: SystemTime) -> ActivityEntry {
@@ -678,7 +720,7 @@ pub fn build_settings_snapshot(live: &Live) -> SettingsState {
         ask_before_quitting: live.warn_before_quitting,
         ask_where_to_save: live.ask_where_to_save,
         archive_after: archive_choice(live.archive_after),
-        close_agent_tabs:nearest(&AGENT_SECONDS,live.close_agent_tabs),
+        close_agent_tabs: nearest(&AGENT_SECONDS, live.close_agent_tabs),
         unload_idle_tabs: live.unload_idle_tabs,
         restore_pinned_urls: live.restore_pinned_urls,
         page_zoom: nearest(&ZOOM_FACTORS, live.page_zoom),
@@ -1000,7 +1042,12 @@ fn pref_effect(pref: Pref, state: &SettingsState) -> Effect {
         }
         Pref::Startup => core(CoreSwitch::RestoreWindows, p.startup == Startup::Restore),
         Pref::ArchiveAfter => Effect::ArchiveAfter(archive_seconds(p.archive_after)),
-        Pref::CloseAgentTabs=>Effect::CloseAgentTabs(AGENT_SECONDS.iter().find(|(k,_)|*k==p.close_agent_tabs).map_or(900.,|(_,s)|*s)),
+        Pref::CloseAgentTabs => Effect::CloseAgentTabs(
+            AGENT_SECONDS
+                .iter()
+                .find(|(k, _)| *k == p.close_agent_tabs)
+                .map_or(900., |(_, s)| *s),
+        ),
         Pref::LinksFromApps => Effect::LinkDestination(p.links_from_apps),
         Pref::PageZoom => Effect::PageZoom(zoom_factor(p.page_zoom)),
         Pref::Theme => Effect::Appearance(appearance_code(p.theme)),
@@ -1095,7 +1142,9 @@ fn request_effect(pref: Pref) -> Effect {
         Pref::SiteStorage => Effect::Tab(SITE_STORAGE),
         Pref::ClearData => Effect::Tab(CLEAR_DATA),
         Pref::ManagePasswords => Effect::Tab(PASSWORDS),
-        Pref::SearchEngine | Pref::ManageSearchEngines => Effect::Shell(Command::SiteSearchSettings),
+        Pref::SearchEngine | Pref::ManageSearchEngines => {
+            Effect::Shell(Command::SiteSearchSettings)
+        }
         Pref::ManagePasskeys => Effect::Tab(PASSKEYS),
         Pref::Licences => Effect::Tab(CREDITS),
         Pref::Downloads => Effect::ChooseDownloads,
@@ -1183,14 +1232,20 @@ fn profile_ids() -> Vec<(u64, String)> {
 }
 
 fn profile_id(name: &str) -> Option<u64> {
-    let mut matches=profile_ids().into_iter().filter(|(_, other)|other==name);
-    let (id, _)=matches.next()?;
+    let mut matches = profile_ids().into_iter().filter(|(_, other)| other == name);
+    let (id, _) = matches.next()?;
     matches.next().is_none().then_some(id)
 }
 
 fn live_search(profile: u64) -> SearchEngines {
-    if profile==0 {return SearchEngines::default();}
-    profile_search(profile, &bc_safe::profile_search_engine(profile), &bc_safe::profile_search_engines(profile))
+    if profile == 0 {
+        return SearchEngines::default();
+    }
+    profile_search(
+        profile,
+        &bc_safe::profile_search_engine(profile),
+        &bc_safe::profile_search_engines(profile),
+    )
 }
 
 pub fn plain_sites(lines: &str) -> Vec<ListedSite> {
@@ -1430,7 +1485,12 @@ pub fn gather(services: &Services, cx: &App) -> Live {
             .unwrap_or_default()
             .into(),
         nightly: followed.unwrap_or(updates::built(cx)) == Track::Nightly,
-        updates: update_info(updates::updater(cx), &updates::stage(cx), followed, automatic),
+        updates: update_info(
+            updates::updater(cx),
+            &updates::stage(cx),
+            followed,
+            automatic,
+        ),
         archive_keeps_edits: app.archive_keeps_edits(),
         document_bound_sign_in: agents::global(cx)
             .is_some_and(|agents| agents.read(cx).document_bound_sign_in()),
@@ -1442,8 +1502,12 @@ pub fn gather(services: &Services, cx: &App) -> Live {
         restore_windows: bc_safe::restore_windows(),
         warn_before_quitting: bc_safe::warn_before_quitting(),
         ask_where_to_save: bc_safe::ask_where_to_save(),
-        archive_after: if front_profile!=0{bc_safe::profile_archive_after(front_profile)}else{bc_safe::archive_after()},
-        close_agent_tabs:bc_safe::agent_tabs_close_after(),
+        archive_after: if front_profile != 0 {
+            bc_safe::profile_archive_after(front_profile)
+        } else {
+            bc_safe::archive_after()
+        },
+        close_agent_tabs: bc_safe::agent_tabs_close_after(),
         unload_idle_tabs: bc_safe::unload_idle_tabs(),
         restore_pinned_urls: services.app.restore_pinned_urls(),
         page_zoom: bc_safe::page_zoom(),
@@ -1581,21 +1645,33 @@ fn run(effect: Effect, services: &Services, cx: &mut App) {
         }
         Effect::Core(switch, on) => set_core(switch, on),
         Effect::ArchiveAfter(seconds) => {
-            let profile=bc_safe::space_profile(services.app.front_space(cx));
-            if profile==0||!bc_safe::profile_set_archive_after(profile,seconds){
-                crate::toast::show("Open a regular profile to change inactive tabs.",None,std::time::Duration::from_secs(3),cx);
+            let profile = bc_safe::space_profile(services.app.front_space(cx));
+            if profile == 0 || !bc_safe::profile_set_archive_after(profile, seconds) {
+                crate::toast::show(
+                    "Open a regular profile to change inactive tabs.",
+                    None,
+                    std::time::Duration::from_secs(3),
+                    cx,
+                );
             }
         }
-        Effect::CloseAgentTabs(seconds)=>bc_safe::set_agent_tabs_close_after(seconds),
+        Effect::CloseAgentTabs(seconds) => bc_safe::set_agent_tabs_close_after(seconds),
         Effect::PageZoom(factor) => bc_safe::set_page_zoom(factor),
         Effect::Appearance(code) => {
             bc_safe::set_appearance(code);
             services.app.appearance_changed(cx);
         }
         Effect::SearchEngine(profile, keyword) => {
-            if profile==0 || bc_safe::space_profile(services.app.front_space(cx))!=profile ||
-                bc_safe::profile_set_search_engine(profile, &keyword)!=Some(true) {
-                crate::toast::show("That search engine is unavailable in this profile. Choose another or open Manage search engines.",None,std::time::Duration::from_secs(4),cx);
+            if profile == 0
+                || bc_safe::space_profile(services.app.front_space(cx)) != profile
+                || bc_safe::profile_set_search_engine(profile, &keyword) != Some(true)
+            {
+                crate::toast::show(
+                    "That search engine is unavailable in this profile. Choose another or open Manage search engines.",
+                    None,
+                    std::time::Duration::from_secs(4),
+                    cx,
+                );
                 refresh_window(services, cx);
             }
         }
@@ -1616,16 +1692,16 @@ fn run(effect: Effect, services: &Services, cx: &mut App) {
         Effect::Follow(track) => updates::follow(track, cx),
         Effect::Update(action) => updates::act(action, cx),
         Effect::SignIn => {
-            let state=account::synced(cx);
-            if state.status!=Status::SignedOut {
-                sign_out(&services.account,cx);
-            }else if devices::configured(&state){
+            let state = account::synced(cx);
+            if state.status != Status::SignedOut {
+                sign_out(&services.account, cx);
+            } else if devices::configured(&state) {
                 services.account.sign_in();
             }
         }
-        Effect::SignOut => sign_out(&services.account,cx),
-        Effect::RecoveryWords => copy_recovery_words(&services.account,cx),
-        Effect::DeleteAccount => delete_account(&services.account,cx),
+        Effect::SignOut => sign_out(&services.account, cx),
+        Effect::RecoveryWords => copy_recovery_words(&services.account, cx),
+        Effect::DeleteAccount => delete_account(&services.account, cx),
         Effect::MakeDefault => services.app.make_default_browser(),
         Effect::LinkRules(rows) => {
             let host = &services.link_rules;
@@ -1635,7 +1711,8 @@ fn run(effect: Effect, services: &Services, cx: &mut App) {
         }
         Effect::LinkDestination(target) => {
             let host = &services.link_rules;
-            if target == link_rules::FRONT || (target == link_rules::LITTLE && host.little_windows())
+            if target == link_rules::FRONT
+                || (target == link_rules::LITTLE && host.little_windows())
                 || host.spaces().iter().any(|(id, _)| *id == target)
             {
                 let mut rules = host.rules();
@@ -1647,29 +1724,33 @@ fn run(effect: Effect, services: &Services, cx: &mut App) {
         }
         Effect::Open(url) => open_url(url, cx),
         Effect::Tab(url) => {
-            let app=services.app.clone();
+            let app = services.app.clone();
             close_settings_window(cx);
-            cx.defer(move|cx|app.open_tab(url,cx));
+            cx.defer(move |cx| app.open_tab(url, cx));
         }
         Effect::ChooseDownloads => services.app.choose_downloads(cx),
         Effect::Shell(command) => {
-            let app=services.app.clone();
+            let app = services.app.clone();
             close_settings_window(cx);
-            cx.defer(move|cx|app.run(command,cx));
+            cx.defer(move |cx| app.run(command, cx));
         }
         Effect::ResetShortcuts => services.app.reset_shortcuts(cx),
         Effect::ResetToolbar => {
-            let mut prefs=ui2_prefs(cx);
+            let mut prefs = ui2_prefs(cx);
             prefs.restore_toolbar();
-            save_ui2_prefs(prefs,cx);
+            save_ui2_prefs(prefs, cx);
         }
         Effect::Room(room) => show_room(room, cx),
         Effect::OpenModels => show_room(SettingsRoom::Providers, cx),
         Effect::Connect(provider) => connect(&provider, cx),
         Effect::CopyConfig => copy_config(cx),
-        Effect::InstallCli => show_room(SettingsRoom::BrowsingDev,cx),
+        Effect::InstallCli => show_room(SettingsRoom::BrowsingDev, cx),
         Effect::DeleteProfile(name) => match profile_id(&name) {
-            Some(id) => run(Effect::Shell(Command::DeleteProfile(Some(id))), services, cx),
+            Some(id) => run(
+                Effect::Shell(Command::DeleteProfile(Some(id))),
+                services,
+                cx,
+            ),
             None => log!("browser: ui2 settings: no profile named {name}"),
         },
         Effect::Scope(profile) => log!("browser: ui2 settings for profile {profile}"),
@@ -1697,7 +1778,12 @@ fn confirm(
     };
     cx.defer(move |cx| {
         _ = target.update(cx, |_, window, cx| {
-            let Some(settings) = cx.try_global::<SettingsWindow>().filter(|s| s.window == target) else {return};
+            let Some(settings) = cx
+                .try_global::<SettingsWindow>()
+                .filter(|s| s.window == target)
+            else {
+                return;
+            };
             let prompt = match settings.prompt.clone() {
                 Some(prompt) => prompt,
                 None => {
@@ -1714,20 +1800,25 @@ fn confirm(
                             dialog::give_back(&prompt, &view.focus_handle(cx), window, cx);
                         }
                         visible = showing;
-                    }).detach();
+                    })
+                    .detach();
                     cx.global_mut::<SettingsWindow>().prompt = Some(prompt.clone());
                     prompt
                 }
             };
-            dialog::ask_in(&prompt, message, detail, action, on_return, confirmed, window, cx);
+            dialog::ask_in(
+                &prompt, message, detail, action, on_return, confirmed, window, cx,
+            );
         });
     });
 }
 
 fn sign_out(host: &Rc<dyn account::Host>, cx: &mut App) {
     let host = host.clone();
-    let shown=account::synced(cx);
-    if shown.status==Status::SignedOut{return;}
+    let shown = account::synced(cx);
+    if shown.status == Status::SignedOut {
+        return;
+    }
     confirm(
         format!("Disconnect from {}?", shown.server),
         "Sync stops on this device. Your local data stays here. Save your recovery words before disconnecting your last device.".into(),
@@ -1740,9 +1831,11 @@ fn sign_out(host: &Rc<dyn account::Host>, cx: &mut App) {
 
 fn copy_recovery_words(host: &Rc<dyn account::Host>, cx: &mut App) {
     let host = host.clone();
-    let shown=account::synced(cx);
-    if !matches!(shown.status,Status::FirstDevice|Status::On){return;}
-    let first=shown.status==Status::FirstDevice;
+    let shown = account::synced(cx);
+    if !matches!(shown.status, Status::FirstDevice | Status::On) {
+        return;
+    }
+    let first = shown.status == Status::FirstDevice;
     confirm(
         if first {"Start encrypted sync and copy the recovery words?"}else{"Copy your recovery words?"}.into(),
         concat!("Anyone with the words can read your synced data, including passwords. Save them securely. ", env!("PRODUCT_TITLE"), " clears its copy from the clipboard after 90 seconds.").into(),
@@ -1762,8 +1855,10 @@ fn copy_recovery_words(host: &Rc<dyn account::Host>, cx: &mut App) {
 
 fn delete_account(host: &Rc<dyn account::Host>, cx: &mut App) {
     let host = host.clone();
-    let shown=account::synced(cx);
-    if shown.status!=Status::On{return;}
+    let shown = account::synced(cx);
+    if shown.status != Status::On {
+        return;
+    }
     confirm(
         format!("Delete the sync account {} from {}?",shown.email,shown.server),
         "This deletes the account, its synced data and its devices from the server. This browser keeps its Spaces, pinned tabs and passwords.".into(),
@@ -1855,47 +1950,50 @@ fn copy_config(cx: &mut App) {
     }
 }
 
+mod lock;
 pub(crate) mod panels;
 pub mod profiles;
-mod utility;
 pub(crate) mod rules;
 mod shortcuts;
-mod lock;
-mod vault;
 mod timeline;
+mod utility;
+mod vault;
 pub(crate) use timeline::review_ocr;
-mod quick;
-mod library;
-mod connectors;
-mod devices;
 mod activity;
-pub mod languages;
 pub mod blocker;
-mod diagnostics;
+mod connectors;
 mod developer;
+mod devices;
+mod diagnostics;
+pub mod languages;
+mod library;
 mod peers;
+mod quick;
 
 pub use activity::{ACTIVITY_EXPORT, inspect_task_activity};
 pub use diagnostics::{DIAGNOSTICS_EXPORT, RuntimeEvent, Section as DiagnosticsSection};
 
-pub fn select_diagnostics(section: DiagnosticsSection, cx:&mut App) {
-    if let Some(view) = cx.try_global::<SettingsWindow>().and_then(|s|s.diagnostics.upgrade()) {
-        view.update(cx, |v,cx|v.select(section,cx));
+pub fn select_diagnostics(section: DiagnosticsSection, cx: &mut App) {
+    if let Some(view) = cx
+        .try_global::<SettingsWindow>()
+        .and_then(|s| s.diagnostics.upgrade())
+    {
+        view.update(cx, |v, cx| v.select(section, cx));
     }
 }
 
 struct Glue {
-    channels:gpui::Entity<peers::Channels>,
-    developer:gpui::Entity<developer::Developers>,
-    devices:gpui::Entity<devices::Devices>,
-    connectors:gpui::Entity<connectors::Manager>,
-    shortcuts:gpui::Entity<shortcuts::Editor>,
-    quick:gpui::Entity<quick::Editor>,
-    timeline:gpui::Entity<timeline::Timeline>,
-    vault:gpui::Entity<vault::VaultView>,
-    library:std::collections::HashMap<SettingsRoom,gpui::Entity<library::LibraryView>>,
-    models:gpui::Entity<panels::Models>,
-    utilities:std::collections::HashMap<SettingsRoom,gpui::Entity<utility::Utility>>,
+    channels: gpui::Entity<peers::Channels>,
+    developer: gpui::Entity<developer::Developers>,
+    devices: gpui::Entity<devices::Devices>,
+    connectors: gpui::Entity<connectors::Manager>,
+    shortcuts: gpui::Entity<shortcuts::Editor>,
+    quick: gpui::Entity<quick::Editor>,
+    timeline: gpui::Entity<timeline::Timeline>,
+    vault: gpui::Entity<vault::VaultView>,
+    library: std::collections::HashMap<SettingsRoom, gpui::Entity<library::LibraryView>>,
+    models: gpui::Entity<panels::Models>,
+    utilities: std::collections::HashMap<SettingsRoom, gpui::Entity<utility::Utility>>,
     languages: gpui::Entity<languages::Languages>,
     blocker: gpui::Entity<blocker::Blocker>,
     diagnostics: gpui::Entity<diagnostics::Diagnostics>,
@@ -1907,52 +2005,95 @@ impl SettingsHost for Glue {
         dialog::cover(cx.try_global::<SettingsWindow>()?.prompt.as_ref()?, cx)
     }
 
-    fn panel(&self,room: SettingsRoom,_cx:&App)->Option<gpui::AnyElement>{
-        match room{
-            SettingsRoom::Channels=>Some(self.channels.clone().into_any_element()),
-            SettingsRoom::BrowsingDev=>Some(self.developer.clone().into_any_element()),
-            SettingsRoom::SyncAccount=>Some(self.devices.clone().into_any_element()),
-            SettingsRoom::Shortcuts=>Some(self.shortcuts.clone().into_any_element()),
-            SettingsRoom::Mcps=>Some(self.connectors.clone().into_any_element()),
-            SettingsRoom::Lasso=>Some(self.quick.clone().into_any_element()),
-            SettingsRoom::Context=>Some(self.timeline.clone().into_any_element()),
-            SettingsRoom::Vault=>Some(self.vault.clone().into_any_element()),
-            SettingsRoom::Providers=>Some(self.models.clone().into_any_element()),
+    fn panel(&self, room: SettingsRoom, _cx: &App) -> Option<gpui::AnyElement> {
+        match room {
+            SettingsRoom::Channels => Some(self.channels.clone().into_any_element()),
+            SettingsRoom::BrowsingDev => Some(self.developer.clone().into_any_element()),
+            SettingsRoom::SyncAccount => Some(self.devices.clone().into_any_element()),
+            SettingsRoom::Shortcuts => Some(self.shortcuts.clone().into_any_element()),
+            SettingsRoom::Mcps => Some(self.connectors.clone().into_any_element()),
+            SettingsRoom::Lasso => Some(self.quick.clone().into_any_element()),
+            SettingsRoom::Context => Some(self.timeline.clone().into_any_element()),
+            SettingsRoom::Vault => Some(self.vault.clone().into_any_element()),
+            SettingsRoom::Providers => Some(self.models.clone().into_any_element()),
             SettingsRoom::Languages => Some(self.languages.clone().into_any_element()),
             SettingsRoom::Blocker => Some(self.blocker.clone().into_any_element()),
             SettingsRoom::Diagnostics => Some(self.diagnostics.clone().into_any_element()),
-            _=>self.utilities.get(&room).map(|view|view.clone().into_any_element()).or_else(||self.library.get(&room).map(|view|view.clone().into_any_element())),
+            _ => self
+                .utilities
+                .get(&room)
+                .map(|view| view.clone().into_any_element())
+                .or_else(|| {
+                    self.library
+                        .get(&room)
+                        .map(|view| view.clone().into_any_element())
+                }),
         }
     }
-    fn editing(&self,window:&gpui::Window,cx:&App)->bool{
-        woven_text_input::typing_in(window,cx)
+    fn editing(&self, window: &gpui::Window, cx: &App) -> bool {
+        woven_text_input::typing_in(window, cx)
     }
-    fn search_terms(&self,room:SettingsRoom)->&'static str{
-        match room{
-            SettingsRoom::Channels=>"personal assistant sender channels private pairing remote hosts alerts roles worker Apple Messages Slack Telegram Discord",
-            SettingsRoom::BrowsingDev=>"developers local client browser command terminal cli mcp history grant timeline memory memories skills read only",
-            SettingsRoom::Providers=>"models providers account claude openai gemini anthropic api key connection local server ollama lm studio self hosted commands sandbox runner trust terminal cli antigravity agy",
-            SettingsRoom::Shortcuts=>"hotkey keyboard shortcuts key bindings remap conflicts command keys",
-            SettingsRoom::Vault=>"encrypted vault item verification codes secure notes api key login authenticator passphrase weak reused check passwords backup restore import export recovery rotate",
-            SettingsRoom::Context=>"context awareness local timeline recall visit history retention storage encryption page text pause summary summarize review search queries lasso text recognition ocr",
-            SettingsRoom::SpacesProfiles=>"tidy tabs groups rules sort site organization profiles rename icon color move switch",
-            SettingsRoom::Mini=>"mini popup shortcut quick task window global option space",
-            SettingsRoom::Lasso=>"lasso selection copy shortcut image text prompt modifier translate",
-            SettingsRoom::Usage=>"csv tokens price costs model estimate requests budget daily spending limit",
-            SettingsRoom::Capabilities=>"skills instructions customization import system",
-            SettingsRoom::Integration=>"integration this mac computer use password managers extensions bitwarden 1password icloud apple passwords keepassxc messages",
-            SettingsRoom::Mcps=>"connectors servers tools model context protocol mcp command remote figma granola blender",
-            SettingsRoom::Projects=>"workspace tasks routines folders instructions",
-            SettingsRoom::Memories=>"memory knowledge markdown notes search recall history linked folder obsidian index sources letta gbrain supermemory local namespace",
-            SettingsRoom::Routines=>"schedules tasks prompts automation run",
-            SettingsRoom::Permissions=>"folder access read edit view tool rules allow ask deny approve request",
-            SettingsRoom::Notifications=>"sound tasks sites",
-            SettingsRoom::SyncAccount=>concat!(env!("PRODUCT_TITLE"), " account sign in login log in self hosted sync server devices pair revoke disconnect recovery words encrypted"),
-            SettingsRoom::Languages => "languages language website accept order translate translation translate into interface locale",
-            SettingsRoom::About => "version chromium check for updates release channel automatic updates",
+    fn search_terms(&self, room: SettingsRoom) -> &'static str {
+        match room {
+            SettingsRoom::Channels => {
+                "personal assistant sender channels private pairing remote hosts alerts roles worker Apple Messages Slack Telegram Discord"
+            }
+            SettingsRoom::BrowsingDev => {
+                "developers local client browser command terminal cli mcp history grant timeline memory memories skills read only"
+            }
+            SettingsRoom::Providers => {
+                "models providers account claude openai gemini anthropic api key connection local server ollama lm studio self hosted commands sandbox runner trust terminal cli antigravity agy"
+            }
+            SettingsRoom::Shortcuts => {
+                "hotkey keyboard shortcuts key bindings remap conflicts command keys"
+            }
+            SettingsRoom::Vault => {
+                "encrypted vault item verification codes secure notes api key login authenticator passphrase weak reused check passwords backup restore import export recovery rotate"
+            }
+            SettingsRoom::Context => {
+                "context awareness local timeline recall visit history retention storage encryption page text pause summary summarize review search queries lasso text recognition ocr"
+            }
+            SettingsRoom::SpacesProfiles => {
+                "tidy tabs groups rules sort site organization profiles rename icon color move switch"
+            }
+            SettingsRoom::Mini => "mini popup shortcut quick task window global option space",
+            SettingsRoom::Lasso => {
+                "lasso selection copy shortcut image text prompt modifier translate"
+            }
+            SettingsRoom::Usage => {
+                "csv tokens price costs model estimate requests budget daily spending limit"
+            }
+            SettingsRoom::Capabilities => "skills instructions customization import system",
+            SettingsRoom::Integration => {
+                "integration this mac computer use password managers extensions bitwarden 1password icloud apple passwords keepassxc messages"
+            }
+            SettingsRoom::Mcps => {
+                "connectors servers tools model context protocol mcp command remote figma granola blender"
+            }
+            SettingsRoom::Projects => "workspace tasks routines folders instructions",
+            SettingsRoom::Memories => {
+                "memory knowledge markdown notes search recall history linked folder obsidian index sources letta gbrain supermemory local namespace"
+            }
+            SettingsRoom::Routines => "schedules tasks prompts automation run",
+            SettingsRoom::Permissions => {
+                "folder access read edit view tool rules allow ask deny approve request"
+            }
+            SettingsRoom::Notifications => "sound tasks sites",
+            SettingsRoom::SyncAccount => concat!(
+                env!("PRODUCT_TITLE"),
+                " account sign in login log in self hosted sync server devices pair revoke disconnect recovery words encrypted"
+            ),
+            SettingsRoom::Languages => {
+                "languages language website accept order translate translation translate into interface locale"
+            }
+            SettingsRoom::About => {
+                "version chromium check for updates release channel automatic updates"
+            }
             SettingsRoom::Diagnostics => diagnostics::SEARCH_TERMS,
-            SettingsRoom::Blocker => "content blocker ad block filter lists ublock custom filters rules test unsupported cache reset site exceptions sites that show ads",
-            _=>"",
+            SettingsRoom::Blocker => {
+                "content blocker ad block filter lists ublock custom filters rules test unsupported cache reset site exceptions sites that show ads"
+            }
+            _ => "",
         }
     }
     fn changed(&self, change: &Change, state: &SettingsState, cx: &mut App) {
@@ -1964,58 +2105,80 @@ impl SettingsHost for Glue {
     }
 }
 
-pub fn inspect_project(space:u64,id:Option<&str>,cx:&mut App){
-    if let Some(view)=cx.try_global::<SettingsWindow>().and_then(|s|s.projects.upgrade()){
-        view.update(cx,|v,cx|v.jump(space,id,cx));
+pub fn inspect_project(space: u64, id: Option<&str>, cx: &mut App) {
+    if let Some(view) = cx
+        .try_global::<SettingsWindow>()
+        .and_then(|s| s.projects.upgrade())
+    {
+        view.update(cx, |v, cx| v.jump(space, id, cx));
     }
 }
 
 struct SettingsWindow {
     prompt: Option<gpui::Entity<dialog::Dialog>>,
     diagnostics: gpui::WeakEntity<diagnostics::Diagnostics>,
-    developer:gpui::WeakEntity<developer::Developers>,
-    channels:gpui::WeakEntity<peers::Channels>,
-    models:gpui::WeakEntity<panels::Models>,
-    devices:gpui::WeakEntity<devices::Devices>,
-    connectors:gpui::WeakEntity<connectors::Manager>,
-    projects:gpui::WeakEntity<library::LibraryView>,
-    memories:gpui::WeakEntity<library::LibraryView>,
-    vault:gpui::WeakEntity<vault::VaultView>,
-    timeline:gpui::WeakEntity<timeline::Timeline>,
+    developer: gpui::WeakEntity<developer::Developers>,
+    channels: gpui::WeakEntity<peers::Channels>,
+    models: gpui::WeakEntity<panels::Models>,
+    devices: gpui::WeakEntity<devices::Devices>,
+    connectors: gpui::WeakEntity<connectors::Manager>,
+    projects: gpui::WeakEntity<library::LibraryView>,
+    memories: gpui::WeakEntity<library::LibraryView>,
+    vault: gpui::WeakEntity<vault::VaultView>,
+    timeline: gpui::WeakEntity<timeline::Timeline>,
     window: WindowHandle<SettingsView>,
     services: Services,
 }
 
 impl Global for SettingsWindow {}
 
-pub fn sync_devices_changed(peers:Vec<account::Device>,cx:&mut App){
-    if let Some(view)=cx.try_global::<SettingsWindow>().and_then(|s|s.devices.upgrade()){
-        view.update(cx,|v,cx|v.receive(peers,cx));
+pub fn sync_devices_changed(peers: Vec<account::Device>, cx: &mut App) {
+    if let Some(view) = cx
+        .try_global::<SettingsWindow>()
+        .and_then(|s| s.devices.upgrade())
+    {
+        view.update(cx, |v, cx| v.receive(peers, cx));
     }
 }
 
-pub fn lock_private_stores(cx:&mut App){
-    #[cfg(any(target_os="linux", target_os="macos"))]
+pub fn lock_private_stores(cx: &mut App) {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     crate::dictation::cancel();
-    #[cfg(target_os="macos")]
+    #[cfg(target_os = "macos")]
     crate::window_picker::cancel();
     shell::ask::mini::lock(cx);
     shell::quick::cancel(cx);
-    if let Some(window)=cx.try_global::<SettingsWindow>(){
-        let memories=window.memories.clone();
-        let channels=window.channels.clone();
-        let devices=window.devices.clone();
-        let (vault,timeline,connectors,models,developer)=(window.vault.clone(),window.timeline.clone(),window.connectors.clone(),window.models.clone(),window.developer.clone());
-        _=memories.update(cx,|v,cx|v.close_memory_forms(true,cx));
-        _=developer.update(cx,|v,cx|v.reset(cx));
-        _=channels.update(cx,|v,cx|v.reset(cx));
-        _=devices.update(cx,|v,cx|v.reset(cx));
-        _=models.update(cx,|v,cx|v.leave(cx));
-        _=connectors.update(cx,|v,cx|v.reset(cx));
-        _=vault.update(cx,|v,cx|v.close(cx));
-        _=timeline.update(cx,|v,cx|v.close(cx));
+    if let Some(window) = cx.try_global::<SettingsWindow>() {
+        let memories = window.memories.clone();
+        let channels = window.channels.clone();
+        let devices = window.devices.clone();
+        let (vault, timeline, connectors, models, developer) = (
+            window.vault.clone(),
+            window.timeline.clone(),
+            window.connectors.clone(),
+            window.models.clone(),
+            window.developer.clone(),
+        );
+        _ = memories.update(cx, |v, cx| v.close_memory_forms(true, cx));
+        _ = developer.update(cx, |v, cx| v.reset(cx));
+        _ = channels.update(cx, |v, cx| v.reset(cx));
+        _ = devices.update(cx, |v, cx| v.reset(cx));
+        _ = models.update(cx, |v, cx| v.leave(cx));
+        _ = connectors.update(cx, |v, cx| v.reset(cx));
+        _ = vault.update(cx, |v, cx| v.close(cx));
+        _ = timeline.update(cx, |v, cx| v.close(cx));
     }
-    if let Some(a)=agents::global(cx){a.update(cx,|a,cx|{a.stop_connectors(cx);a.revoke_local_clients(cx);a.cancel_tool_reviews(cx);a.revoke_runners(cx);a.lock_codex(cx);a.lock_history(cx);a.lock_shares(cx)});}
+    if let Some(a) = agents::global(cx) {
+        a.update(cx, |a, cx| {
+            a.stop_connectors(cx);
+            a.revoke_local_clients(cx);
+            a.cancel_tool_reviews(cx);
+            a.revoke_runners(cx);
+            a.lock_codex(cx);
+            a.lock_history(cx);
+            a.lock_shares(cx)
+        });
+    }
 }
 
 fn refresh(view: &mut SettingsView, services: &Services, cx: &mut Context<SettingsView>) {
@@ -2147,41 +2310,70 @@ pub fn open_settings_window(services: Services, room: Option<SettingsRoom>, cx: 
     let room = room_to_open(room, services.app.kept_room());
     first.open(room);
     let about_line = (room == SettingsRoom::About).then(|| first.version_line());
-    let connectors=cx.new(|cx|connectors::Manager::new(services.clone(),cx));
-    let connectors_ref=connectors.downgrade();
-    let vault=cx.new(|cx|vault::VaultView::new(services.clone(),cx));
-    let timeline=cx.new(|cx|timeline::Timeline::new(services.clone(),cx));
-    let vault_ref=vault.downgrade();
-    let timeline_ref=timeline.downgrade();
-    let shortcuts=cx.new(|cx|shortcuts::Editor::new(services.clone(),cx));
-    let projects=cx.new(|cx|library::LibraryView::new(SettingsRoom::Projects,services.clone(),cx));
-    let project_ref=projects.downgrade();
-    let memories=cx.new(|cx|library::LibraryView::new(SettingsRoom::Memories,services.clone(),cx));
-    let memories_ref=memories.downgrade();
-    let devices=cx.new(|cx|devices::Devices::new(services.account.clone(),cx));
-    let devices_ref=devices.downgrade();
-    let developer=cx.new(|cx|developer::Developers::new(services.clone(),cx));
-    let developer_ref=developer.downgrade();
-    let channels=cx.new(|cx|peers::Channels::new(services.clone(),cx));
-    let channels_ref=channels.downgrade();
+    let connectors = cx.new(|cx| connectors::Manager::new(services.clone(), cx));
+    let connectors_ref = connectors.downgrade();
+    let vault = cx.new(|cx| vault::VaultView::new(services.clone(), cx));
+    let timeline = cx.new(|cx| timeline::Timeline::new(services.clone(), cx));
+    let vault_ref = vault.downgrade();
+    let timeline_ref = timeline.downgrade();
+    let shortcuts = cx.new(|cx| shortcuts::Editor::new(services.clone(), cx));
+    let projects =
+        cx.new(|cx| library::LibraryView::new(SettingsRoom::Projects, services.clone(), cx));
+    let project_ref = projects.downgrade();
+    let memories =
+        cx.new(|cx| library::LibraryView::new(SettingsRoom::Memories, services.clone(), cx));
+    let memories_ref = memories.downgrade();
+    let devices = cx.new(|cx| devices::Devices::new(services.account.clone(), cx));
+    let devices_ref = devices.downgrade();
+    let developer = cx.new(|cx| developer::Developers::new(services.clone(), cx));
+    let developer_ref = developer.downgrade();
+    let channels = cx.new(|cx| peers::Channels::new(services.clone(), cx));
+    let channels_ref = channels.downgrade();
     let languages = cx.new(languages::Languages::new);
     let blocker = cx.new(blocker::Blocker::new);
     let diagnostics = cx.new(diagnostics::Diagnostics::new);
     let diagnostics_ref = diagnostics.downgrade();
     let models = cx.new(panels::Models::new);
-    let models_ref=models.downgrade();
+    let models_ref = models.downgrade();
     let host: Rc<dyn SettingsHost> = Rc::new(Glue {
-        devices:devices.clone(),
-        connectors:connectors.clone(),
-        shortcuts:shortcuts.clone(),
-        quick:cx.new(|cx|quick::Editor::new(services.clone(),cx)),
-        vault:vault.clone(),
-        library:[SettingsRoom::Capabilities,SettingsRoom::Routines].into_iter().map(|room|(room,cx.new(|cx|library::LibraryView::new(room,services.clone(),cx)))).chain([(SettingsRoom::Projects,projects),(SettingsRoom::Memories,memories.clone())]).collect(),
-        timeline:timeline.clone(),
-        models:models.clone(),
-        utilities:[SettingsRoom::Integration,SettingsRoom::SpacesProfiles,SettingsRoom::Usage,SettingsRoom::Permissions,SettingsRoom::Notifications,SettingsRoom::Mini].into_iter().map(|room|(room,cx.new(|cx|utility::Utility::new(room,services.clone(),cx)))).collect(),
-        developer:developer.clone(),
-        channels:channels.clone(),
+        devices: devices.clone(),
+        connectors: connectors.clone(),
+        shortcuts: shortcuts.clone(),
+        quick: cx.new(|cx| quick::Editor::new(services.clone(), cx)),
+        vault: vault.clone(),
+        library: [SettingsRoom::Capabilities, SettingsRoom::Routines]
+            .into_iter()
+            .map(|room| {
+                (
+                    room,
+                    cx.new(|cx| library::LibraryView::new(room, services.clone(), cx)),
+                )
+            })
+            .chain([
+                (SettingsRoom::Projects, projects),
+                (SettingsRoom::Memories, memories.clone()),
+            ])
+            .collect(),
+        timeline: timeline.clone(),
+        models: models.clone(),
+        utilities: [
+            SettingsRoom::Integration,
+            SettingsRoom::SpacesProfiles,
+            SettingsRoom::Usage,
+            SettingsRoom::Permissions,
+            SettingsRoom::Notifications,
+            SettingsRoom::Mini,
+        ]
+        .into_iter()
+        .map(|room| {
+            (
+                room,
+                cx.new(|cx| utility::Utility::new(room, services.clone(), cx)),
+            )
+        })
+        .collect(),
+        developer: developer.clone(),
+        channels: channels.clone(),
         languages: languages.clone(),
         blocker: blocker.clone(),
         diagnostics: diagnostics.clone(),
@@ -2215,15 +2407,16 @@ pub fn open_settings_window(services: Services, room: Option<SettingsRoom>, cx: 
                 cx.observe(&agents, move |view, _, cx| refresh(view, &live, cx))
                     .detach();
             }
-            cx.observe_global::<Ui2Prefs>(|view,cx|{
-                let prefs=ui2_prefs(cx);
-                view.update_state(cx,|state|{
-                    state.prefs.toolbar_passwords=prefs.toolbar_passwords;
-                    state.prefs.toolbar_extensions=prefs.toolbar_extensions;
-                    state.prefs.toolbar_downloads=prefs.toolbar_downloads;
-                    state.prefs.toolbar_ask=prefs.toolbar_ask;
+            cx.observe_global::<Ui2Prefs>(|view, cx| {
+                let prefs = ui2_prefs(cx);
+                view.update_state(cx, |state| {
+                    state.prefs.toolbar_passwords = prefs.toolbar_passwords;
+                    state.prefs.toolbar_extensions = prefs.toolbar_extensions;
+                    state.prefs.toolbar_downloads = prefs.toolbar_downloads;
+                    state.prefs.toolbar_ask = prefs.toolbar_ask;
                 });
-            }).detach();
+            })
+            .detach();
             let live = watched.clone();
             cx.observe_global::<account::Synced>(move |view, cx| refresh(view, &live, cx))
                 .detach();
@@ -2234,43 +2427,63 @@ pub fn open_settings_window(services: Services, room: Option<SettingsRoom>, cx: 
                 .detach();
             let kept = watched.app.clone();
             let kept_room = std::cell::Cell::new(None);
-            let vault_window=vault.clone();
-            let keys_window=shortcuts.clone();
-            let devices_window=devices.clone();
+            let vault_window = vault.clone();
+            let keys_window = shortcuts.clone();
+            let devices_window = devices.clone();
             let blocker_window = blocker.clone();
             let models_window = models.clone();
-            let memory_window=memories.clone();
-            cx.observe_window_activation(window,move|view: &mut SettingsView,window,cx|{
+            let memory_window = memories.clone();
+            cx.observe_window_activation(window, move |view: &mut SettingsView, window, cx| {
                 if window.is_window_active() && view.state().room == SettingsRoom::Blocker {
                     blocker_window.update(cx, |v, cx| v.reload(cx));
                 }
-                if !window.is_window_active(){
-                    memory_window.update(cx,|v,cx|v.close_memory_forms(false,cx));
-                    models_window.update(cx,|v,cx|{v.reset_commands(cx);v.close_portable(false,cx)});
-                    vault_window.update(cx,|v,cx|v.close(cx));
-                    keys_window.update(cx,|v,cx|v.cancel(cx));
-                    devices_window.update(cx,|v,cx|v.reset(cx));
+                if !window.is_window_active() {
+                    memory_window.update(cx, |v, cx| v.close_memory_forms(false, cx));
+                    models_window.update(cx, |v, cx| {
+                        v.reset_commands(cx);
+                        v.close_portable(false, cx)
+                    });
+                    vault_window.update(cx, |v, cx| v.close(cx));
+                    keys_window.update(cx, |v, cx| v.cancel(cx));
+                    devices_window.update(cx, |v, cx| v.reset(cx));
                 }
-            }).detach();
+            })
+            .detach();
             cx.observe(&cx.entity(), move |view: &mut SettingsView, _, cx| {
                 let room = view.state().room;
-                let previous=kept_room.replace(Some(room));
+                let previous = kept_room.replace(Some(room));
                 if previous != Some(room) {
-                    if previous==Some(SettingsRoom::Memories){memories.update(cx,|v,cx|v.close_memory_forms(true,cx));}
-                    if previous==Some(SettingsRoom::SyncAccount){devices.update(cx,|v,cx|v.reset(cx));}
-                    if previous==Some(SettingsRoom::Mcps){connectors.update(cx,|v,cx|v.reset(cx));}
-                    if previous==Some(SettingsRoom::Context){timeline.update(cx,|v,cx|v.close(cx));}
-                    if previous==Some(SettingsRoom::Vault){vault.update(cx,|v,cx|v.close(cx));}
-                    if previous==Some(SettingsRoom::Shortcuts){shortcuts.update(cx,|v,cx|v.cancel(cx));}
-                    if room == SettingsRoom::Providers && let Some(a)=agents::global(cx) {
-                        a.update(cx,|a,_|a.refresh_runner_access());
+                    if previous == Some(SettingsRoom::Memories) {
+                        memories.update(cx, |v, cx| v.close_memory_forms(true, cx));
+                    }
+                    if previous == Some(SettingsRoom::SyncAccount) {
+                        devices.update(cx, |v, cx| v.reset(cx));
+                    }
+                    if previous == Some(SettingsRoom::Mcps) {
+                        connectors.update(cx, |v, cx| v.reset(cx));
+                    }
+                    if previous == Some(SettingsRoom::Context) {
+                        timeline.update(cx, |v, cx| v.close(cx));
+                    }
+                    if previous == Some(SettingsRoom::Vault) {
+                        vault.update(cx, |v, cx| v.close(cx));
+                    }
+                    if previous == Some(SettingsRoom::Shortcuts) {
+                        shortcuts.update(cx, |v, cx| v.cancel(cx));
+                    }
+                    if room == SettingsRoom::Providers
+                        && let Some(a) = agents::global(cx)
+                    {
+                        a.update(cx, |a, _| a.refresh_runner_access());
                     }
                     if previous == Some(SettingsRoom::Providers) {
                         models.update(cx, |v, cx| v.leave(cx));
                     }
-                    if previous == Some(SettingsRoom::Channels){channels.update(cx,|v,cx|v.reset(cx));}
+                    if previous == Some(SettingsRoom::Channels) {
+                        channels.update(cx, |v, cx| v.reset(cx));
+                    }
                     if previous == Some(SettingsRoom::BrowsingDev) {
-                        developer.update(cx,|v,cx|v.reset(cx));
+                        developer.update(cx, |v, cx| v.reset(cx));
                     }
                     if previous == Some(SettingsRoom::Languages) {
                         languages.update(cx, |v, cx| v.reset(cx));
@@ -2301,7 +2514,21 @@ pub fn open_settings_window(services: Services, room: Option<SettingsRoom>, cx: 
     });
     match window {
         Ok(window) => {
-            cx.set_global(SettingsWindow { window, prompt: None, services, diagnostics:diagnostics_ref, developer:developer_ref, channels:channels_ref, models:models_ref, devices:devices_ref, connectors:connectors_ref, projects:project_ref, memories:memories_ref, vault:vault_ref, timeline:timeline_ref });
+            cx.set_global(SettingsWindow {
+                window,
+                prompt: None,
+                services,
+                diagnostics: diagnostics_ref,
+                developer: developer_ref,
+                channels: channels_ref,
+                models: models_ref,
+                devices: devices_ref,
+                connectors: connectors_ref,
+                projects: project_ref,
+                memories: memories_ref,
+                vault: vault_ref,
+                timeline: timeline_ref,
+            });
             log!("browser: ui2 settings opened");
             if let Some(line) = about_line {
                 log!("browser: ui2 settings about {line}");

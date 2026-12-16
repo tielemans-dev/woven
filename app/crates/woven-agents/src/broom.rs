@@ -238,7 +238,11 @@ pub struct Program {
 
 impl Program {
     fn allowed(&self) -> bool {
-        self.boxed || self.trust.as_ref().is_some_and(|approval| approval.allows(crate::runner::Cli::Claude, &self.program))
+        self.boxed
+            || self
+                .trust
+                .as_ref()
+                .is_some_and(|approval| approval.allows(crate::runner::Cli::Claude, &self.program))
     }
 }
 
@@ -290,7 +294,9 @@ impl Run {
         std::fs::write(&instruction, INSTRUCTION).map_err(|_| Failed::NotStarted)?;
         let args = args(&instruction, program.model.as_deref());
         let said = self.run(program, &args, Some(list), deadline, program.boxed)?;
-        if !program.allowed() {return Err(Failed::Ended);}
+        if !program.allowed() {
+            return Err(Failed::Ended);
+        }
         parse(&said, handed).ok_or(Failed::Unread)
     }
 

@@ -275,7 +275,9 @@ pub(crate) unsafe extern "C" fn tab_dialog(
         filled: None,
     });
     match &dialog {
-        Some(_) if browser::title_log::protected(tab) => log!("browser: page {tab} dialog (private step)"),
+        Some(_) if browser::title_log::protected(tab) => {
+            log!("browser: page {tab} dialog (private step)")
+        }
         Some(dialog) => log!(
             "browser: page {tab} dialog {:?} {}",
             dialog.kind,

@@ -7,9 +7,9 @@ pub const A_BOARD: &str = "(a Board)";
 
 #[derive(Default)]
 struct Tab {
-    protect:bool,
-    pending:bool,
-    opened:bool,
+    protect: bool,
+    pending: bool,
+    opened: bool,
     board: Option<bool>,
     held: Option<String>,
     as_board: HashSet<String>,
@@ -17,7 +17,9 @@ struct Tab {
 
 impl Tab {
     fn said(&mut self, title: &str) -> Option<String> {
-        if self.protect || self.pending {return Some("(private step)".to_owned());}
+        if self.protect || self.pending {
+            return Some("(private step)".to_owned());
+        }
         match self.board? {
             true => {
                 self.as_board.insert(title.to_string());
@@ -41,32 +43,37 @@ fn write(line: String) {
     crate::log!("{line}");
 }
 
-pub fn await_opener(tab:u64) {
-    TABS.with_borrow_mut(|tabs|{
+pub fn await_opener(tab: u64) {
+    TABS.with_borrow_mut(|tabs| {
         let entry = tabs.entry(tab).or_default();
         entry.pending = !entry.opened;
-        if entry.pending { entry.held = None; }
+        if entry.pending {
+            entry.held = None;
+        }
     });
 }
 
-pub fn opened(tab:u64) {
-    TABS.with_borrow_mut(|tabs|{
-        let entry=tabs.entry(tab).or_default();
-        entry.opened=true;
-        entry.pending=false;
+pub fn opened(tab: u64) {
+    TABS.with_borrow_mut(|tabs| {
+        let entry = tabs.entry(tab).or_default();
+        entry.opened = true;
+        entry.pending = false;
     });
 }
 
-pub fn protect(tab:u64){
-    TABS.with_borrow_mut(|tabs|{
-        let entry=tabs.entry(tab).or_default();
-        entry.protect=true;
-        entry.held=None;
+pub fn protect(tab: u64) {
+    TABS.with_borrow_mut(|tabs| {
+        let entry = tabs.entry(tab).or_default();
+        entry.protect = true;
+        entry.held = None;
     });
 }
 
-pub fn protected(tab:u64)->bool{
-    TABS.with_borrow(|tabs|tabs.get(&tab).is_some_and(|entry|entry.protect||entry.pending))
+pub fn protected(tab: u64) -> bool {
+    TABS.with_borrow(|tabs| {
+        tabs.get(&tab)
+            .is_some_and(|entry| entry.protect || entry.pending)
+    })
 }
 
 pub fn page(tab: u64, url: &str) {

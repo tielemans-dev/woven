@@ -186,7 +186,8 @@ pub fn build_thread_snapshot(
         running: running_for,
         took: clock.took.filter(|_| state == AgentState::Idle),
         guard_at: stop.filter(|_| ask.is_some()).map(|s| s.appeared),
-        allow_site: stop.is_some_and(|s| s.why.allows_site_grant() && !s.site.is_empty() && !s.settled)
+        allow_site: stop
+            .is_some_and(|s| s.why.allows_site_grant() && !s.site.is_empty() && !s.settled)
             && matches!(card.wait, Wait::Refused(why, Some(_)) if why.allows_site_grant()),
         site: (stop.map(|stop| stop.site.as_str()))
             .filter(|_| ask.is_some())
@@ -255,17 +256,24 @@ pub fn composer_of(
 }
 
 fn matches_task(agents: &agents::Agents, agent: &str, choice: &ModelChoice) -> bool {
-    let Some((provider,id))=agents.thread_model(agent) else {return false;};
-    choice.provider.as_ref()==provider && (choice.id.as_ref()==id ||
-        (id.is_empty() && agents::runner::Cli::from_id(&provider)
-            .and_then(|cli|agents.task_default_id(cli))==Some(choice.id.as_ref())))
+    let Some((provider, id)) = agents.thread_model(agent) else {
+        return false;
+    };
+    choice.provider.as_ref() == provider
+        && (choice.id.as_ref() == id
+            || (id.is_empty()
+                && agents::runner::Cli::from_id(&provider)
+                    .and_then(|cli| agents.task_default_id(cli))
+                    == Some(choice.id.as_ref())))
 }
 
 pub fn live_thread(agent: &str, shell: &Shell, cx: &App) -> Option<Live> {
     let agents = agents::global(cx)?;
     let agents = agents.read(cx);
     let task = agents.task(agent)?;
-    if agents.explicit_return(agent) && !agents.task_in_profile(agent,shell.space()){return None;}
+    if agents.explicit_return(agent) && !agents.task_in_profile(agent, shell.space()) {
+        return None;
+    }
     let card = agents.card(task, cx);
     let conversation = agents.conversation(agent, cx)?;
     let stops = agents.stops(agent);
@@ -273,7 +281,11 @@ pub fn live_thread(agent: &str, shell: &Shell, cx: &App) -> Option<Live> {
         .map(|(picks, entries)| model_choices(picks, entries))
         .unwrap_or_default();
     for choice in &mut models {
-        if let Some(account) = agents.loop_accounts().iter().find(|a| a.id == choice.provider.as_ref()) {
+        if let Some(account) = agents
+            .loop_accounts()
+            .iter()
+            .find(|a| a.id == choice.provider.as_ref())
+        {
             let listed = if choice.id.is_empty() {
                 account.models.first()
             } else {
@@ -282,14 +294,19 @@ pub fn live_thread(agent: &str, shell: &Shell, cx: &App) -> Option<Live> {
             if let Some(listed) = listed {
                 choice.id = listed.id.clone().into();
                 choice.efforts = Effort::supported(listed.caps.efforts.iter().map(String::as_str));
-                choice.label = format!("{} · {}",account.maker,listed.name).into();
+                choice.label = format!("{} · {}", account.maker, listed.name).into();
             }
         } else if let Some(cli) = agents::runner::Cli::from_id(&choice.provider)
-            && choice.id.is_empty() && let Some(id) = agents.task_default_id(cli) {
+            && choice.id.is_empty()
+            && let Some(id) = agents.task_default_id(cli)
+        {
             choice.id = id.into();
         }
     }
-    let model = models.iter().position(|choice| matches_task(agents, agent, choice)).unwrap_or(models.len());
+    let model = models
+        .iter()
+        .position(|choice| matches_task(agents, agent, choice))
+        .unwrap_or(models.len());
     let tiles = tiles_of(&conversation, &card, |tab| {
         let known = !shell.page(tab).url.is_empty();
         known.then(|| shell.title(tab).to_string())
@@ -307,10 +324,13 @@ pub fn live_thread(agent: &str, shell: &Shell, cx: &App) -> Option<Live> {
     thread.open_tabs = open_tabs(shell);
     thread.saved_logins = agents.task_saved_logins(agent);
     thread.document_bound_sign_in = agents.document_bound_sign_in();
-    thread.speed = agents.task_speed(agent).map(|s|s.name().into());
+    thread.speed = agents.task_speed(agent).map(|s| s.name().into());
     let (composer, efforts) = composer_of(&conversation, models, model);
     Some(Live {
-        pending_review: agents.tool_reviews_in(shell.space(), Some(agent)).first().map(|r| r.id),
+        pending_review: agents
+            .tool_reviews_in(shell.space(), Some(agent))
+            .first()
+            .map(|r| r.id),
         thread,
         composer,
         efforts,
@@ -359,7 +379,9 @@ pub fn thread_orders(action: ThreadAction, live: &Live) -> Vec<Order> {
                 )));
             }
             if effort != was.effort || other_model {
-                orders.push(Order::Task(TaskAction::PickEffort(effort.code().map(String::from))));
+                orders.push(Order::Task(TaskAction::PickEffort(
+                    effort.code().map(String::from),
+                )));
             }
             if tier != was.tier {
                 orders.push(Order::Task(TaskAction::PickTier(tier)));
@@ -380,7 +402,9 @@ pub fn thread_orders(action: ThreadAction, live: &Live) -> Vec<Order> {
         ThreadAction::Verdict(verdict, _) => match (&agent.ask, verdict) {
             (None, _) => Vec::new(),
             (Some(_), Verdict::Deny) => vec![Order::KeepAccess],
-            (Some(_), Verdict::AlwaysOnSite) if live.thread.allow_site && !live.thread.site.is_empty() => {
+            (Some(_), Verdict::AlwaysOnSite)
+                if live.thread.allow_site && !live.thread.site.is_empty() =>
+            {
                 vec![Order::AlwaysOn(live.thread.site.to_string())]
             }
             (Some(_), Verdict::AlwaysOnSite) => Vec::new(),
@@ -423,7 +447,9 @@ pub fn handle_thread_action(
     live: &Live,
     cx: &mut App,
 ) -> Vec<Order> {
-    if matches!(action,ThreadAction::Send{..}) {return Vec::new();}
+    if matches!(action, ThreadAction::Send { .. }) {
+        return Vec::new();
+    }
     if let ThreadAction::Verdict(_, at) = &action {
         let current = agents::global(cx)
             .and_then(|a| a.read(cx).stops(agent).last().map(|stop| stop.appeared));
@@ -589,7 +615,7 @@ impl WovenThreadHost {
         if let Some(live) = live_thread(&self.agent, shell.read(cx), cx) {
             self.set_live(live, cx);
         } else if !self.closed {
-            self.closed=true;
+            self.closed = true;
             cx.notify();
         }
     }
@@ -642,17 +668,32 @@ impl Render for WovenThreadHost {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pending = self.shell.as_ref().and_then(|shell| {
             let space = shell.upgrade()?.read(cx).space();
-            let review = agents::global(cx)?.read(cx)
-                .tool_reviews_in(space,Some(&self.agent)).into_iter().next()?;
-            Some((space,review))
+            let review = agents::global(cx)?
+                .read(cx)
+                .tool_reviews_in(space, Some(&self.agent))
+                .into_iter()
+                .next()?;
+            Some((space, review))
         });
         let Some((space, review)) = pending else {
             return self.workspace.clone().into_any_element();
         };
         let t = woven_ui::view::theme_of(window, cx);
-        div().size_full().flex().flex_col().items_center().bg(rgba(t.page)).text_color(rgba(t.ink))
-            .child(div().w_full().flex_1().min_h_0().child(self.workspace.clone()))
-            .child(crate::woven2_settings::rules::approval(t,space,review))
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .bg(rgba(t.page))
+            .text_color(rgba(t.ink))
+            .child(
+                div()
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.workspace.clone()),
+            )
+            .child(crate::woven2_settings::rules::approval(t, space, review))
             .into_any_element()
     }
 }
@@ -889,21 +930,35 @@ mod tests {
         assert_eq!(live.thread.site.as_ref(), "github.com");
         let lifted = vec![Order::Task(TaskAction::SetTier(Tier::Full))];
         assert_eq!(
-            thread_orders(ThreadAction::Verdict(Verdict::Approve,live.thread.guard_at), &live),
+            thread_orders(
+                ThreadAction::Verdict(Verdict::Approve, live.thread.guard_at),
+                &live
+            ),
             lifted
         );
         let at = live.thread.guard_at;
-        assert!(thread_orders(ThreadAction::Verdict(Verdict::AlwaysOnSite,at), &live).is_empty());
-        assert!(thread_orders(ThreadAction::Verdict(Verdict::Approve,None), &live).is_empty());
-        assert_eq!(thread_orders(ThreadAction::Verdict(Verdict::Deny,at), &live), [Order::KeepAccess]);
+        assert!(thread_orders(ThreadAction::Verdict(Verdict::AlwaysOnSite, at), &live).is_empty());
+        assert!(thread_orders(ThreadAction::Verdict(Verdict::Approve, None), &live).is_empty());
+        assert_eq!(
+            thread_orders(ThreadAction::Verdict(Verdict::Deny, at), &live),
+            [Order::KeepAccess]
+        );
         let mut ordinary = stop();
         ordinary.why = Why::Act;
         ordinary.tier = Tier::Look;
-        let mut allowed = self::live(&card(Dot::Waiting,Wait::Refused(Why::Act,Some(Tier::Work))),Some(&ordinary));
+        let mut allowed = self::live(
+            &card(Dot::Waiting, Wait::Refused(Why::Act, Some(Tier::Work))),
+            Some(&ordinary),
+        );
         let at = allowed.thread.guard_at;
-        assert_eq!(thread_orders(ThreadAction::Verdict(Verdict::AlwaysOnSite,at),&allowed),[Order::AlwaysOn("github.com".into())]);
-        allowed.thread.site="".into();
-        assert!(thread_orders(ThreadAction::Verdict(Verdict::AlwaysOnSite,at), &allowed).is_empty());
+        assert_eq!(
+            thread_orders(ThreadAction::Verdict(Verdict::AlwaysOnSite, at), &allowed),
+            [Order::AlwaysOn("github.com".into())]
+        );
+        allowed.thread.site = "".into();
+        assert!(
+            thread_orders(ThreadAction::Verdict(Verdict::AlwaysOnSite, at), &allowed).is_empty()
+        );
         let no_stop = ask_line(None, Why::Message, Tier::Work);
         assert_eq!(no_stop, tier::why_line(Why::Message, Tier::Work, ""));
     }
@@ -913,7 +968,7 @@ mod tests {
         let live = live(&card(Dot::Working, Wait::Other), None);
         for verdict in [Verdict::Approve, Verdict::AlwaysOnSite, Verdict::Deny] {
             assert_eq!(
-                thread_orders(ThreadAction::Verdict(verdict,live.thread.guard_at), &live),
+                thread_orders(ThreadAction::Verdict(verdict, live.thread.guard_at), &live),
                 Vec::<Order>::new()
             );
         }
@@ -1024,7 +1079,10 @@ mod tests {
         conversation.effort = Some((vec!["low", "high"], Some("low"), Some("high")));
         let (composer, efforts) = composer_of(&conversation, models, chosen);
         assert_eq!(composer.model().unwrap().id, sonnet().id);
-        assert_eq!(composer.efforts(), [Effort::Low, Effort::High, Effort::Auto]);
+        assert_eq!(
+            composer.efforts(),
+            [Effort::Low, Effort::High, Effort::Auto]
+        );
         assert_eq!(composer.composer.effort, Effort::High);
         assert_eq!(composer.composer.tier, Tier::Full);
         assert_eq!(efforts, ["low", "high"]);
@@ -1041,7 +1099,14 @@ mod tests {
         };
         let reply = Order::Task(TaskAction::Reply("take the earlier one".into()));
         assert_eq!(
-            thread_orders(send(live.composer.model().unwrap().clone(), Effort::Medium, Tier::Work), &live),
+            thread_orders(
+                send(
+                    live.composer.model().unwrap().clone(),
+                    Effort::Medium,
+                    Tier::Work
+                ),
+                &live
+            ),
             [reply.clone()]
         );
         let moved = thread_orders(send(sonnet(), Effort::High, Tier::Full), &live);

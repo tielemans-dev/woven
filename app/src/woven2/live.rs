@@ -90,7 +90,7 @@ pub(super) fn downloads(fetches: &[Fetch]) -> Vec<Download> {
         .collect()
 }
 
-pub(super) fn archive<'a>(closed: impl Iterator<Item=&'a Closed>) -> Vec<Archived> {
+pub(super) fn archive<'a>(closed: impl Iterator<Item = &'a Closed>) -> Vec<Archived> {
     closed
         .filter(|tab| !tab.little)
         .take(size::TRAY_ROWS)
@@ -132,14 +132,19 @@ fn media(tab: u64, title: &str, page: &Page) -> Media {
     let title = if name.is_empty() { title.trim() } else { name };
     Media {
         tab,
-        title: if title.is_empty() { "Media".into() } else { title.into() },
+        title: if title.is_empty() {
+            "Media".into()
+        } else {
+            title.into()
+        },
         playing: page.media_playing,
         controllable: page.media,
         previous: page.media_previous,
         next: page.media_next,
         float: page.media_picture_in_picture && page.media_playing && !page.system_engine,
         muted: page.muted,
-        volume: (page.media && !page.system_engine).then(|| (page.volume.0.clamp(0., 1.) * 100.).round() as u8),
+        volume: (page.media && !page.system_engine)
+            .then(|| (page.volume.0.clamp(0., 1.) * 100.).round() as u8),
         video: false,
     }
 }
@@ -159,7 +164,8 @@ pub(super) fn preview_space(shell: &Shell, id: u64, cx: &App) -> Option<Snapshot
     let layout = shell.space_layout(id)?;
     let favorites = shell.script_favorites(id);
     let order = shell.script_tabs(id);
-    let dark = shell.private() || browser::shell::app_appearance(cx).is_dark(cx.window_appearance());
+    let dark =
+        shell.private() || browser::shell::app_appearance(cx).is_dark(cx.window_appearance());
     let mut snapshot = Snapshot {
         private: shell.private(),
         space: shell.script_space_name(id)?.as_ref().into(),
@@ -168,15 +174,32 @@ pub(super) fn preview_space(shell: &Shell, id: u64, cx: &App) -> Option<Snapshot
         mixed_splits: shell.browser().supports_mixed_splits(),
         pins_closed: layout.folders.pinned_shut && !layout.pinned.is_empty(),
         folders: folders(layout.folders, &order),
-        tab_groups: layout.folders.folders.keys().copied().filter(|id| !layout.pinned.contains(id)).collect(),
-        splits: layout.splits.iter().map(|split| split.tabs.clone()).collect(),
-        tabs: favorites.iter().chain(order.iter().filter(|id| !favorites.contains(id))).map(|&id| woven_ui::TabInfo {
-            id,
-            title: shell.title(id).as_ref().into(),
-            url: Default::default(),
-            pinned: favorites.contains(&id) || layout.pinned.contains(&id),
-        }).collect(),
-        favicons: order.iter().filter_map(|&id| shell.woven_favicon(id, dark).map(|icon| (id, icon))).collect(),
+        tab_groups: layout
+            .folders
+            .folders
+            .keys()
+            .copied()
+            .filter(|id| !layout.pinned.contains(id))
+            .collect(),
+        splits: layout
+            .splits
+            .iter()
+            .map(|split| split.tabs.clone())
+            .collect(),
+        tabs: favorites
+            .iter()
+            .chain(order.iter().filter(|id| !favorites.contains(id)))
+            .map(|&id| woven_ui::TabInfo {
+                id,
+                title: shell.title(id).as_ref().into(),
+                url: Default::default(),
+                pinned: favorites.contains(&id) || layout.pinned.contains(&id),
+            })
+            .collect(),
+        favicons: order
+            .iter()
+            .filter_map(|&id| shell.woven_favicon(id, dark).map(|icon| (id, icon)))
+            .collect(),
         favorites,
         ..Default::default()
     };
@@ -197,7 +220,8 @@ pub(super) fn snapshot(
     let pages: Vec<(u64, &str, &Page)> = (shown.iter())
         .map(|tab| (tab.id, tab.title.as_str(), shell.page(tab.id)))
         .collect();
-    let dark = shell.private() || browser::shell::app_appearance(cx).is_dark(cx.window_appearance());
+    let dark =
+        shell.private() || browser::shell::app_appearance(cx).is_dark(cx.window_appearance());
     let favicons: HashMap<u64, woven_ui::model::Favicon> = (order.iter())
         .filter_map(|&tab| shell.woven_favicon(tab, dark).map(|icon| (tab, icon)))
         .collect();
@@ -206,7 +230,10 @@ pub(super) fn snapshot(
     let protections = browser::agents::global(cx)
         .and_then(|agents| agents.read(cx).site_protections(tabs.space, &selected.url));
     let (blocked, sensitive) = protections.filter(|_| !shell.private()).unwrap_or_default();
-    let tab_bar_color = if cx.try_global::<browser::woven2_settings::Ui2Prefs>().is_some_and(|p| p.page_tint) {
+    let tab_bar_color = if cx
+        .try_global::<browser::woven2_settings::Ui2Prefs>()
+        .is_some_and(|p| p.page_tint)
+    {
         shell.tab_bar_color(tabs.selected, protections)
     } else {
         None
@@ -215,20 +242,30 @@ pub(super) fn snapshot(
     let viewport = shell.at_page_corner(0., 0., 0.).1;
     let profile = |space: u64| Arc::from(shell.script_space_profile(space).as_ref());
     let grouping = shell.folders();
-    let personal_profile=shell.personal_profile().unwrap_or_default();
+    let personal_profile = shell.personal_profile().unwrap_or_default();
     let mut snapshot = Snapshot {
         private: shell.private(),
         chosen: shell.picked_tabs(),
         tab_bar_color,
         mixed_splits: engine.supports_mixed_splits(),
         home_visible: shell.new_tab_visible(),
-        away_from_saved: pages.iter().filter_map(|(id, _, page)| {
-            (page.away_from_pinned_url && !page.loading && !page.unloaded
-                && (page.url.starts_with("https://") || page.url.starts_with("http://")))
+        away_from_saved: pages
+            .iter()
+            .filter_map(|(id, _, page)| {
+                (page.away_from_pinned_url
+                    && !page.loading
+                    && !page.unloaded
+                    && (page.url.starts_with("https://") || page.url.starts_with("http://")))
                 .then_some(*id)
-        }).collect(),
-        pins_closed:grouping.pinned_shut && !shell.pinned().is_empty(),
-        tab_groups:grouping.folders.keys().copied().filter(|id|!shell.pinned().contains(id)).collect(),
+            })
+            .collect(),
+        pins_closed: grouping.pinned_shut && !shell.pinned().is_empty(),
+        tab_groups: grouping
+            .folders
+            .keys()
+            .copied()
+            .filter(|id| !shell.pinned().contains(id))
+            .collect(),
         personal_profile,
         space_id: tabs.space,
         spaces: spaces(&tabs, profile),
@@ -263,14 +300,18 @@ pub(super) fn snapshot(
         },
         downloads: downloads(shell.downloads()),
         media_notice: shell.media_notice(),
-        tab_sound: pages.iter().filter_map(|(id, _, page)| {
-            (page.muted || page.audible).then_some((*id, page.muted))
-        }).collect(),
-        media: shell.media_sources().map(|tab| {
-            let mut source = media(tab, &shell.title(tab), shell.page(tab));
-            source.video = shell.can_preview_media(tab, cx);
-            source
-        }).collect(),
+        tab_sound: pages
+            .iter()
+            .filter_map(|(id, _, page)| (page.muted || page.audible).then_some((*id, page.muted)))
+            .collect(),
+        media: shell
+            .media_sources()
+            .map(|tab| {
+                let mut source = media(tab, &shell.title(tab), shell.page(tab));
+                source.video = shell.can_preview_media(tab, cx);
+                source
+            })
+            .collect(),
         archive: archive(shell.profile_archive()),
         window_width: viewport.width.into(),
         window_buttons: shell.window_controls_wanted(),
@@ -303,16 +344,24 @@ pub(super) fn act(shell: &Entity<Shell>, engine: &Engine, action: SheetAction, c
             | SheetAction::Operate(_, TabOperation::PinSelection | TabOperation::SaveAddress)
     );
     match action {
-        SheetAction::DropOnRow{space,from,to}=>shell.update(cx,|me,cx|me.drop_on_row(space,from,to,cx)),
-        SheetAction::Choose{tab,range,add}=>shell.update(cx,|me,cx|me.choose_tab(tab,range,add,cx)),
-        SheetAction::Operate(tab,op)=>shell.update(cx,|me,cx|me.tab_operation(tab,op,cx)),
+        SheetAction::DropOnRow { space, from, to } => {
+            shell.update(cx, |me, cx| me.drop_on_row(space, from, to, cx))
+        }
+        SheetAction::Choose { tab, range, add } => {
+            shell.update(cx, |me, cx| me.choose_tab(tab, range, add, cx))
+        }
+        SheetAction::Operate(tab, op) => shell.update(cx, |me, cx| me.tab_operation(tab, op, cx)),
         SheetAction::PinTab(tab) => run_on(shell, tab, Command::TogglePin, cx),
-        SheetAction::CloseTab(tab) => shell.update(cx, |shell, cx| shell.close_sidebar_tab(tab, cx)),
+        SheetAction::CloseTab(tab) => {
+            shell.update(cx, |shell, cx| shell.close_sidebar_tab(tab, cx))
+        }
         SheetAction::CloseSplit(tab) => shell.update(cx, |shell, cx| shell.close_split_of(tab, cx)),
         SheetAction::DuplicateTab(tab) => run_on(shell, tab, Command::DuplicateTab, cx),
         SheetAction::CopyUrl(tab) => run_on(shell, tab, Command::CopyUrl, cx),
         SheetAction::RenameTab(tab) => run_on(shell, tab, Command::RenameTab, cx),
-        SheetAction::FavoriteTab(tab) => shell.update(cx, |shell, cx| shell.toggle_sidebar_favorite(tab, cx)),
+        SheetAction::FavoriteTab(tab) => {
+            shell.update(cx, |shell, cx| shell.toggle_sidebar_favorite(tab, cx))
+        }
         SheetAction::MoveTab(tab, space) => {
             let (favorite, current) = {
                 let shell = shell.read(cx);
@@ -330,10 +379,14 @@ pub(super) fn act(shell: &Entity<Shell>, engine: &Engine, action: SheetAction, c
         SheetAction::MoveTabToWindow(tab, window) => {
             run_on(shell, tab, Command::MoveTabToWindow(window), cx)
         }
-        SheetAction::SplitTab(tab)=>shell.update(cx,|me,cx|me.join_pane(tab,Side::Right,cx)),
+        SheetAction::SplitTab(tab) => shell.update(cx, |me, cx| me.join_pane(tab, Side::Right, cx)),
         SheetAction::NewTab => Navigator::new_tab(engine, cx),
-        SheetAction::AdjacentTab(tab)=>run_on(shell,tab,Command::AdjacentTab,cx),
-        SheetAction::Task { space, agent, action } => shell.update(cx, |shell, cx| {
+        SheetAction::AdjacentTab(tab) => run_on(shell, tab, Command::AdjacentTab, cx),
+        SheetAction::Task {
+            space,
+            agent,
+            action,
+        } => shell.update(cx, |shell, cx| {
             shell.sidebar_task(space, &agent, action, cx);
         }),
         SheetAction::RenameSpace => shell.update(cx, |shell, cx| {
@@ -341,24 +394,42 @@ pub(super) fn act(shell: &Entity<Shell>, engine: &Engine, action: SheetAction, c
                 shell.run(Command::RenameSpace, "ui2", cx)
             }
         }),
-        SheetAction::Projects{space,project}=>{
-            if !shell.read(cx).private() && shell.read(cx).space()==space{
-                cx.defer(move|cx|{
-                    crate::settings::woven2::open(Some(woven_ui::settings::SettingsRoom::Projects),cx);
-                    browser::woven2_settings::inspect_project(space,project.as_deref(),cx);
+        SheetAction::Projects { space, project } => {
+            if !shell.read(cx).private() && shell.read(cx).space() == space {
+                cx.defer(move |cx| {
+                    crate::settings::woven2::open(
+                        Some(woven_ui::settings::SettingsRoom::Projects),
+                        cx,
+                    );
+                    browser::woven2_settings::inspect_project(space, project.as_deref(), cx);
                 });
             }
         }
-        SheetAction::MarkTasksRead(space)=>{
-            if !shell.read(cx).private() && shell.read(cx).space()==space && let Some(a)=browser::agents::global(cx){
-                a.update(cx,|a,cx|a.mark_tasks_read(space,cx));
+        SheetAction::MarkTasksRead(space) => {
+            if !shell.read(cx).private()
+                && shell.read(cx).space() == space
+                && let Some(a) = browser::agents::global(cx)
+            {
+                a.update(cx, |a, cx| a.mark_tasks_read(space, cx));
             }
         }
-        SheetAction::SetPinsOpen(open)=>shell.update(cx,|me,cx|me.run(if open{Command::ExpandPinned}else{Command::CollapsePinned},"ui2",cx)),
+        SheetAction::SetPinsOpen(open) => shell.update(cx, |me, cx| {
+            me.run(
+                if open {
+                    Command::ExpandPinned
+                } else {
+                    Command::CollapsePinned
+                },
+                "ui2",
+                cx,
+            )
+        }),
         SheetAction::NewSpace => {
             shell.update(cx, |shell, cx| shell.run(Command::NewSpace, "ui2", cx))
         }
-        SheetAction::NewAgent => shell.update(cx, |shell,cx| shell.run(Command::NewTask,"ui2",cx)),
+        SheetAction::NewAgent => {
+            shell.update(cx, |shell, cx| shell.run(Command::NewTask, "ui2", cx))
+        }
         SheetAction::SearchTabs => {
             shell.update(cx, |shell, cx| shell.run(Command::SearchTabs, "ui2", cx))
         }
@@ -385,7 +456,9 @@ pub(super) fn act(shell: &Entity<Shell>, engine: &Engine, action: SheetAction, c
             shell.update(cx, |shell, cx| shell.run(Command::ViewHistory, "ui2", cx))
         }
         SheetAction::MediaNotice(notice, accept) => {
-            shell.update(cx, |shell, cx| shell.act_on_media_notice(notice, accept, cx));
+            shell.update(cx, |shell, cx| {
+                shell.act_on_media_notice(notice, accept, cx)
+            });
         }
         SheetAction::Media(tab, op) => {
             shell.update(cx, |shell, cx| shell.control_media(tab, op, cx));
@@ -396,7 +469,7 @@ pub(super) fn act(shell: &Entity<Shell>, engine: &Engine, action: SheetAction, c
             let ui_view = engine.ui_view;
             cx.defer(move |cx| crate::drop_targets::zone(side, ui_view, cx));
         }
-        SheetAction::Split(tab,side)=>shell.update(cx,|me,cx|me.join_pane(tab,side,cx)),
+        SheetAction::Split(tab, side) => shell.update(cx, |me, cx| me.join_pane(tab, side, cx)),
         SheetAction::SaveSidebarWidth(width) => {
             shell.update(cx, |shell, cx| shell.save_rail_width(width, cx))
         }

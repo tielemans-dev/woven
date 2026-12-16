@@ -1120,14 +1120,23 @@ pub fn window_closed(id: u64, cx: &mut App) {
         return;
     };
     let dismissed = window.update(cx, |dialog, _, cx| {
-        for pending in [&mut dialog.next, &mut dialog.next_account, &mut dialog.next_page] {
-            if pending.as_ref().is_some_and(|request| request.window == Some(id)) {
+        for pending in [
+            &mut dialog.next,
+            &mut dialog.next_account,
+            &mut dialog.next_page,
+        ] {
+            if pending
+                .as_ref()
+                .is_some_and(|request| request.window == Some(id))
+            {
                 *pending = None;
             }
         }
-        if dialog.asked.as_ref().is_some_and(|asked| {
-            asked.window == Some(id) && asked.answered_at.is_none()
-        }) {
+        if dialog
+            .asked
+            .as_ref()
+            .is_some_and(|asked| asked.window == Some(id) && asked.answered_at.is_none())
+        {
             dialog.asked = None;
             dialog.returns = None;
             dialog.host.hide();

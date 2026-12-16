@@ -72,10 +72,7 @@ fn a_sign_in_fills_the_main_frames_password_field_and_answers_with_the_page(
         log[0],
         (tools::SIGN_IN.into(), "example.com".into(), String::new())
     );
-    assert_eq!(
-        tools::describe(tools::SIGN_IN),
-        "Submitted a saved login"
-    );
+    assert_eq!(tools::describe(tools::SIGN_IN), "Submitted a saved login");
 }
 
 #[gpui::test]
@@ -100,26 +97,51 @@ fn a_sign_in_that_didnt_get_in_leaves_the_next_to_the_user(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn a_redirect_with_an_uncertain_result_does_not_repeat_or_read_the_destination(cx: &mut TestAppContext) {
+fn a_redirect_with_an_uncertain_result_does_not_repeat_or_read_the_destination(
+    cx: &mut TestAppContext,
+) {
     use crate::agents::saved_logins::{LOGGED_UNCONFIRMED, UNCONFIRMED};
 
     for (url, message, reason) in [
         ("https://www.example.com/", NOT_SIGNED_IN, LOGGED_NOT),
-        ("https://www.example.com/welcome", UNCONFIRMED, LOGGED_UNCONFIRMED),
-        ("https://other.example.test/?private=hidden", UNCONFIRMED, LOGGED_UNCONFIRMED),
+        (
+            "https://www.example.com/welcome",
+            UNCONFIRMED,
+            LOGGED_UNCONFIRMED,
+        ),
+        (
+            "https://other.example.test/?private=hidden",
+            UNCONFIRMED,
+            LOGGED_UNCONFIRMED,
+        ),
     ] {
         let (agents, browser) = at_sign_in(true, true, cx);
         let answer = sign_in(&agents, cx);
         let request = browser.pages.borrow().last().unwrap().1;
         let pages = browser.pages.borrow().len();
-        browser.tabs.borrow_mut().iter_mut().find(|t| t.0 == 20).unwrap().3 = url;
+        browser
+            .tabs
+            .borrow_mut()
+            .iter_mut()
+            .find(|t| t.0 == 20)
+            .unwrap()
+            .3 = url;
         agents.update(cx, |a, cx| {
             a.page_done(request, "hidden".into(), Some(Failure::NotSignedIn), cx);
         });
         assert_eq!(answer.try_recv().unwrap(), ToolResult::error(message));
         assert_eq!(log(&agents, "claude-code", cx)[0].2, reason);
-        browser.tabs.borrow_mut().iter_mut().find(|t| t.0 == 20).unwrap().3 = "https://www.example.com/";
-        assert_eq!(sign_in(&agents, cx).try_recv().unwrap(), ToolResult::error(ONCE));
+        browser
+            .tabs
+            .borrow_mut()
+            .iter_mut()
+            .find(|t| t.0 == 20)
+            .unwrap()
+            .3 = "https://www.example.com/";
+        assert_eq!(
+            sign_in(&agents, cx).try_recv().unwrap(),
+            ToolResult::error(ONCE)
+        );
         assert_eq!(browser.pages.borrow().len(), pages);
     }
 }
@@ -134,7 +156,15 @@ fn no_password_field_is_no_fill(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_browser_refuses_protected_contexts_before_filling(cx: &mut TestAppContext) {
-    for case in ["private", "private task", "http", "never", "sensitive", "fenced", "different profile"] {
+    for case in [
+        "private",
+        "private task",
+        "http",
+        "never",
+        "sensitive",
+        "fenced",
+        "different profile",
+    ] {
         let (agents, browser) = at_sign_in(true, true, cx);
         let key = session_key(&agents, "claude-code", cx);
         agents.update(cx, |a, cx| {
@@ -142,19 +172,34 @@ fn the_browser_refuses_protected_contexts_before_filling(cx: &mut TestAppContext
             match case {
                 "private" => browser.private.borrow_mut().push(space),
                 "private task" => a.task_mut(&key).unwrap().private = true,
-                "http" => browser.tabs.borrow_mut().iter_mut().find(|t|t.0==20).unwrap().3 = "http://www.example.com/",
-                "never" => { a.grants.entry("claude-code".into()).or_default().insert("example.com".into(), false); }
+                "http" => {
+                    browser
+                        .tabs
+                        .borrow_mut()
+                        .iter_mut()
+                        .find(|t| t.0 == 20)
+                        .unwrap()
+                        .3 = "http://www.example.com/"
+                }
+                "never" => {
+                    a.grants
+                        .entry("claude-code".into())
+                        .or_default()
+                        .insert("example.com".into(), false);
+                }
                 "sensitive" => a.mark_sensitive("Default", "example.com", true, cx),
-                "fenced" => { a.fence("Default","example.com",cx).unwrap(); }
+                "fenced" => {
+                    a.fence("Default", "example.com", cx).unwrap();
+                }
                 "different profile" => {
-                    a.set_task_saved_logins(&key,true,cx);
-                    a.task_mut(&key).unwrap().space=999;
-                    browser.profiles.borrow_mut().insert(0,(999,"Work"));
+                    a.set_task_saved_logins(&key, true, cx);
+                    a.task_mut(&key).unwrap().space = 999;
+                    browser.profiles.borrow_mut().insert(0, (999, "Work"));
                 }
                 _ => unreachable!(),
             }
         });
-        let result=sign_in(&agents,cx).try_recv().unwrap();
+        let result = sign_in(&agents, cx).try_recv().unwrap();
         assert!(result.error, "{case}");
         assert!(!signs_in(&browser), "{case}");
     }
@@ -162,20 +207,20 @@ fn the_browser_refuses_protected_contexts_before_filling(cx: &mut TestAppContext
 
 #[gpui::test]
 fn disabling_a_profile_withdraws_only_that_profiles_previous_task_allows(cx: &mut TestAppContext) {
-    let (a,b) = at_sign_in(true, false, cx);
+    let (a, b) = at_sign_in(true, false, cx);
     let key = session_key(&a, "claude-code", cx);
-    a.update(cx, |a,cx| {
-        a.set_task_saved_logins(&key,true,cx);
-        a.set_saved_logins("Work",false,cx);
+    a.update(cx, |a, cx| {
+        a.set_task_saved_logins(&key, true, cx);
+        a.set_saved_logins("Work", false, cx);
         assert!(a.task_saved_logins(&key));
-        a.set_saved_logins("Default",true,cx);
-        a.set_saved_logins("Default",false,cx);
+        a.set_saved_logins("Default", true, cx);
+        a.set_saved_logins("Default", false, cx);
         assert!(!a.task_saved_logins(&key));
     });
-    assert_eq!(sign_in(&a,cx).try_recv().unwrap(),ToolResult::error(OFF));
+    assert_eq!(sign_in(&a, cx).try_recv().unwrap(), ToolResult::error(OFF));
     assert!(!signs_in(&b));
-    a.update(cx,|v,cx|v.set_task_saved_logins(&key,true,cx));
-    let _answer=sign_in(&a,cx);
+    a.update(cx, |v, cx| v.set_task_saved_logins(&key, true, cx));
+    let _answer = sign_in(&a, cx);
     assert!(signs_in(&b));
 }
 
@@ -188,13 +233,25 @@ fn an_ask_rule_never_offers_to_override_a_blocked_login(cx: &mut TestAppContext)
         (true, "https://www.example.com:8443/path?key=private"),
     ] {
         let (a, b) = at_sign_in(true, enabled, cx);
-        b.tabs.borrow_mut().iter_mut().find(|t| t.0 == 20).unwrap().3 = url;
-        a.update(cx, |v, cx| v.save_rule(Rule::new(tools::SIGN_IN, Decision::Ask).unwrap(), false, cx)).unwrap();
+        b.tabs
+            .borrow_mut()
+            .iter_mut()
+            .find(|t| t.0 == 20)
+            .unwrap()
+            .3 = url;
+        a.update(cx, |v, cx| {
+            v.save_rule(Rule::new(tools::SIGN_IN, Decision::Ask).unwrap(), false, cx)
+        })
+        .unwrap();
         let reply = sign_in(&a, cx);
         let reviews = a.read_with(cx, |v, _| v.tool_reviews(None));
         if url.contains(":8443") {
             assert_eq!(reviews.len(), 1);
-            assert!(reviews[0].detail.starts_with("Tab 20 · https://www.example.com:8443\n"));
+            assert!(
+                reviews[0]
+                    .detail
+                    .starts_with("Tab 20 · https://www.example.com:8443\n")
+            );
             assert!(!reviews[0].detail.contains("private"));
             assert!(reply.try_recv().is_err());
         } else {
@@ -209,24 +266,51 @@ fn an_ask_rule_never_offers_to_override_a_blocked_login(cx: &mut TestAppContext)
 fn each_approved_login_is_bound_to_one_request_and_page(cx: &mut TestAppContext) {
     use crate::agents::tool_policy::{Decision, Rule};
     for case in ["no", "expires", "navigation", "edit", "permission", "once"] {
-        let (a,b) = at_sign_in(true,true,cx);
-        a.update(cx,|v,cx|v.save_rule(Rule::new(tools::SIGN_IN,Decision::Ask).unwrap(),false,cx)).unwrap();
-        let reply=sign_in(&a,cx);
-        let reviews=a.read_with(cx,|v,_|v.tool_reviews(None));
-        assert_eq!(reviews.len(),1);
-        let review=&reviews[0];
-        assert!(review.detail.starts_with("Tab 20 · https://www.example.com\n"));
+        let (a, b) = at_sign_in(true, true, cx);
+        a.update(cx, |v, cx| {
+            v.save_rule(Rule::new(tools::SIGN_IN, Decision::Ask).unwrap(), false, cx)
+        })
+        .unwrap();
+        let reply = sign_in(&a, cx);
+        let reviews = a.read_with(cx, |v, _| v.tool_reviews(None));
+        assert_eq!(reviews.len(), 1);
+        let review = &reviews[0];
+        assert!(
+            review
+                .detail
+                .starts_with("Tab 20 · https://www.example.com\n")
+        );
         assert!(!signs_in(&b));
         match case {
-            "expires" => {cx.run_until_parked(); cx.executor().advance_clock(Duration::from_secs(92));cx.run_until_parked();}
-            "navigation" => a.update(cx, |v,cx|v.tab_at(20,"https://www.example.com/new",cx)),
-            "edit" => a.update(cx, |v,cx|{v.page_in_field(20,true,cx);v.page_in_field(20,false,cx);}),
-            "permission" => a.update(cx,|v,cx|{v.set_saved_logins("Default",false,cx);v.set_saved_logins("Default",true,cx);}),
+            "expires" => {
+                cx.run_until_parked();
+                cx.executor().advance_clock(Duration::from_secs(92));
+                cx.run_until_parked();
+            }
+            "navigation" => a.update(cx, |v, cx| v.tab_at(20, "https://www.example.com/new", cx)),
+            "edit" => a.update(cx, |v, cx| {
+                v.page_in_field(20, true, cx);
+                v.page_in_field(20, false, cx);
+            }),
+            "permission" => a.update(cx, |v, cx| {
+                v.set_saved_logins("Default", false, cx);
+                v.set_saved_logins("Default", true, cx);
+            }),
             _ => {}
         }
-        a.update(cx,|v,cx|{v.answer_tool(review.id,case!="no",cx);v.answer_tool(review.id,true,cx);});
-        let fills=b.pages.borrow().iter().filter(|p|p.2==PageAction::SignIn).count();
-        assert_eq!(fills,usize::from(case=="once"),"{case}");
-        if case!="once" {assert!(reply.try_recv().unwrap().error);}
+        a.update(cx, |v, cx| {
+            v.answer_tool(review.id, case != "no", cx);
+            v.answer_tool(review.id, true, cx);
+        });
+        let fills = b
+            .pages
+            .borrow()
+            .iter()
+            .filter(|p| p.2 == PageAction::SignIn)
+            .count();
+        assert_eq!(fills, usize::from(case == "once"), "{case}");
+        if case != "once" {
+            assert!(reply.try_recv().unwrap().error);
+        }
     }
 }

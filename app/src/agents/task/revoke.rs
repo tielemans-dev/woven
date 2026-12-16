@@ -39,13 +39,23 @@ impl std::fmt::Debug for FolderInUse {
 }
 
 impl Agents {
-    pub(in crate::agents) fn disconnect_program(&mut self, cli: crate::agents::runner::Cli, cx: &mut Context<Self>) {
-        self.detach_tasks(|road| matches!(road, super::Road::Program(which) if *which == cli), cx);
+    pub(in crate::agents) fn disconnect_program(
+        &mut self,
+        cli: crate::agents::runner::Cli,
+        cx: &mut Context<Self>,
+    ) {
+        self.detach_tasks(
+            |road| matches!(road, super::Road::Program(which) if *which == cli),
+            cx,
+        );
     }
 
     pub(in crate::agents) fn disconnect_account(&mut self, id: &str, cx: &mut Context<Self>) {
         self.tasks.personal.stop_outputs(Some(id));
-        self.detach_tasks(|road| matches!(road, super::Road::Loop { account, .. } if account == id), cx);
+        self.detach_tasks(
+            |road| matches!(road, super::Road::Loop { account, .. } if account == id),
+            cx,
+        );
     }
 
     fn detach_tasks(&mut self, matches: impl Fn(&super::Road) -> bool, cx: &mut Context<Self>) {
@@ -79,14 +89,19 @@ impl Agents {
 
     pub fn folders_in_use(&self) -> Vec<FolderInUse> {
         (self.tasks.tasks.iter().rev())
-            .filter(|task| task.folder_session.is_some() || (task.holds_files() && task.files.folder.is_some()))
+            .filter(|task| {
+                task.folder_session.is_some() || (task.holds_files() && task.files.folder.is_some())
+            })
             .filter_map(|task| {
                 Some(FolderInUse {
                     agent: task.agent.clone().into(),
                     task: task.title.clone(),
-                    folder: task.folder_session.as_ref()
+                    folder: task
+                        .folder_session
+                        .as_ref()
                         .map(|session| crate::agents::files::shown_name(session.path()))
-                        .or_else(|| task.names.folder.clone())?.into(),
+                        .or_else(|| task.names.folder.clone())?
+                        .into(),
                 })
             })
             .collect()
@@ -116,7 +131,11 @@ impl Agents {
             attached: None,
         };
         self.place_in(agent, Happened::Revoked { files });
-        let event = if requested { REVOKED_LOGGED } else { "Folder access ended" };
+        let event = if requested {
+            REVOKED_LOGGED
+        } else {
+            "Folder access ended"
+        };
         self.note_on(agent, 0, ACCESS_ACTION, "", event, "");
         if !requested {
             cx.notify();

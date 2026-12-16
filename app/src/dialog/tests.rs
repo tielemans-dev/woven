@@ -259,7 +259,14 @@ fn closing_the_owner_drops_only_its_unanswered_question(cx: &mut TestAppContext)
     let host = Rc::new(Recorder::default());
     cx.update(|cx| open(host.clone(), cx)).expect("dialog");
     cx.update(|cx| {
-        ask(Some(8), "End session?".into(), String::new(), "End", Box::new(|_| panic!("confirmed")), cx);
+        ask(
+            Some(8),
+            "End session?".into(),
+            String::new(),
+            "End",
+            Box::new(|_| panic!("confirmed")),
+            cx,
+        );
         assert!(awaits_answer(cx));
         window_closed(9, cx);
         assert!(awaits_answer(cx));
@@ -268,7 +275,14 @@ fn closing_the_owner_drops_only_its_unanswered_question(cx: &mut TestAppContext)
     });
     cx.run_until_parked();
     cx.update(|cx| {
-        ask(Some(9), "Try again?".into(), String::new(), "Try", Box::new(|_| ()), cx);
+        ask(
+            Some(9),
+            "Try again?".into(),
+            String::new(),
+            "Try",
+            Box::new(|_| ()),
+            cx,
+        );
         assert!(awaits_answer(cx));
     });
     assert_eq!(*host.0.borrow(), ["show in 8", "hide", "show in 9"]);

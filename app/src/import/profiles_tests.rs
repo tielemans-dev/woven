@@ -361,7 +361,8 @@ fn retry_and_import_again_keep_the_chosen_copy_of_a_folder_in_one_profile(cx: &m
     settle(&browser, cx);
     let mut placed = expected();
     placed[1].2 = "Mail=https://mail.example.com/, Projects[https://a.example.com/, \
-         https://b.example.com/], Empty[]".into();
+         https://b.example.com/], Empty[]"
+        .into();
     placed[2].2 = "Mail=https://mail.example.com/, Projects[https://a.example.com/]".into();
     assert_eq!(browser.shapes(), placed);
     mend(&home);

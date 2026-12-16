@@ -77,7 +77,7 @@ pub(super) fn named(tool: &str, task: bool) -> Option<Runs> {
 
 impl Agents {
     pub(super) fn dispatch(&mut self, call: Call, cx: &mut Context<Self>) {
-        self.guard_tool(call,super::tool_policy::Resume::Dispatch,cx)
+        self.guard_tool(call, super::tool_policy::Resume::Dispatch, cx)
     }
     pub(super) fn dispatch_checked(&mut self, call: Call, cx: &mut Context<Self>) {
         if call.tool == tools::SEARCHED {
@@ -86,9 +86,14 @@ impl Agents {
         if call.tool == tools::STRAND {
             return self.strand(call, cx);
         }
-        let Some(called) = self.ready_call(call, cx) else { return };
+        let Some(called) = self.ready_call(call, cx) else {
+            return;
+        };
         let Some(runs) = named(&called.tool, is_task(&called.agent)) else {
-            _ = called.reply.send(ToolResult::error(format!("There's no tool {}.", called.tool)));
+            _ = called.reply.send(ToolResult::error(format!(
+                "There's no tool {}.",
+                called.tool
+            )));
             return;
         };
         runs(self, called, cx);

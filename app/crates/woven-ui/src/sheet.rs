@@ -25,14 +25,26 @@ use crate::rail::{self, OS, Os, Util, WindowButton, lerp};
 use crate::tokens::{Theme, radius, size, space, text};
 use crate::view::{MenuTarget, Morph, SheetAction, TabMenu, TaskOperation, WovenShell};
 
-#[derive(Clone,Copy)]
-struct MovingTab{space:u64,tab:u64}
-struct TabLabel(SharedString,&'static Theme);
-impl gpui::Render for TabLabel{
-    fn render(&mut self,_:&mut gpui::Window,_:&mut Context<Self>)->impl IntoElement{
-        div().rounded(px(7.)).bg(rgba(self.1.lift)).text_color(rgba(self.1.ink))
-            .border_1().border_color(rgba(self.1.hair)).px(px(10.)).py(px(6.))
-            .max_w(px(180.)).truncate().text_size(px(12.)).child(self.0.clone())
+#[derive(Clone, Copy)]
+struct MovingTab {
+    space: u64,
+    tab: u64,
+}
+struct TabLabel(SharedString, &'static Theme);
+impl gpui::Render for TabLabel {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .rounded(px(7.))
+            .bg(rgba(self.1.lift))
+            .text_color(rgba(self.1.ink))
+            .border_1()
+            .border_color(rgba(self.1.hair))
+            .px(px(10.))
+            .py(px(6.))
+            .max_w(px(180.))
+            .truncate()
+            .text_size(px(12.))
+            .child(self.0.clone())
     }
 }
 
@@ -116,7 +128,16 @@ pub fn split_mark(snapshot: &Snapshot, tab: u64) -> Option<SplitMark> {
 }
 
 pub fn agents_label(snapshot: &Snapshot) -> Option<(&'static str, Option<&'static str>)> {
-    (!snapshot.agents.is_empty()).then(||(AGENTS, snapshot.agents.iter().any(agents_row::attention).then_some(NEEDS_YOU)))
+    (!snapshot.agents.is_empty()).then(|| {
+        (
+            AGENTS,
+            snapshot
+                .agents
+                .iter()
+                .any(agents_row::attention)
+                .then_some(NEEDS_YOU),
+        )
+    })
 }
 
 pub fn scrubber(count: usize, current: Option<usize>) -> Option<(f32, f32)> {
@@ -199,7 +220,8 @@ pub fn menu_items(snapshot: &Snapshot, tab: u64) -> Vec<Option<MenuItem>> {
         Some(None),
         beside.then_some(Some(MenuItem::Split)),
         beside.then_some(Some(MenuItem::SplitBelow)),
-        (!favorite&&!snapshot.pinned().any(|entry|entry.id==tab)).then_some(Some(MenuItem::Adjacent)),
+        (!favorite && !snapshot.pinned().any(|entry| entry.id == tab))
+            .then_some(Some(MenuItem::Adjacent)),
         Some(Some(MenuItem::Duplicate)),
         Some(Some(MenuItem::CopyUrl)),
         Some(Some(MenuItem::Rename)),
@@ -237,8 +259,8 @@ pub fn menu_action(item: MenuItem, tab: u64) -> Option<SheetAction> {
         MenuItem::Favorite => Some(SheetAction::FavoriteTab(tab)),
         MenuItem::MoveTo | MenuItem::MoveToWindow => None,
         MenuItem::Split => Some(SheetAction::SplitTab(tab)),
-        MenuItem::SplitBelow=>Some(SheetAction::Split(tab,crate::drag::Side::Bottom)),
-        MenuItem::Adjacent=>Some(SheetAction::AdjacentTab(tab)),
+        MenuItem::SplitBelow => Some(SheetAction::Split(tab, crate::drag::Side::Bottom)),
+        MenuItem::Adjacent => Some(SheetAction::AdjacentTab(tab)),
         MenuItem::Duplicate => Some(SheetAction::DuplicateTab(tab)),
         MenuItem::CopyUrl => Some(SheetAction::CopyUrl(tab)),
         MenuItem::Rename => Some(SheetAction::RenameTab(tab)),
@@ -386,7 +408,8 @@ impl WovenShell {
         match step {
             SpaceStep::Previous => before,
             SpaceStep::Next => after,
-        }.map(|space| space.id)
+        }
+        .map(|space| space.id)
     }
 
     pub fn step_space(&mut self, step: SpaceStep, cx: &mut Context<Self>) {
@@ -667,11 +690,7 @@ impl WovenShell {
             .hover(|button| button.bg(rgba(theme.fill)))
             .child(icon(Icon::Sidebar, 15., theme.ink2))
             .on_click(cx.listener(|shell, _, _, cx| shell.toggle_rail(cx)));
-        div()
-            .absolute()
-            .left(px(left))
-            .top(px(top))
-            .child(button)
+        div().absolute().left(px(left)).top(px(top)).child(button)
     }
 
     fn space_steps(&self, el: Stateful<gpui::Div>, cx: &mut Context<Self>) -> Stateful<gpui::Div> {
@@ -708,7 +727,13 @@ impl WovenShell {
         }
         let name = SharedString::from(self.snapshot().space.clone());
         let letters = initials(&name);
-        let reserve = if self.header_actions_above(morph.width) {10.} else if self.controls_shown() {42.} else {75.};
+        let reserve = if self.header_actions_above(morph.width) {
+            10.
+        } else if self.controls_shown() {
+            42.
+        } else {
+            75.
+        };
         let row = div()
             .id("woven-space-row")
             .role(gpui::Role::Button)
@@ -734,9 +759,19 @@ impl WovenShell {
             .text_size(px(13.5))
             .font_weight(FontWeight::MEDIUM)
             .text_color(rgba(theme.ink))
-            .child(div().size(px(19.)).flex_none().rounded_full().bg(rgba(theme.fill2))
-                .text_size(px(10.)).font_weight(FontWeight::SEMIBOLD)
-                .flex().items_center().justify_center().child(letters))
+            .child(
+                div()
+                    .size(px(19.))
+                    .flex_none()
+                    .rounded_full()
+                    .bg(rgba(theme.fill2))
+                    .text_size(px(10.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(letters),
+            )
             .child(div().min_w_0().truncate().child(name))
             .child(icon(Icon::ChevronDown, 10., theme.ink3))
             .on_mouse_down(MouseButton::Right, self.menu_opener(MenuTarget::Space, cx))
@@ -854,12 +889,24 @@ impl WovenShell {
             .children(self.space_mark(theme, morph, below, cx))
             .when(morph.wide(), |head| {
                 let above = self.header_actions_above(morph.width);
-                let edge = if self.controls_shown() && !above { 9. } else { 42. };
-                head.child(div()
-                    .absolute().top(px(if above {8.} else {top})).right(px(edge))
-                    .opacity(morph.alpha())
-                    .child(icon_button("woven-search-tabs", theme, Icon::Search, "Search Tabs")
-                        .on_press(cx.listener(|shell, _, _, cx| shell.act(SheetAction::SearchTabs, cx)))))
+                let edge = if self.controls_shown() && !above {
+                    9.
+                } else {
+                    42.
+                };
+                head.child(
+                    div()
+                        .absolute()
+                        .top(px(if above { 8. } else { top }))
+                        .right(px(edge))
+                        .opacity(morph.alpha())
+                        .child(
+                            icon_button("woven-search-tabs", theme, Icon::Search, "Search Tabs")
+                                .on_press(cx.listener(|shell, _, _, cx| {
+                                    shell.act(SheetAction::SearchTabs, cx)
+                                })),
+                        ),
+                )
             })
     }
 
@@ -875,27 +922,59 @@ impl WovenShell {
         })
     }
 
-    fn move_target(&self,row:Stateful<gpui::Div>,target:u64,theme:&'static Theme,cx:&Context<Self>)->Stateful<gpui::Div>{
-        row.drag_over::<MovingTab>(move|el,drag,_,_|{
-            if drag.tab==target{return el;}
-            el.bg(rgba(theme.fill2)).border_1().border_color(rgba(theme.ink3))
-        }).on_drop(cx.listener(move|me,drag:&MovingTab,_,cx|{
-            if drag.tab!=target&&me.snapshot().space_id==drag.space{
-                me.act(SheetAction::DropOnRow{space:drag.space,from:drag.tab,to:target},cx);
+    fn move_target(
+        &self,
+        row: Stateful<gpui::Div>,
+        target: u64,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Stateful<gpui::Div> {
+        row.drag_over::<MovingTab>(move |el, drag, _, _| {
+            if drag.tab == target {
+                return el;
+            }
+            el.bg(rgba(theme.fill2))
+                .border_1()
+                .border_color(rgba(theme.ink3))
+        })
+        .on_drop(cx.listener(move |me, drag: &MovingTab, _, cx| {
+            if drag.tab != target && me.snapshot().space_id == drag.space {
+                me.act(
+                    SheetAction::DropOnRow {
+                        space: drag.space,
+                        from: drag.tab,
+                        to: target,
+                    },
+                    cx,
+                );
             }
         }))
     }
 
-    fn move_tab(&self,row:Stateful<gpui::Div>,tab:&TabInfo,theme:&'static Theme,cx:&Context<Self>)->Stateful<gpui::Div>{
-        let id=tab.id;
-        let drag=MovingTab{space:self.snapshot().space_id,tab:id};
-        let label=SharedString::from(tab.title.clone());
-        self.move_target(row,id,theme,cx)
-            .on_drag(drag,move|_,_,_,cx|cx.new(|_|TabLabel(label.clone(),theme)))
-            .on_mouse_down(MouseButton::Middle,cx.listener(move|me,_,_,cx|{
-                cx.stop_propagation();
-                me.act(SheetAction::CloseTab(id),cx);
-            }))
+    fn move_tab(
+        &self,
+        row: Stateful<gpui::Div>,
+        tab: &TabInfo,
+        theme: &'static Theme,
+        cx: &Context<Self>,
+    ) -> Stateful<gpui::Div> {
+        let id = tab.id;
+        let drag = MovingTab {
+            space: self.snapshot().space_id,
+            tab: id,
+        };
+        let label = SharedString::from(tab.title.clone());
+        self.move_target(row, id, theme, cx)
+            .on_drag(drag, move |_, _, _, cx| {
+                cx.new(|_| TabLabel(label.clone(), theme))
+            })
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |me, _, _, cx| {
+                    cx.stop_propagation();
+                    me.act(SheetAction::CloseTab(id), cx);
+                }),
+            )
     }
 
     fn tab_cell(
@@ -958,14 +1037,17 @@ impl WovenShell {
                 .rounded(px(SPLIT_MARK))
                 .bg(rgba(theme.ink4))
         });
-        let row=div()
+        let row = div()
             .id(("woven-sheet-row", tab.id))
             .flex_none()
             .relative()
             .child(cell)
             .children(mark)
-            .on_mouse_down(MouseButton::Right, self.menu_opener(MenuTarget::Tab(id), cx));
-        self.move_tab(row,tab,theme,cx)
+            .on_mouse_down(
+                MouseButton::Right,
+                self.menu_opener(MenuTarget::Tab(id), cx),
+            );
+        self.move_tab(row, tab, theme, cx)
     }
 
     fn favorites(
@@ -1109,10 +1191,18 @@ impl WovenShell {
         cx: &Context<Self>,
     ) -> Stateful<gpui::Div> {
         div()
-            .id(id).role(gpui::Role::Button).aria_label(label)
-            .relative().children(crate::probe::track(id, label))
-            .flex().items_center().justify_center()
-            .rounded(px(5.)).w(px(25.)).h(px(18.)).hover(|s| s.bg(rgba(theme.fill)))
+            .id(id)
+            .role(gpui::Role::Button)
+            .aria_label(label)
+            .relative()
+            .children(crate::probe::track(id, label))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(5.))
+            .w(px(25.))
+            .h(px(18.))
+            .hover(|s| s.bg(rgba(theme.fill)))
             .child(icon(Icon::More, 15., theme.ink2))
             .on_click(cx.listener(move |me, event: &gpui::ClickEvent, _, cx| {
                 let p = event.position();
@@ -1132,36 +1222,99 @@ impl WovenShell {
         let label = (morph.alpha() > 0.).then(|| {
             noted(AGENTS);
             let expanded = self.all_tasks;
-            let toggle = hidden > 0 || (expanded && !snapshot.horizontal && count > agents_row::RECENT_TASKS);
-            let header = div().flex().items_center().gap(px(4.)).child(AGENTS)
-                .when(toggle, |el| el.child(icon(if expanded { Icon::ChevronDown } else { Icon::ChevronRight }, 12., theme.ink3)));
-            let caption = if expanded { "Show recent tasks".to_owned() } else { format!("Show all {count} tasks") };
-            div().flex_none().pt(px(4.)).pb(px(3.)).px(px(8.))
-                .flex().items_center().justify_between()
-                .text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(rgba(theme.ink3))
+            let toggle = hidden > 0
+                || (expanded && !snapshot.horizontal && count > agents_row::RECENT_TASKS);
+            let header = div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .child(AGENTS)
+                .when(toggle, |el| {
+                    el.child(icon(
+                        if expanded {
+                            Icon::ChevronDown
+                        } else {
+                            Icon::ChevronRight
+                        },
+                        12.,
+                        theme.ink3,
+                    ))
+                });
+            let caption = if expanded {
+                "Show recent tasks".to_owned()
+            } else {
+                format!("Show all {count} tasks")
+            };
+            div()
+                .flex_none()
+                .pt(px(4.))
+                .pb(px(3.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .justify_between()
+                .text_size(px(12.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgba(theme.ink3))
                 .opacity(morph.alpha())
                 .on_mouse_down(MouseButton::Right, self.menu_opener(MenuTarget::Tasks, cx))
                 .child(if toggle {
-                    header.id("woven-show-tasks").relative().role(gpui::Role::Button)
-                        .aria_label(caption.clone()).children(crate::probe::track("woven-show-tasks", caption))
-                        .rounded(px(5.)).hover(|s| s.bg(rgba(theme.fill)))
-                        .on_click(cx.listener(|me, _, _, cx| { me.all_tasks = !me.all_tasks; cx.notify(); }))
+                    header
+                        .id("woven-show-tasks")
+                        .relative()
+                        .role(gpui::Role::Button)
+                        .aria_label(caption.clone())
+                        .children(crate::probe::track("woven-show-tasks", caption))
+                        .rounded(px(5.))
+                        .hover(|s| s.bg(rgba(theme.fill)))
+                        .on_click(cx.listener(|me, _, _, cx| {
+                            me.all_tasks = !me.all_tasks;
+                            cx.notify();
+                        }))
                         .into_any_element()
-                } else { header.into_any_element() })
-                .child(self.section_menu("woven-tasks-menu", "Task actions", MenuTarget::Tasks, theme, cx))
+                } else {
+                    header.into_any_element()
+                })
+                .child(self.section_menu(
+                    "woven-tasks-menu",
+                    "Task actions",
+                    MenuTarget::Tasks,
+                    theme,
+                    cx,
+                ))
         });
-        Some(div().flex_none().flex().flex_col().children(label).child(rows))
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .children(label)
+                .child(rows),
+        )
     }
 
-    fn group_rows(&self, snapshot: &Snapshot, folder: &model::Folder, theme: &'static Theme, morph: Morph, cx: &mut Context<Self>, push: &mut impl FnMut(Option<u64>, gpui::AnyElement)) {
-        let width=rail::row_width(morph.width);
-        let alpha=morph.alpha();
-        let indent=space::CELL_PAD*alpha;
-            let id = folder.id;
-            let cell =
-                div().id(("woven-folder-row", id)).flex_none()
-                    .on_mouse_down(MouseButton::Right,self.menu_opener(MenuTarget::Tab(id), cx))
-                    .child(
+    fn group_rows(
+        &self,
+        snapshot: &Snapshot,
+        folder: &model::Folder,
+        theme: &'static Theme,
+        morph: Morph,
+        cx: &mut Context<Self>,
+        push: &mut impl FnMut(Option<u64>, gpui::AnyElement),
+    ) {
+        let width = rail::row_width(morph.width);
+        let alpha = morph.alpha();
+        let indent = space::CELL_PAD * alpha;
+        let id = folder.id;
+        let cell =
+            div()
+                .id(("woven-folder-row", id))
+                .flex_none()
+                .on_mouse_down(
+                    MouseButton::Right,
+                    self.menu_opener(MenuTarget::Tab(id), cx),
+                )
+                .child(
                     Cell::new(
                         ("woven-folder", id),
                         theme,
@@ -1171,22 +1324,34 @@ impl WovenShell {
                     )
                     .keyed(snapshot.keyed == Some(id))
                     .reveal(alpha)
-                    .look(if !folder.open && !snapshot.home_visible && folder.tabs.contains(&snapshot.selected){Look::Lifted}else{Look::Plain})
+                    .look(
+                        if !folder.open
+                            && !snapshot.home_visible
+                            && folder.tabs.contains(&snapshot.selected)
+                        {
+                            Look::Lifted
+                        } else {
+                            Look::Plain
+                        },
+                    )
                     .cue(folder.tabs.len().to_string(), theme.ink3)
                     .disclosure(folder.open)
                     .on_click(cx.listener(move |shell, _, _, cx| {
                         shell.act(SheetAction::ToggleFolder(id), cx)
                     })),
                 );
-            push(Some(id), self.move_target(cell,id,theme,cx).into_any_element());
-            if folder.open {
-                for tab in snapshot.in_folder(folder) {
-                    let child = self
-                        .tab_cell(snapshot, theme, tab, width - indent, morph, cx)
-                        .pl(px(indent));
-                    push(Some(tab.id), child.into_any_element());
-                }
+        push(
+            Some(id),
+            self.move_target(cell, id, theme, cx).into_any_element(),
+        );
+        if folder.open {
+            for tab in snapshot.in_folder(folder) {
+                let child = self
+                    .tab_cell(snapshot, theme, tab, width - indent, morph, cx)
+                    .pl(px(indent));
+                push(Some(tab.id), child.into_any_element());
             }
+        }
     }
 
     fn tab_list(
@@ -1339,7 +1504,9 @@ impl WovenShell {
                                     .look(Look::Quiet)
                                     .keyed(snapshot.keyed == Some(model::NEW_TAB))
                                     .reveal(alpha)
-                                    .when_some(new_tab_key.clone(), |cell, key| cell.cue(key, theme.ink3))
+                                    .when_some(new_tab_key.clone(), |cell, key| {
+                                        cell.cue(key, theme.ink3)
+                                    })
                                     .on_click(cx.listener(|shell, _, _, cx| {
                                         shell.act(SheetAction::NewTab, cx)
                                     })),
@@ -1452,18 +1619,32 @@ impl WovenShell {
     fn tabs(&mut self, theme: &'static Theme, morph: Morph, cx: &mut Context<Self>) -> gpui::Div {
         let reveal = self.reveal.take();
         let active = self.tab_list(self.snapshot(), &self.tab_scroll, reveal, theme, morph, cx);
-        let mut viewport = div().relative().flex_1().min_h_0().flex().flex_col().overflow_hidden();
+        let mut viewport = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .overflow_hidden();
         let x = self.offset.clamp(-morph.width, morph.width);
         if x != 0. {
             let reveal = self.beside.as_mut().and_then(|next| next.reveal.take());
             if let Some(next) = &self.beside {
-                let neighbour = self.tab_list(&next.snapshot, &next.scroll, reveal, theme, morph, cx);
+                let neighbour =
+                    self.tab_list(&next.snapshot, &next.scroll, reveal, theme, morph, cx);
                 viewport = viewport.child(
-                    div().id("woven-beside").absolute().top_0().bottom_0()
-                        .left(px(x - x.signum() * morph.width)).w(px(morph.width))
-                        .flex().flex_col().overflow_hidden()
+                    div()
+                        .id("woven-beside")
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(px(x - x.signum() * morph.width))
+                        .w(px(morph.width))
+                        .flex()
+                        .flex_col()
+                        .overflow_hidden()
                         .child(neighbour)
-                        .child(div().absolute().inset_0().block_mouse_except_scroll())
+                        .child(div().absolute().inset_0().block_mouse_except_scroll()),
                 );
             }
         }
@@ -1528,7 +1709,11 @@ impl WovenShell {
                 .flex_col()
                 .max_h(px(5. * (size::CELL - 4.)))
                 .overflow_y_scroll()
-                .children(media.iter().map(|source| self.media_card(source, theme, cx)))
+                .children(
+                    media
+                        .iter()
+                        .map(|source| self.media_card(source, theme, cx)),
+                )
         });
         Some(
             div()
@@ -1732,7 +1917,9 @@ impl WovenShell {
             .gap(px(TRAY_GAP))
             .child(
                 div()
-                    .id("woven-tray-all").relative().children(crate::probe::track("woven-tray-all",tray.title()))
+                    .id("woven-tray-all")
+                    .relative()
+                    .children(crate::probe::track("woven-tray-all", tray.title()))
                     .h(px(TRAY_HEAD))
                     .px(px(6.))
                     .pb(px(2.))
@@ -1846,7 +2033,12 @@ impl WovenShell {
         let jump = self.jump()?;
         let total = self.snapshot().spaces.len();
         let current = self.snapshot().space_id;
-        let profiles = self.snapshot().spaces.iter().any(|space| self.snapshot().spaces.first().is_some_and(|first|first.profile != space.profile));
+        let profiles = self.snapshot().spaces.iter().any(|space| {
+            self.snapshot()
+                .spaces
+                .first()
+                .is_some_and(|first| first.profile != space.profile)
+        });
         let (words, ink): (SharedString, u32) = match jump.query.is_empty() {
             true if profiles => ("Space or profile…".into(), theme.ink3),
             true => (format!("Jump to Space ({total})…").into(), theme.ink3),
@@ -1885,7 +2077,13 @@ impl WovenShell {
                             .hover(|cell| cell.bg(rgba(theme.fill))),
                     })
                     .when(id == current, |cell| cell.font_weight(FontWeight::SEMIBOLD))
-                    .when(profiles,|cell|cell.children(self.host.profile_badge(id,theme,cx).map(|(shape,color)|icon(shape,14.,color))))
+                    .when(profiles, |cell| {
+                        cell.children(
+                            self.host
+                                .profile_badge(id, theme, cx)
+                                .map(|(shape, color)| icon(shape, 14., color)),
+                        )
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -1893,9 +2091,17 @@ impl WovenShell {
                             .truncate()
                             .child(space.name.to_string()),
                     )
-                    .when(profiles, |cell|cell.child(
-                        div().max_w(px(84.)).min_w_0().truncate().text_size(px(11.)).text_color(rgba(theme.ink2)).child(space.profile.to_string())
-                    ))
+                    .when(profiles, |cell| {
+                        cell.child(
+                            div()
+                                .max_w(px(84.))
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(rgba(theme.ink2))
+                                .child(space.profile.to_string()),
+                        )
+                    })
                     .child(
                         div()
                             .flex_none()
@@ -2027,8 +2233,8 @@ impl WovenShell {
                     })
             })
             .content(move |_, _, cx| {
-                let rows =
-                    (content.upgrade()).and_then(|shell| shell.read(cx).jump_rows(theme, &content,cx));
+                let rows = (content.upgrade())
+                    .and_then(|shell| shell.read(cx).jump_rows(theme, &content, cx));
                 div().children(rows).into_any_element()
             })
     }
@@ -2044,18 +2250,53 @@ impl WovenShell {
             })
         };
         let personal = snapshot.personal_profile != 0;
-        let action = |id: &'static str, label: &'static str, op| row(id.into(), label.into(), None, Pick::Act(op));
+        let action = |id: &'static str, label: &'static str, op| {
+            row(id.into(), label.into(), None, Pick::Act(op))
+        };
         let space = snapshot.space_id;
         let tab = match menu.target {
             MenuTarget::Tab(tab) => tab,
             MenuTarget::Task(agent) => {
-                let Some(task) = snapshot.agent(&agent) else { return Vec::new() };
-                let item = |id, label, op| action(id, label, SheetAction::Task { agent: agent.clone(), space, action: op });
-                let mut rows = vec![row("task-open".into(), "Open Task".into(), None, Pick::OpenTask(agent.clone()))];
+                let Some(task) = snapshot.agent(&agent) else {
+                    return Vec::new();
+                };
+                let item = |id, label, op| {
+                    action(
+                        id,
+                        label,
+                        SheetAction::Task {
+                            agent: agent.clone(),
+                            space,
+                            action: op,
+                        },
+                    )
+                };
+                let mut rows = vec![row(
+                    "task-open".into(),
+                    "Open Task".into(),
+                    None,
+                    Pick::OpenTask(agent.clone()),
+                )];
                 if task.editable && personal {
                     rows.extend([
-                        item("task-pin", if task.pinned { "Unpin Task" } else { "Pin Task" }, TaskOperation::Pin(!task.pinned)),
-                        item("task-unread", if task.unread { "Mark as Read" } else { "Mark as Unread" }, TaskOperation::Unread(!task.unread)),
+                        item(
+                            "task-pin",
+                            if task.pinned {
+                                "Unpin Task"
+                            } else {
+                                "Pin Task"
+                            },
+                            TaskOperation::Pin(!task.pinned),
+                        ),
+                        item(
+                            "task-unread",
+                            if task.unread {
+                                "Mark as Read"
+                            } else {
+                                "Mark as Unread"
+                            },
+                            TaskOperation::Unread(!task.unread),
+                        ),
                         None,
                         item("task-rename", "Rename…", TaskOperation::Rename),
                         item("task-move", "Move to Project…", TaskOperation::Move),
@@ -2067,66 +2308,150 @@ impl WovenShell {
             MenuTarget::Tasks => {
                 let mut rows = vec![action("tasks-new", "Ask in New Tab", SheetAction::NewAgent)];
                 if snapshot.agents.iter().any(|a| a.unread) {
-                    rows.push(action("woven-mark-read", "Mark All as Read", SheetAction::MarkTasksRead(space)));
+                    rows.push(action(
+                        "woven-mark-read",
+                        "Mark All as Read",
+                        SheetAction::MarkTasksRead(space),
+                    ));
                 }
                 if personal {
-                    rows.push(action("tasks-projects", "Projects…", SheetAction::Projects {space, project: None}));
+                    rows.push(action(
+                        "tasks-projects",
+                        "Projects…",
+                        SheetAction::Projects {
+                            space,
+                            project: None,
+                        },
+                    ));
                 }
                 return rows;
             }
             MenuTarget::Pins => {
-                return vec![action("pins-toggle", if snapshot.pins_closed { "Expand Pins" } else { "Collapse Pins" }, SheetAction::SetPinsOpen(snapshot.pins_closed))];
+                return vec![action(
+                    "pins-toggle",
+                    if snapshot.pins_closed {
+                        "Expand Pins"
+                    } else {
+                        "Collapse Pins"
+                    },
+                    SheetAction::SetPinsOpen(snapshot.pins_closed),
+                )];
             }
             MenuTarget::Space | MenuTarget::Sidebar => {
                 let mut rows = vec![];
                 if menu.target == MenuTarget::Sidebar || !personal {
                     rows.push(action("sidebar-new-tab", "New Tab", SheetAction::NewTab));
-                    rows.push(action("sidebar-search", "Search Tabs", SheetAction::SearchTabs));
+                    rows.push(action(
+                        "sidebar-search",
+                        "Search Tabs",
+                        SheetAction::SearchTabs,
+                    ));
                     rows.push(None);
                 }
                 if personal {
-                    rows.push(action("sidebar-new-space", "New Space", SheetAction::NewSpace));
-                    rows.push(action("sidebar-rename", "Rename Space…", SheetAction::RenameSpace));
+                    rows.push(action(
+                        "sidebar-new-space",
+                        "New Space",
+                        SheetAction::NewSpace,
+                    ));
+                    rows.push(action(
+                        "sidebar-rename",
+                        "Rename Space…",
+                        SheetAction::RenameSpace,
+                    ));
                 }
-                rows.push(action("sidebar-settings", "Settings…", SheetAction::Settings));
+                rows.push(action(
+                    "sidebar-settings",
+                    "Settings…",
+                    SheetAction::Settings,
+                ));
                 return rows;
             }
         };
         let favorite = snapshot.is_favorite(tab);
         let pinned = !favorite && snapshot.pinned().any(|each| each.id == tab);
         use crate::view::TabOperation::*;
-        let operation=|id:&'static str,label:&str,op|row(id.into(),label.to_owned(),None,Pick::Act(SheetAction::Operate(tab,op)));
-        if tab==model::NEW_TAB {
+        let operation = |id: &'static str, label: &str, op| {
+            row(
+                id.into(),
+                label.to_owned(),
+                None,
+                Pick::Act(SheetAction::Operate(tab, op)),
+            )
+        };
+        if tab == model::NEW_TAB {
             let mut list = vec![action("tabs-new", "New Tab", SheetAction::NewTab)];
-            if personal{
-                list.push(operation("tabs-tidy","Tidy Tabs…",Tidy));
-                list.push(operation("tabs-rules","Edit Tidy Rules…",Rules));
+            if personal {
+                list.push(operation("tabs-tidy", "Tidy Tabs…", Tidy));
+                list.push(operation("tabs-rules", "Edit Tidy Rules…", Rules));
             }
-            list.push(operation("tabs-clear","Clear Other Tabs…",Clear));
+            list.push(operation("tabs-clear", "Clear Other Tabs…", Clear));
             return list;
         }
-        if let Some(folder)=snapshot.folders.iter().find(|f|f.id==tab){
-            let mut list=vec![operation("group-toggle",if folder.open{"Collapse Group"}else{"Expand Group"},ToggleGroup)];
-            if personal{
-                list.push(operation("group-rename","Rename…",RenameGroup));
-                list.push(operation("group-ungroup","Ungroup",Ungroup));
-                if snapshot.tab_groups.contains(&tab){list.push(operation("group-close","Close Group…",CloseGroup));}
+        if let Some(folder) = snapshot.folders.iter().find(|f| f.id == tab) {
+            let mut list = vec![operation(
+                "group-toggle",
+                if folder.open {
+                    "Collapse Group"
+                } else {
+                    "Expand Group"
+                },
+                ToggleGroup,
+            )];
+            if personal {
+                list.push(operation("group-rename", "Rename…", RenameGroup));
+                list.push(operation("group-ungroup", "Ungroup", Ungroup));
+                if snapshot.tab_groups.contains(&tab) {
+                    list.push(operation("group-close", "Close Group…", CloseGroup));
+                }
             }
             return list;
         }
         if snapshot.chosen.contains(&tab) {
-            let mut list=Vec::new();
-            let count=snapshot.chosen.len();
-            let regular=|id:&u64|snapshot.open().any(|entry|entry.id==*id);
-            if personal{
-                if count>1&&snapshot.chosen.iter().all(|t|regular(t)&&!snapshot.folders.iter().any(|folder|folder.tabs.contains(t))){
-                    list.push(operation("chosen-group",&format!("Group {count} Tabs…"),NewGroup));
+            let mut list = Vec::new();
+            let count = snapshot.chosen.len();
+            let regular = |id: &u64| snapshot.open().any(|entry| entry.id == *id);
+            if personal {
+                if count > 1
+                    && snapshot.chosen.iter().all(|t| {
+                        regular(t)
+                            && !snapshot
+                                .folders
+                                .iter()
+                                .any(|folder| folder.tabs.contains(t))
+                    })
+                {
+                    list.push(operation(
+                        "chosen-group",
+                        &format!("Group {count} Tabs…"),
+                        NewGroup,
+                    ));
                 }
-                list.push(operation("chosen-folder","Move to New Pinned Folder…",FolderSelection));
-                list.push(operation("chosen-pin",if snapshot.chosen.iter().any(regular){"Pin Selected Tabs"}else{"Unpin Selected Tabs"},PinSelection));
+                list.push(operation(
+                    "chosen-folder",
+                    "Move to New Pinned Folder…",
+                    FolderSelection,
+                ));
+                list.push(operation(
+                    "chosen-pin",
+                    if snapshot.chosen.iter().any(regular) {
+                        "Pin Selected Tabs"
+                    } else {
+                        "Unpin Selected Tabs"
+                    },
+                    PinSelection,
+                ));
             }
-            list.push(operation("chosen-copy","Copy Selected URLs",CopySelection));
-            list.push(operation("chosen-close",&format!("Close {count} Selected"),CloseSelection));
+            list.push(operation(
+                "chosen-copy",
+                "Copy Selected URLs",
+                CopySelection,
+            ));
+            list.push(operation(
+                "chosen-close",
+                &format!("Close {count} Selected"),
+                CloseSelection,
+            ));
             return list;
         }
         if menu.spaces {
@@ -2170,7 +2495,7 @@ impl WovenShell {
             .chain(windows)
             .collect();
         }
-        let mut items:Vec<_>=(menu_items(snapshot, tab).into_iter().enumerate())
+        let mut items: Vec<_> = (menu_items(snapshot, tab).into_iter().enumerate())
             .map(|(at, item)| {
                 let item = item?;
                 let label = menu_label(item, pinned, favorite);
@@ -2179,13 +2504,23 @@ impl WovenShell {
                     _ => Pick::Spaces(true),
                 };
                 let action = menu_action(item, tab);
-                let keys = action.as_ref().and_then(|action| self.host.shortcut(action, cx)).map(SharedString::from);
+                let keys = action
+                    .as_ref()
+                    .and_then(|action| self.host.shortcut(action, cx))
+                    .map(SharedString::from);
                 let pick = action.map_or(opens, Pick::Act);
                 row(("woven-menu", at).into(), label.into(), keys, pick)
             })
             .collect();
         if let Some(&muted) = snapshot.tab_sound.get(&tab) {
-            items.insert(0, operation("tabs-mute", if muted { "Unmute Tab" } else { "Mute Tab" }, Mute(!muted)));
+            items.insert(
+                0,
+                operation(
+                    "tabs-mute",
+                    if muted { "Unmute Tab" } else { "Mute Tab" },
+                    Mute(!muted),
+                ),
+            );
         }
         if personal && (favorite || pinned) && snapshot.away_from_saved.contains(&tab) {
             items.extend([
@@ -2194,15 +2529,19 @@ impl WovenShell {
                 operation("save-address", "Use Current Address", SaveAddress),
             ]);
         }
-        if !favorite&&!pinned&&personal {
-            if snapshot.folders.iter().any(|f| f.tabs.contains(&tab)){
-                items.push(operation("group-detach","Remove from Group",Detach));
+        if !favorite && !pinned && personal {
+            if snapshot.folders.iter().any(|f| f.tabs.contains(&tab)) {
+                items.push(operation("group-detach", "Remove from Group", Detach));
             }
-            let regular:Vec<_>=snapshot.open().map(|t|t.id).collect();
-            if regular.len()>1{
-                if regular.first()!=Some(&tab){items.push(operation("tabs-before","Close Tabs Above…",CloseBefore));}
-                if regular.last()!=Some(&tab){items.push(operation("tabs-after","Close Tabs Below…",CloseAfter));}
-                items.push(operation("tabs-others","Close Other Tabs…",CloseOthers));
+            let regular: Vec<_> = snapshot.open().map(|t| t.id).collect();
+            if regular.len() > 1 {
+                if regular.first() != Some(&tab) {
+                    items.push(operation("tabs-before", "Close Tabs Above…", CloseBefore));
+                }
+                if regular.last() != Some(&tab) {
+                    items.push(operation("tabs-after", "Close Tabs Below…", CloseAfter));
+                }
+                items.push(operation("tabs-others", "Close Other Tabs…", CloseOthers));
             }
         }
         items
@@ -2334,7 +2673,10 @@ impl WovenShell {
         let grid_gap = rail::lerp(5., 7., morph.t);
         div()
             .id("woven-sheet")
-            .on_mouse_down(MouseButton::Right, self.menu_opener(MenuTarget::Sidebar, cx))
+            .on_mouse_down(
+                MouseButton::Right,
+                self.menu_opener(MenuTarget::Sidebar, cx),
+            )
             .absolute()
             .left_0()
             .top_0()
@@ -2471,7 +2813,7 @@ fn tray_row(
     div()
         .id(id.clone())
         .relative()
-        .children(crate::probe::track_id(&id,label))
+        .children(crate::probe::track_id(&id, label))
         .h(px(TRAY_ROW))
         .px(px(6.))
         .flex()

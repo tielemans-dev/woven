@@ -310,11 +310,13 @@ pub struct ResultRow {
 }
 
 fn last_run_failed<'a>(mut prior: impl Iterator<Item = &'a State>) -> bool {
-    prior.find_map(|state| match state {
-        State::Failed { .. } | State::Limit { .. } => Some(true),
-        State::Done { .. } => Some(false),
-        State::Working | State::Asking { .. } | State::Stopped => None,
-    }).unwrap_or(false)
+    prior
+        .find_map(|state| match state {
+            State::Failed { .. } | State::Limit { .. } => Some(true),
+            State::Done { .. } => Some(false),
+            State::Working | State::Asking { .. } | State::Stopped => None,
+        })
+        .unwrap_or(false)
 }
 
 impl Agents {
@@ -364,23 +366,45 @@ impl Agents {
         let card = run.card.as_deref()?;
         self.tasks().find(|t| {
             !t.deleted
-                && self.tasks.kept.of(&t.agent).is_some_and(|r| r.card.as_str() == card)
+                && self
+                    .tasks
+                    .kept
+                    .of(&t.agent)
+                    .is_some_and(|r| r.card.as_str() == card)
                 && self.task_in_profile(&t.agent, space)
         })
     }
 
     pub(crate) fn follows_routine_failure(&self, space: u64, agent: &str) -> bool {
-        let Some(record) = self.tasks.kept.of(agent) else { return false };
-        let Ok(owner) = self.library_profile(space) else { return false };
-        let Some(book) = self.library.data().ok().and_then(|d| d.profiles.get(&owner)) else {
+        let Some(record) = self.tasks.kept.of(agent) else {
+            return false;
+        };
+        let Ok(owner) = self.library_profile(space) else {
+            return false;
+        };
+        let Some(book) = self
+            .library
+            .data()
+            .ok()
+            .and_then(|d| d.profiles.get(&owner))
+        else {
             return false;
         };
         let card = record.card.as_str();
         let Some(prior) = book.schedules.values().find_map(|s| {
-            let i = s.runs.iter().position(|run| run.card.as_deref() == Some(card))?;
+            let i = s
+                .runs
+                .iter()
+                .position(|run| run.card.as_deref() == Some(card))?;
             Some(&s.runs[i + 1..])
-        }) else { return false };
-        last_run_failed(prior.iter().filter_map(|run| self.run_task(space, run).map(|t| &t.state)))
+        }) else {
+            return false;
+        };
+        last_run_failed(
+            prior
+                .iter()
+                .filter_map(|run| self.run_task(space, run).map(|t| &t.state)),
+        )
     }
 
     pub fn routine_runs(&self, space: u64, id: &str) -> Vec<ResultRow> {
@@ -581,13 +605,24 @@ mod tests {
 
     #[test]
     fn only_a_successful_run_clears_the_error_streak() {
-        let done = State::Done { result: "".into(), summary: None, tabs: Vec::new() };
-        let failed = State::Failed { why: "synthetic".into(), assistant: false };
+        let done = State::Done {
+            result: "".into(),
+            summary: None,
+            tabs: Vec::new(),
+        };
+        let failed = State::Failed {
+            why: "synthetic".into(),
+            assistant: false,
+        };
         let limited = State::Limit { resets: None };
         assert!(!last_run_failed([].iter()));
         assert!(last_run_failed([&failed, &done].into_iter()));
-        assert!(last_run_failed([&State::Stopped, &limited, &done].into_iter()));
-        assert!(!last_run_failed([&State::Stopped, &done, &failed].into_iter()));
+        assert!(last_run_failed(
+            [&State::Stopped, &limited, &done].into_iter()
+        ));
+        assert!(!last_run_failed(
+            [&State::Stopped, &done, &failed].into_iter()
+        ));
     }
     fn at(s: &str) -> i64 {
         NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M")

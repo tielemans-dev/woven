@@ -14,8 +14,27 @@ actions!(
 #[action(namespace = browser, no_json)]
 pub struct SwitchProfile(pub Option<u64>);
 
-actions!(browser, [ShowHome, RecentVisits, EditProfiles, BrowserEvents, UpdateHistory]);
-actions!(browser, [CheckForUpdates, SearchTheWeb, VerticalTabs, HorizontalTabs, ShowFullAddress, WarnBeforeQuitting]);
+actions!(
+    browser,
+    [
+        ShowHome,
+        RecentVisits,
+        EditProfiles,
+        BrowserEvents,
+        UpdateHistory
+    ]
+);
+actions!(
+    browser,
+    [
+        CheckForUpdates,
+        SearchTheWeb,
+        VerticalTabs,
+        HorizontalTabs,
+        ShowFullAddress,
+        WarnBeforeQuitting
+    ]
+);
 
 pub fn edit_title(verb: &str, what: Option<&str>) -> String {
     match what {
@@ -90,11 +109,9 @@ pub fn menus(
                 MenuItem::separator(),
                 named(Command::EditUrl),
             ])
-            .chain(
-                bar.profiles
-                    .as_ref()
-                    .map(|(_, new)| MenuItem::action("New Profile…", SwitchProfile(None)).disabled(!new)),
-            )
+            .chain(bar.profiles.as_ref().map(|(_, new)| {
+                MenuItem::action("New Profile…", SwitchProfile(None)).disabled(!new)
+            }))
             .chain([
                 MenuItem::separator(),
                 named(Command::CloseWindow).disabled(!bar.has_window),
@@ -102,12 +119,19 @@ pub fn menus(
                 MenuItem::separator(),
                 offered(Command::Share),
             ])
-            .chain((!bar.hide_capture_menu).then(|| [
-                offered(Command::CapturePortion),
-                offered(Command::CaptureVisible),
-                offered(Command::CaptureFullPage),
-                offered(Command::CapturePortrait),
-            ]).into_iter().flatten())
+            .chain(
+                (!bar.hide_capture_menu)
+                    .then(|| {
+                        [
+                            offered(Command::CapturePortion),
+                            offered(Command::CaptureVisible),
+                            offered(Command::CaptureFullPage),
+                            offered(Command::CapturePortrait),
+                        ]
+                    })
+                    .into_iter()
+                    .flatten(),
+            )
             .chain([offered(Command::SavePage), offered(Command::Print)])
             .collect(),
         ),
@@ -167,11 +191,17 @@ pub fn menus(
                 MenuItem::submenu(menu(
                     "Tab Layout",
                     vec![
-                        MenuItem::action("Vertical Tabs", VerticalTabs).checked(!bar.horizontal).disabled(!bar.layout_enabled),
-                        MenuItem::action("Horizontal Tabs", HorizontalTabs).checked(bar.horizontal).disabled(!bar.layout_enabled),
+                        MenuItem::action("Vertical Tabs", VerticalTabs)
+                            .checked(!bar.horizontal)
+                            .disabled(!bar.layout_enabled),
+                        MenuItem::action("Horizontal Tabs", HorizontalTabs)
+                            .checked(bar.horizontal)
+                            .disabled(!bar.layout_enabled),
                     ],
                 )),
-                MenuItem::action("Show Full URL", ShowFullAddress).checked(bar.full_url).disabled(!bar.layout_enabled),
+                MenuItem::action("Show Full URL", ShowFullAddress)
+                    .checked(bar.full_url)
+                    .disabled(!bar.layout_enabled),
                 MenuItem::separator(),
                 titled(bar.sidebar_title(), Command::ToggleSidebar),
                 item(bar.pinned_item().0, bar.pinned_item().1).disabled(!bar.pinned_offered),
@@ -239,7 +269,14 @@ pub fn menus(
             "Tabs",
             vec![
                 named(Command::NewTab),
-                titled(if bar.horizontal{"New Tab to the Right"}else{"New Tab Below"},Command::AdjacentTab),
+                titled(
+                    if bar.horizontal {
+                        "New Tab to the Right"
+                    } else {
+                        "New Tab Below"
+                    },
+                    Command::AdjacentTab,
+                ),
                 offered(Command::SearchTabs),
                 titled(bar.pin_title(), Command::TogglePin),
                 offered(Command::NewFolder),
@@ -262,12 +299,16 @@ pub fn menus(
                 offered(Command::Back),
                 offered(Command::Forward),
                 MenuItem::separator(),
-                MenuItem::submenu(menu("Recently Closed", vec![
-                    named(Command::ReopenClosedTab).disabled(!bar.reopen_offered),
-                    offered(Command::ViewArchive),
-                    offered(Command::ClearArchive),
-                ])),
-                MenuItem::action("Recently Visited", RecentVisits).disabled(!bar.offers(Command::ViewHistory)),
+                MenuItem::submenu(menu(
+                    "Recently Closed",
+                    vec![
+                        named(Command::ReopenClosedTab).disabled(!bar.reopen_offered),
+                        offered(Command::ViewArchive),
+                        offered(Command::ClearArchive),
+                    ],
+                )),
+                MenuItem::action("Recently Visited", RecentVisits)
+                    .disabled(!bar.offers(Command::ViewHistory)),
                 offered(Command::ViewHistory),
                 MenuItem::separator(),
                 offered(Command::ClearHistory),
@@ -276,14 +317,21 @@ pub fn menus(
         ),
         menu(
             "Profiles",
-            profiles.iter().flat_map(|(choices, _)| choices).map(|choice| {
-                MenuItem::action(choice.name.clone(), SwitchProfile(Some(choice.profile)))
-                    .checked(choice.checked).disabled(!choice.enabled)
-            }).chain(profiles.is_some().then(MenuItem::separator)).chain([
-                MenuItem::action("Edit Profiles…", EditProfiles).disabled(profiles.is_none()),
-                MenuItem::action("Add Profile…", SwitchProfile(None))
-                    .disabled(!profiles.as_ref().is_some_and(|(_, new)| *new)),
-            ]).collect(),
+            profiles
+                .iter()
+                .flat_map(|(choices, _)| choices)
+                .map(|choice| {
+                    MenuItem::action(choice.name.clone(), SwitchProfile(Some(choice.profile)))
+                        .checked(choice.checked)
+                        .disabled(!choice.enabled)
+                })
+                .chain(profiles.is_some().then(MenuItem::separator))
+                .chain([
+                    MenuItem::action("Edit Profiles…", EditProfiles).disabled(profiles.is_none()),
+                    MenuItem::action("Add Profile…", SwitchProfile(None))
+                        .disabled(!profiles.as_ref().is_some_and(|(_, new)| *new)),
+                ])
+                .collect(),
         ),
         menu(
             "Extensions",
@@ -306,7 +354,8 @@ pub fn menus(
             "Window",
             [
                 Some(MenuItem::action("Minimize Window", Minimize).disabled(!bar.has_window)),
-                cfg!(target_os = "macos").then(|| MenuItem::action("Zoom", Zoom).disabled(!bar.has_window)),
+                cfg!(target_os = "macos")
+                    .then(|| MenuItem::action("Zoom", Zoom).disabled(!bar.has_window)),
                 Some(offered(Command::NameWindow)),
                 Some(offered(Command::MergeAllWindows)),
                 Some(stay_on_top(bar.on_top)),

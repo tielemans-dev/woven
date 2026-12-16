@@ -169,7 +169,10 @@ fn about_only_offers_actions_the_installed_updater_accepts() {
         assert!(!state.shown(Pref::AutoUpdate));
         assert_eq!(state.shown(Pref::CheckNow), expected == Some(Action::Check));
         assert_eq!(
-            state.updates.action.map(|(intent, _)| requested(Request::Update(intent))),
+            state
+                .updates
+                .action
+                .map(|(intent, _)| requested(Request::Update(intent))),
             expected.map(Effect::Update),
         );
     }
@@ -329,8 +332,14 @@ fn buttons_act_natively() {
         requested(Request::Pref(Pref::SitePermissions)),
         Effect::Tab(SITE_PERMISSIONS)
     );
-    assert_eq!(requested(Request::Pref(Pref::SiteStorage)),Effect::Tab(SITE_STORAGE));
-    assert_eq!(requested(Request::Pref(Pref::ClearData)),Effect::Tab(CLEAR_DATA));
+    assert_eq!(
+        requested(Request::Pref(Pref::SiteStorage)),
+        Effect::Tab(SITE_STORAGE)
+    );
+    assert_eq!(
+        requested(Request::Pref(Pref::ClearData)),
+        Effect::Tab(CLEAR_DATA)
+    );
     assert_eq!(
         requested(Request::Pref(Pref::Downloads)),
         Effect::ChooseDownloads
@@ -412,11 +421,17 @@ fn switches_reach_their_real_setters() {
 #[test]
 fn the_optional_webrtc_restriction_reads_and_writes_the_engine_setting() {
     for on in [false, true] {
-        let mut state = build_settings_snapshot(&Live { relay_calls: on, ..live() });
+        let mut state = build_settings_snapshot(&Live {
+            relay_calls: on,
+            ..live()
+        });
         assert!(!state.scope().prefs.agent_autofill);
         assert_eq!(state.prefs.relay_calls, on);
         let change = state.toggle(Pref::RelayCalls).expect("a switch");
-        assert_eq!(changed(&state, change), Effect::Core(CoreSwitch::RelayCalls, !on));
+        assert_eq!(
+            changed(&state, change),
+            Effect::Core(CoreSwitch::RelayCalls, !on)
+        );
     }
 }
 
@@ -434,10 +449,24 @@ fn engine_checks_are_independent_and_existing_login_permissions_can_be_removed()
         let archive_cue = state.cue(Pref::ArchiveAfter).unwrap();
         assert_eq!(archive_cue.contains("unsaved form edits"), !archive);
         assert_eq!(state.get(Pref::AgentAutofill), Control::Switch(true));
-        assert_eq!(state.cue(Pref::AgentAutofill).unwrap().contains("Paused"), !login);
+        assert_eq!(
+            state.cue(Pref::AgentAutofill).unwrap().contains("Paused"),
+            !login
+        );
         assert!(state.toggle(Pref::AgentAutofill).is_some());
-        for pref in [Pref::AgentAutofill, Pref::SignInOnePassword, Pref::SignInBitwarden] {
-            assert_eq!(state.get(pref), if login { Control::Switch(false) } else { Control::Unavailable });
+        for pref in [
+            Pref::AgentAutofill,
+            Pref::SignInOnePassword,
+            Pref::SignInBitwarden,
+        ] {
+            assert_eq!(
+                state.get(pref),
+                if login {
+                    Control::Switch(false)
+                } else {
+                    Control::Unavailable
+                }
+            );
             assert_eq!(state.toggle(pref).is_some(), login);
         }
     }
@@ -539,14 +568,19 @@ fn choices_reach_appearance_updates_and_ui2_prefs() {
         panic!("sidebar goes to the ui2 prefs");
     };
     assert_eq!(prefs.sidebar, Sidebar::Pinned);
-    let change = state.choose(Pref::PageZoom, PageZoom::P125 as usize).unwrap();
+    let change = state
+        .choose(Pref::PageZoom, PageZoom::P125 as usize)
+        .unwrap();
     assert_eq!(changed(&state, change), Effect::PageZoom(1.25));
     let change = state.choose(Pref::ArchiveAfter, 4).unwrap();
     assert_eq!(changed(&state, change), Effect::ArchiveAfter(-1.));
-    for (i,seconds) in [300.,600.,900.,1800.,3600.,7200.,0.].into_iter().enumerate(){
-        let change=state.choose(Pref::CloseAgentTabs,i).unwrap();
-        assert_eq!(changed(&state,change),Effect::CloseAgentTabs(seconds));
-        assert_eq!(state.prefs.archive_after,ArchiveAfter::Never);
+    for (i, seconds) in [300., 600., 900., 1800., 3600., 7200., 0.]
+        .into_iter()
+        .enumerate()
+    {
+        let change = state.choose(Pref::CloseAgentTabs, i).unwrap();
+        assert_eq!(changed(&state, change), Effect::CloseAgentTabs(seconds));
+        assert_eq!(state.prefs.archive_after, ArchiveAfter::Never);
     }
 }
 
@@ -648,12 +682,24 @@ fn link_rules_show_all_conditions_in_order_and_keep_the_default_separate() {
         assert_eq!(changed(&state, change), Effect::LinkDestination(id));
         assert_eq!(state.link_rules, rows);
     }
-    let saved = link_rules::Rules { rules: rows, otherwise: state.prefs.links_from_apps };
+    let saved = link_rules::Rules {
+        rules: rows,
+        otherwise: state.prefs.links_from_apps,
+    };
     let restored = link_rules::Rules::parse(&saved.to_text(&[1, 2]), &[1, 2]);
     assert_eq!(saved, restored);
-    assert_eq!(restored.route("https://example.test/Docs", &[1, 2]), (0, Some(0)));
-    assert_eq!(restored.route("https://example.test/Other", &[1, 2]), (1, Some(1)));
-    assert_eq!(restored.route_with("https://other.test", &[1, 2], false), (0, None));
+    assert_eq!(
+        restored.route("https://example.test/Docs", &[1, 2]),
+        (0, Some(0))
+    );
+    assert_eq!(
+        restored.route("https://example.test/Other", &[1, 2]),
+        (1, Some(1))
+    );
+    assert_eq!(
+        restored.route_with("https://other.test", &[1, 2], false),
+        (0, None)
+    );
 }
 
 #[test]
@@ -751,7 +797,10 @@ fn inactive_browser_tabs_and_idle_agent_tabs_have_independent_deadlines() {
                 ..live()
             });
             assert_eq!(reopened.prefs.archive_after, state.prefs.archive_after);
-            assert_eq!(reopened.prefs.close_agent_tabs, state.prefs.close_agent_tabs);
+            assert_eq!(
+                reopened.prefs.close_agent_tabs,
+                state.prefs.close_agent_tabs
+            );
         }
     }
 }
@@ -821,15 +870,33 @@ fn hide_window_buttons_is_not_offered_off_linux() {
 #[test]
 fn search_engines_follow_the_actual_profile_and_exact_keyword() {
     let mut snapshot = live();
-    snapshot.search = profile_search(45,"work","foo\tKagi\nwork\tWork docs\nother\tMy Kagi proxy\nfoo\tDuplicate\n");
+    snapshot.search = profile_search(
+        45,
+        "work",
+        "foo\tKagi\nwork\tWork docs\nother\tMy Kagi proxy\nfoo\tDuplicate\n",
+    );
     let mut state = build_settings_snapshot(&snapshot);
-    assert_eq!(state.get(Pref::SearchEngine),Control::Choice(vec!["Kagi".into(),"Work docs".into(),"My Kagi proxy".into()],1));
-    assert!(state.choose(Pref::ProfileScope,0).is_some());
-    let change=state.choose(Pref::SearchEngine,2).unwrap();
-    assert_eq!(route(SettingsAction::Change(&change, &state)), Effect::SearchEngine(45, "other".into()));
-    assert_eq!(state.choose(Pref::SearchEngine,3),None);
-    assert_eq!(profile_search(45,"missing","foo\tKagi").keyword(),None);
-    assert_eq!(route(SettingsAction::Request(&Request::Pref(Pref::ManageSearchEngines))),Effect::Shell(Command::SiteSearchSettings));
+    assert_eq!(
+        state.get(Pref::SearchEngine),
+        Control::Choice(
+            vec!["Kagi".into(), "Work docs".into(), "My Kagi proxy".into()],
+            1
+        )
+    );
+    assert!(state.choose(Pref::ProfileScope, 0).is_some());
+    let change = state.choose(Pref::SearchEngine, 2).unwrap();
+    assert_eq!(
+        route(SettingsAction::Change(&change, &state)),
+        Effect::SearchEngine(45, "other".into())
+    );
+    assert_eq!(state.choose(Pref::SearchEngine, 3), None);
+    assert_eq!(profile_search(45, "missing", "foo\tKagi").keyword(), None);
+    assert_eq!(
+        route(SettingsAction::Request(&Request::Pref(
+            Pref::ManageSearchEngines
+        ))),
+        Effect::Shell(Command::SiteSearchSettings)
+    );
 }
 
 #[test]
@@ -1245,12 +1312,26 @@ fn an_engine_without_restore_pinned_urls_offers_no_switch() {
 }
 
 #[test]
-fn reset_toolbar_preserves_layout_and_personal_choices(){
-    let original=Ui2Prefs{tab_layout:TabLayout::Horizontal,show_tasks:false,show_full_url:true,..Default::default()};
-    let mut prefs=Ui2Prefs{toolbar_passwords:false,toolbar_extensions:false,toolbar_ask:false,toolbar_downloads:true,..original.clone()};
-    let saved=Ui2Prefs::parse(&prefs.to_text());
-    assert_eq!(saved,prefs);
+fn reset_toolbar_preserves_layout_and_personal_choices() {
+    let original = Ui2Prefs {
+        tab_layout: TabLayout::Horizontal,
+        show_tasks: false,
+        show_full_url: true,
+        ..Default::default()
+    };
+    let mut prefs = Ui2Prefs {
+        toolbar_passwords: false,
+        toolbar_extensions: false,
+        toolbar_ask: false,
+        toolbar_downloads: true,
+        ..original.clone()
+    };
+    let saved = Ui2Prefs::parse(&prefs.to_text());
+    assert_eq!(saved, prefs);
     prefs.restore_toolbar();
-    assert_eq!(prefs,original);
-    assert_eq!(requested(Request::Pref(Pref::ResetToolbar)),Effect::ResetToolbar);
+    assert_eq!(prefs, original);
+    assert_eq!(
+        requested(Request::Pref(Pref::ResetToolbar)),
+        Effect::ResetToolbar
+    );
 }

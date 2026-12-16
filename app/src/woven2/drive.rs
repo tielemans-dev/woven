@@ -16,12 +16,12 @@ pub(crate) fn run(line: &str) -> Option<bool> {
     match verb {
         "state" => Some(try_update_app(state).unwrap_or(true)),
         "elements" => Some(elements()),
-        #[cfg(not(feature="prod"))]
-        "lock-private-stores" if rest.is_empty()=>{
+        #[cfg(not(feature = "prod"))]
+        "lock-private-stores" if rest.is_empty() => {
             update_app_later(browser::woven2_settings::lock_private_stores);
             Some(true)
-        },
-        #[cfg(all(target_os="macos",not(feature="prod")))]
+        }
+        #[cfg(all(target_os = "macos", not(feature = "prod")))]
         "stage-page-fullscreen" if std::env::var_os("HEADLESS_STAGE_DISPLAY").is_some() => {
             use gpui::AppContext;
             let enter = match rest {
@@ -54,10 +54,11 @@ pub(crate) fn run(line: &str) -> Option<bool> {
 }
 
 pub(crate) fn find(id: &str) -> Option<Mark> {
-    let current=driven().map(|w|w.handle.window_id());
-    probe::marks().into_iter()
-        .filter(|m|m.id==id && m.view!=0 && shown(m.view))
-        .min_by_key(|m|Some(m.window)!=current)
+    let current = driven().map(|w| w.handle.window_id());
+    probe::marks()
+        .into_iter()
+        .filter(|m| m.id == id && m.view != 0 && shown(m.view))
+        .min_by_key(|m| Some(m.window) != current)
 }
 
 #[unsafe(no_mangle)]
@@ -209,14 +210,19 @@ fn state(cx: &mut App) -> bool {
             })
         })
         .collect();
-    let panes:Vec<_> = shell.shown_pages().into_iter()
-        .map(|(tab,frame)| json!({
-            "id": tab,
-            "x": f32::from(frame.left()),
-            "y": f32::from(frame.top()),
-            "width": f32::from(frame.size.width),
-            "height": f32::from(frame.size.height),
-        })).collect();
+    let panes: Vec<_> = shell
+        .shown_pages()
+        .into_iter()
+        .map(|(tab, frame)| {
+            json!({
+                "id": tab,
+                "x": f32::from(frame.left()),
+                "y": f32::from(frame.top()),
+                "width": f32::from(frame.size.width),
+                "height": f32::from(frame.size.height),
+            })
+        })
+        .collect();
     let state = json!({
         "appearance": appearance(cx),
         "surface": format!("{:?}", snapshot.surface).to_lowercase(),

@@ -14,16 +14,31 @@ impl RunnerAccess {
     pub fn detail(self) -> &'static str {
         match self {
             Self::Sandboxed => {
-                concat!(env!("PRODUCT_TITLE"), " uses the macOS sandbox for this command. Changing a task’s access keeps the sandbox in place.")
+                concat!(
+                    env!("PRODUCT_TITLE"),
+                    " uses the macOS sandbox for this command. Changing a task’s access keeps the sandbox in place."
+                )
             }
             Self::Unavailable => {
-                concat!("The sandbox helper is unavailable. ", env!("PRODUCT_TITLE"), " won’t run this command or check its sign-in.")
+                concat!(
+                    "The sandbox helper is unavailable. ",
+                    env!("PRODUCT_TITLE"),
+                    " won’t run this command or check its sign-in."
+                )
             }
             Self::NeedsTrust => {
-                concat!("No OS sandbox. ", env!("PRODUCT_TITLE"), " needs your trust before running this command, even to check its sign-in.")
+                concat!(
+                    "No OS sandbox. ",
+                    env!("PRODUCT_TITLE"),
+                    " needs your trust before running this command, even to check its sign-in."
+                )
             }
             Self::Trusted => {
-                concat!("Trusted for this session. No OS sandbox. Task permissions only limit ", env!("PRODUCT_TITLE"), "’s tools.")
+                concat!(
+                    "Trusted for this session. No OS sandbox. Task permissions only limit ",
+                    env!("PRODUCT_TITLE"),
+                    "’s tools."
+                )
             }
         }
     }

@@ -79,11 +79,11 @@ impl ActivityEntry {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AgentSummary {
-    pub created:Option<std::time::SystemTime>,
-    pub updated:Option<std::time::SystemTime>,
-    pub origin:Arc<str>,
-    pub unread:bool,
-    pub pinned:bool,
+    pub created: Option<std::time::SystemTime>,
+    pub updated: Option<std::time::SystemTime>,
+    pub origin: Arc<str>,
+    pub unread: bool,
+    pub pinned: bool,
     pub editable: bool,
     pub id: Arc<str>,
     pub name: Arc<str>,
@@ -408,17 +408,17 @@ pub struct Snapshot {
     pub horizontal: bool,
     pub sections: crate::settings::SectionOrder,
     pub hide_favorites: bool,
-    pub hide_pins:bool,
-    pub pins_closed:bool,
-    pub personal_profile:u64,
-    pub tab_groups:Vec<u64>,
+    pub hide_pins: bool,
+    pub pins_closed: bool,
+    pub personal_profile: u64,
+    pub tab_groups: Vec<u64>,
     pub chosen: Vec<u64>,
     pub home_visible: bool,
     pub away_from_saved: Vec<u64>,
     pub new_tab_last: bool,
     pub hide_tasks: bool,
-    pub task_order:crate::settings::TaskOrder,
-    pub task_density:crate::settings::TaskDensity,
+    pub task_order: crate::settings::TaskOrder,
+    pub task_density: crate::settings::TaskDensity,
     pub space: Arc<str>,
     pub tabs: Vec<TabInfo>,
     pub favorites: Vec<u64>,
@@ -490,10 +490,16 @@ impl Snapshot {
         self.calling.contains(&tab)
     }
 
-    pub fn can_split(&self,tab:u64)->bool{
-        self.selected!=0&&self.selected!=tab&&tab!=0&&self.split_of(tab).is_none()&&
-            !self.is_favorite(tab)&&!self.is_favorite(self.selected)&&
-            self.split_of(self.selected).is_none_or(|split|split.len()<woven_state::panes::capacity(self.mixed_splits))
+    pub fn can_split(&self, tab: u64) -> bool {
+        self.selected != 0
+            && self.selected != tab
+            && tab != 0
+            && self.split_of(tab).is_none()
+            && !self.is_favorite(tab)
+            && !self.is_favorite(self.selected)
+            && self
+                .split_of(self.selected)
+                .is_none_or(|split| split.len() < woven_state::panes::capacity(self.mixed_splits))
     }
 
     pub fn split_of(&self, tab: u64) -> Option<&[u64]> {

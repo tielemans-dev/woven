@@ -83,8 +83,12 @@ pub enum Side {
 pub const UNKNOWN_TOKEN: &str =
     "The token isn't one the browser gave. Connect the client again in Settings › Providers.";
 
-fn log_name(agent:&str)->&str{
-    if side(agent)==Some(Side::Local){"local-client"}else{agent}
+fn log_name(agent: &str) -> &str {
+    if side(agent) == Some(Side::Local) {
+        "local-client"
+    } else {
+        agent
+    }
 }
 
 pub fn side(agent: &str) -> Option<Side> {
@@ -514,7 +518,10 @@ impl<'a> Answering<'a> {
         let mut queue = self.queue.lock().unwrap();
         let bytes: usize = queue.waiting.iter().map(|waiting| waiting.line.len()).sum();
         if queue.waiting.len() >= MAX_WAITING || bytes + line.len() > MAX_WAITING_BYTES {
-            log!("browser: agent {} sent more than it waits for", log_name(&self.agent));
+            log!(
+                "browser: agent {} sent more than it waits for",
+                log_name(&self.agent)
+            );
             return false;
         }
         queue.waiting.push_back(Waiting {
@@ -578,10 +585,14 @@ impl<'a> Answering<'a> {
 
 const ONE_AT_A_TIME: [&str; 2] = ["ask", "ask_for_tab"];
 
-fn lanes_for(agent:&str,line:&str)->Vec<Lane>{
+fn lanes_for(agent: &str, line: &str) -> Vec<Lane> {
     use super::local::Scope;
-    let Some(scope)=Scope::from_id(agent)else{return lanes(line);};
-    if scope == Scope::Tasks && let Ok(m) = serde_json::from_str::<Value>(line) {
+    let Some(scope) = Scope::from_id(agent) else {
+        return lanes(line);
+    };
+    if scope == Scope::Tasks
+        && let Ok(m) = serde_json::from_str::<Value>(line)
+    {
         if m["method"] == "initialize" {
             return vec![Lane::InOrder, Lane::Wait];
         }
@@ -669,11 +680,16 @@ fn message(shared: &Shared, number: u64, agent: &str, line: &str) -> Option<Valu
         "initialize" => initialize(shared, number, agent, &params),
         "ping" => json!({}),
         "tools/list" => {
-            let mut list=tools::listed(agent, shared.switches.shown());
-            if let Some(access)=&shared.switches.peer && let Some(entries)=list.as_array_mut() {
-                let role=*access.lock().unwrap();
-                entries.retain(|entry|entry["name"].as_str().is_some_and(|name|role.allows(name)));
-                if role.allows(super::peer::message::TOOL){entries.push(super::peer::message::tool());}
+            let mut list = tools::listed(agent, shared.switches.shown());
+            if let Some(access) = &shared.switches.peer
+                && let Some(entries) = list.as_array_mut()
+            {
+                let role = *access.lock().unwrap();
+                entries
+                    .retain(|entry| entry["name"].as_str().is_some_and(|name| role.allows(name)));
+                if role.allows(super::peer::message::TOOL) {
+                    entries.push(super::peer::message::tool());
+                }
             }
             json!({ "tools": list })
         }

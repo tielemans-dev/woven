@@ -84,7 +84,8 @@ impl Outline {
             (Some(t), _) | (None, Focus::On(t)) => t,
             (None, Focus::Page) => return false,
             (None, Focus::Unknown) => {
-                return key == "Enter" && (edited || self.elements.iter().any(|e| e.form.is_some()));
+                return key == "Enter"
+                    && (edited || self.elements.iter().any(|e| e.form.is_some()));
             }
         };
         if FIELDS.contains(&field.role.as_str()) {

@@ -157,12 +157,15 @@ impl SiteRead {
             microphone: find("media-stream-mic"),
             notifications: find("notifications"),
             popups: find("popups"),
-            auto_pip: permissions.iter().find(|permission| {
-                use crate::site_controls::Value;
-                permission.key == "auto-picture-in-picture"
-                    && permission.choices.contains(&Value::Allow)
-                    && permission.choices.contains(&Value::Block)
-            }).map(|permission| (permission.kind, site_value(permission.value))),
+            auto_pip: permissions
+                .iter()
+                .find(|permission| {
+                    use crate::site_controls::Value;
+                    permission.key == "auto-picture-in-picture"
+                        && permission.choices.contains(&Value::Allow)
+                        && permission.choices.contains(&Value::Block)
+                })
+                .map(|permission| (permission.kind, site_value(permission.value))),
             picture_in_picture: None,
             system_engine: None,
             camera_embargoed: embargoed(&["media-stream-camera", "media-stream-mic"]),
@@ -291,8 +294,15 @@ struct PillHost {
 }
 
 impl PillHost {
-    fn with_site(&self, tab: u64, cx: &mut App, apply: impl FnOnce(&Self, SiteRead, &mut App) + 'static) {
-        let Some(shell) = self.shell.upgrade().filter(|_| tab != 0) else { return };
+    fn with_site(
+        &self,
+        tab: u64,
+        cx: &mut App,
+        apply: impl FnOnce(&Self, SiteRead, &mut App) + 'static,
+    ) {
+        let Some(shell) = self.shell.upgrade().filter(|_| tab != 0) else {
+            return;
+        };
         let url = shell.read(cx).page(tab).url.clone();
         let host = self.clone();
         cx.defer(move |cx| {
@@ -300,8 +310,11 @@ impl PillHost {
                 return;
             }
             let shown = pill_of(host.window).and_then(|pill| pill.read(cx).ok());
-            if let Some(site) = shown.filter(|pill| pill.reading == Some(tab))
-                .and_then(|pill| pill.site.as_ref()).filter(|site| site.tab == tab) {
+            if let Some(site) = shown
+                .filter(|pill| pill.reading == Some(tab))
+                .and_then(|pill| pill.site.as_ref())
+                .filter(|site| site.tab == tab)
+            {
                 apply(&host, site.clone(), cx);
             }
         });
@@ -399,10 +412,15 @@ impl CapsuleHost for PillHost {
             }
             CapsuleAction::Zoom(_) => {}
             CapsuleAction::ShowSecurity => {
-                let Some(shell)=self.shell.upgrade()else{return;};
-                if shell.read(cx).private(){return;}
-                let target=browser::site_controls::site_settings_url(&shell.read(cx).page(tab).url)
-                    .unwrap_or_else(||"chrome://settings/content".to_owned());
+                let Some(shell) = self.shell.upgrade() else {
+                    return;
+                };
+                if shell.read(cx).private() {
+                    return;
+                }
+                let target =
+                    browser::site_controls::site_settings_url(&shell.read(cx).page(tab).url)
+                        .unwrap_or_else(|| "chrome://settings/content".to_owned());
                 self.engine.open_page(&target, cx);
             }
             CapsuleAction::BlockAgents(block) => {
@@ -440,7 +458,9 @@ impl CapsuleHost for PillHost {
             }
             CapsuleAction::PictureInPicture(enter) => {
                 self.with_site(tab, cx, move |host, read, cx| {
-                    let Some(shell) = host.shell.upgrade() else { return };
+                    let Some(shell) = host.shell.upgrade() else {
+                        return;
+                    };
                     let page = shell.read(cx).page(tab);
                     if !host.user_page(tab, cx) || read.floating(page) != Some(!enter) {
                         return;
@@ -468,7 +488,9 @@ impl CapsuleHost for PillHost {
             CapsuleAction::SitePermission(permission, value) => {
                 self.with_site(tab, cx, move |host, read, cx| {
                     if permission == SitePermission::AutoPictureInPicture
-                        && (!host.user_page(tab, cx) || read.auto_pip.is_none() || value == SiteValue::Ask)
+                        && (!host.user_page(tab, cx)
+                            || read.auto_pip.is_none()
+                            || value == SiteValue::Ask)
                     {
                         return;
                     }
@@ -491,8 +513,8 @@ impl CapsuleHost for PillHost {
                 });
             }
             CapsuleAction::ClearSiteData if tab != 0 => {
-                if let Some(shell)=self.shell.upgrade(){
-                    shell.update(cx,|v,cx|v.review_site_data(tab,cx));
+                if let Some(shell) = self.shell.upgrade() {
+                    shell.update(cx, |v, cx| v.review_site_data(tab, cx));
                 }
             }
             CapsuleAction::ClearSiteData => {}
@@ -564,7 +586,12 @@ impl Pill {
             return;
         }
         let shown = match peeking {
-            None if idle => Rect { x: 0., y: 0., width: 1., height: 1. },
+            None if idle => Rect {
+                x: 0.,
+                y: 0.,
+                width: 1.,
+                height: 1.,
+            },
             Some(kind) => peek_frame(kind, self.page_width, self.window_height(cx)),
             None if let Some((kind, height)) = popover => {
                 let (left, top) = self.shell.upgrade().map_or((0., 40.), |shell| {
@@ -589,7 +616,7 @@ impl Pill {
                     area.y = (shell.read(cx).toolbar_height() - 40.).max(0.);
                 }
                 area
-            },
+            }
         };
         let reading = capsule.capsule().popover() == Some(Popover::SiteControls);
         self.follow_site(reading);
@@ -604,7 +631,11 @@ impl Pill {
         window.resize(size(px(shown.width), px(shown.height)));
         let right = (self.page_width - shown.x - shown.width).max(0.);
         #[cfg(target_os = "macos")]
-        let right = if popover.is_some() && peeking.is_none() {right} else {-1.};
+        let right = if popover.is_some() && peeking.is_none() {
+            right
+        } else {
+            -1.
+        };
         let view = ns_view(window);
         unsafe {
             platform::host_add_find_bar(self.ui_view, view, right.into(), shown.y.into());
@@ -867,11 +898,13 @@ pub(crate) fn find_selection(window: bc_safe::Id, perform: bool, cx: &mut App) -
             return false;
         }
         bc_safe::tab_find_open(tab);
-        pill.capsule.update(cx, |capsule, cx| capsule.find_selection(text, window, cx));
+        pill.capsule
+            .update(cx, |capsule, cx| capsule.find_selection(text, window, cx));
         pill.place(window, cx);
         unsafe { platform::host_show_find_bar(pill.ui_view, true) };
         true
-    }).unwrap_or(false)
+    })
+    .unwrap_or(false)
 }
 
 pub(crate) fn find(window: bc_safe::Id, tab: u64, cx: &mut App) {
@@ -1033,7 +1066,11 @@ pub(super) fn site_read(tab: u64, read: SiteRead, cx: &mut App) {
                 return;
             }
             let mut read = read.clone();
-            if let Some(shell) = pill.shell.upgrade().filter(|shell| shell.read(cx).user_media_tab(tab)) {
+            if let Some(shell) = pill
+                .shell
+                .upgrade()
+                .filter(|shell| shell.read(cx).user_media_tab(tab))
+            {
                 read.picture_in_picture = read.floating(shell.read(cx).page(tab));
             } else {
                 read.system_engine = None;
@@ -1158,7 +1195,10 @@ mod tests {
 
     #[test]
     fn offering_an_exit_action_does_not_mean_a_video_is_floating() {
-        let read = SiteRead { picture_in_picture: Some(true), ..Default::default() };
+        let read = SiteRead {
+            picture_in_picture: Some(true),
+            ..Default::default()
+        };
         let mut page = browser::shell::Page {
             media: true,
             media_picture_in_picture: true,
@@ -1207,7 +1247,10 @@ mod tests {
         assert_eq!(page.auto_picture_in_picture, Some(SiteValue::Blocked));
         assert_eq!(capsule::site_extra_rows(&page), 3);
         read.set(SitePermission::AutoPictureInPicture, SiteValue::Allowed);
-        assert_eq!(read.onto(PageState::default()).auto_picture_in_picture, Some(SiteValue::Allowed));
+        assert_eq!(
+            read.onto(PageState::default()).auto_picture_in_picture,
+            Some(SiteValue::Allowed)
+        );
         let mut locked = permission(10, "auto-picture-in-picture", Value::Block);
         locked.choices.clear();
         assert_eq!(SiteRead::of(7, &[locked]).auto_pip, None);

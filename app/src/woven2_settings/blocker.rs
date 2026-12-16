@@ -6,10 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 use woven_text_input::TextInput;
-use woven_ui::{
-    button::Weight, settings::action as button,
-    tokens::Theme,
-};
+use woven_ui::{button::Weight, settings::action as button, tokens::Theme};
 
 pub const SHOWN_UNSUPPORTED: usize = 12;
 
@@ -90,7 +87,8 @@ pub fn parse_lists(text: &str) -> Vec<List> {
     (text.lines())
         .filter_map(|line| {
             let mut parts = line.splitn(4, '\t');
-            let (key, group, on, title) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+            let (key, group, on, title) =
+                (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
             let on = match on {
                 "1" => true,
                 "0" => false,
@@ -122,7 +120,11 @@ pub fn downloaded(cache: &Path, key: &str) -> PathBuf {
 }
 
 pub fn age(updated: SystemTime, now: SystemTime) -> String {
-    let days = now.duration_since(updated).unwrap_or(Duration::ZERO).as_secs() / 86_400;
+    let days = now
+        .duration_since(updated)
+        .unwrap_or(Duration::ZERO)
+        .as_secs()
+        / 86_400;
     match days {
         0 => "today".to_owned(),
         1 => "yesterday".to_owned(),
@@ -130,7 +132,12 @@ pub fn age(updated: SystemTime, now: SystemTime) -> String {
     }
 }
 
-pub fn list_state(list: &List, running: Option<&Running>, updated: Option<SystemTime>, now: SystemTime) -> String {
+pub fn list_state(
+    list: &List,
+    running: Option<&Running>,
+    updated: Option<SystemTime>,
+    now: SystemTime,
+) -> String {
     if !list.on {
         return "Off".to_owned();
     }
@@ -141,7 +148,10 @@ pub fn list_state(list: &List, running: Option<&Running>, updated: Option<System
     let in_use = running.is_some_and(|running| running.lists.contains(&file));
     match (updated, in_use) {
         (Some(updated), true) => format!("On · update downloaded {}", age(updated, now)),
-        (Some(updated), false) => format!("On · update downloaded {}, not loaded yet", age(updated, now)),
+        (Some(updated), false) => format!(
+            "On · update downloaded {}, not loaded yet",
+            age(updated, now)
+        ),
         (None, _) => "On · no update downloaded yet".to_owned(),
     }
 }
@@ -159,9 +169,15 @@ impl Refusal {
     pub fn words(&self, what: &str) -> String {
         match self {
             Refusal::Locked => format!("Your organization manages {what}."),
-            Refusal::Unknown => format!("{} doesn’t know {what} any more. Nothing changed.", env!("PRODUCT_TITLE")),
+            Refusal::Unknown => format!(
+                "{} doesn’t know {what} any more. Nothing changed.",
+                env!("PRODUCT_TITLE")
+            ),
             Refusal::Unchanged => "Nothing to change.".to_owned(),
-            Refusal::NotKept => format!("{} couldn’t change {what}, so it put back what was there.", env!("PRODUCT_TITLE")),
+            Refusal::NotKept => format!(
+                "{} couldn’t change {what}, so it put back what was there.",
+                env!("PRODUCT_TITLE")
+            ),
             Refusal::Unsupported(lines) => format!(
                 "Not saved: {} {} can’t be read. Your filters are unchanged.",
                 lines.len(),
@@ -178,7 +194,11 @@ pub fn set_list(core: &dyn Core, key: &str, on: bool) -> Result<bool, Refusal> {
     if core.lists_locked() {
         return Err(Refusal::Locked);
     }
-    let find = || parse_lists(&core.lists()).into_iter().find(|list| list.key == key);
+    let find = || {
+        parse_lists(&core.lists())
+            .into_iter()
+            .find(|list| list.key == key)
+    };
     let before = find().ok_or(Refusal::Unknown)?;
     if before.on == on {
         return Err(Refusal::Unchanged);
@@ -257,9 +277,8 @@ pub fn exceptions(core: &dyn Core, profiles: &[(u64, String)]) -> Vec<Exception>
 }
 
 pub fn restore_site(core: &dyn Core, exception: &Exception) -> Result<(), Refusal> {
-    let listed = || {
-        (core.off_sites(exception.profile).lines()).any(|site| site.trim() == exception.site)
-    };
+    let listed =
+        || (core.off_sites(exception.profile).lines()).any(|site| site.trim() == exception.site);
     if !listed() {
         return Err(Refusal::Unchanged);
     }
@@ -380,9 +399,14 @@ impl TestRefusal {
             TestRefusal::NoRule => "Type a rule to test.".to_owned(),
             TestRefusal::OneRule => "Test one rule at a time.".to_owned(),
             TestRefusal::Comment => "That line is a comment, so it has no effect.".to_owned(),
-            TestRefusal::Unsupported(line) => format!(concat!(env!("PRODUCT_TITLE"), " can’t read this rule: {}."), line.why),
+            TestRefusal::Unsupported(line) => format!(
+                concat!(env!("PRODUCT_TITLE"), " can’t read this rule: {}."),
+                line.why
+            ),
             TestRefusal::Address => "Type a full http or https address to test.".to_owned(),
-            TestRefusal::Page => "The page address must be a full http or https address.".to_owned(),
+            TestRefusal::Page => {
+                "The page address must be a full http or https address.".to_owned()
+            }
         }
     }
 }
@@ -414,7 +438,8 @@ pub fn test_rule(rule: &str, address: &str, page: &str, kind: Kind) -> Result<Te
         ..Setup::default()
     });
     if COSMETIC.iter().any(|at| rule.contains(at)) {
-        let shown: serde_json::Value = serde_json::from_str(&ad_block::page(&engine, &page)).unwrap_or_default();
+        let shown: serde_json::Value =
+            serde_json::from_str(&ad_block::page(&engine, &page)).unwrap_or_default();
         let hidden: Vec<String> = (shown["hide"].as_array().into_iter().flatten())
             .filter_map(|selector| selector.as_str().map(str::to_owned))
             .collect();
@@ -423,13 +448,15 @@ pub fn test_rule(rule: &str, address: &str, page: &str, kind: Kind) -> Result<Te
             false => Tested::Hides(hidden),
         });
     }
-    Ok(match ad_block::check(&engine, &address, &page, kind.word()) {
-        Verdict::Allow => Tested::Allows,
-        Verdict::Block => Tested::Blocks,
-        Verdict::Redirect(to) => Tested::Redirects(to),
-        Verdict::Rewrite(to) => Tested::Rewrites(to),
-        Verdict::AtResponse(_) => Tested::AtResponse,
-    })
+    Ok(
+        match ad_block::check(&engine, &address, &page, kind.word()) {
+            Verdict::Allow => Tested::Allows,
+            Verdict::Block => Tested::Blocks,
+            Verdict::Redirect(to) => Tested::Redirects(to),
+            Verdict::Rewrite(to) => Tested::Rewrites(to),
+            Verdict::AtResponse(_) => Tested::AtResponse,
+        },
+    )
 }
 
 fn is_comment(rule: &str) -> bool {
@@ -519,9 +546,17 @@ impl Blocker {
             }
         })
         .detach();
-        let rule = input(cx, "Rule", "A rule, e.g. ||ads.example^ or example.com##.banner");
+        let rule = input(
+            cx,
+            "Rule",
+            "A rule, e.g. ||ads.example^ or example.com##.banner",
+        );
         let address = input(cx, "Address to test", "https://ads.example/script.js");
-        let page = input(cx, "Page it loads on", "Optional page, e.g. https://news.example/");
+        let page = input(
+            cx,
+            "Page it loads on",
+            "Optional page, e.g. https://news.example/",
+        );
         for field in [&rule, &address, &page] {
             let mut last = String::new();
             cx.observe(field, move |me, field, cx| {
@@ -531,7 +566,8 @@ impl Blocker {
                     me.tested = None;
                     cx.notify();
                 }
-            }).detach();
+            })
+            .detach();
         }
         Self {
             checked: shown.filters.clone(),
@@ -566,7 +602,11 @@ impl Blocker {
             }
         }
         if let Some(Undo::List(key, was)) = &self.undo
-            && !fresh.lists.iter().any(|(list, _)| &list.key == key && list.on != *was) {
+            && !fresh
+                .lists
+                .iter()
+                .any(|(list, _)| &list.key == key && list.on != *was)
+        {
             self.undo = None;
             self.lists_status = None;
         }
@@ -592,7 +632,10 @@ impl Blocker {
             .map_or_else(|| key.clone(), |(list, _)| list.title.clone());
         self.lists_status = Some(match set_list(&Live, &key, on) {
             Ok(was) => {
-                log!("browser: ad block list {key} {}", if on { "on" } else { "off" });
+                log!(
+                    "browser: ad block list {key} {}",
+                    if on { "on" } else { "off" }
+                );
                 self.undo = Some(Undo::List(key, was));
                 format!("{title} is {}.", if on { "on" } else { "off" })
             }
@@ -642,7 +685,8 @@ impl Blocker {
                 let current = Live.filters();
                 if current != self.shown.filters {
                     self.reload(cx);
-                    self.filters_status = Some("The filters changed elsewhere. Undo was cancelled.".into());
+                    self.filters_status =
+                        Some("The filters changed elsewhere. Undo was cancelled.".into());
                     return;
                 }
                 self.filters_status = Some(match put_filters(&Live, &previous, &current) {
@@ -664,7 +708,10 @@ impl Blocker {
         self.sites_status = Some(match restore_site(&Live, &exception) {
             Ok(()) => {
                 log!("browser: ad blocking back on for a site");
-                format!("Blocking is back on for {}. Reload its tabs to see it.", exception.site)
+                format!(
+                    "Blocking is back on for {}. Reload its tabs to see it.",
+                    exception.site
+                )
             }
             Err(refusal) => refusal.words(&exception.site),
         });
@@ -672,7 +719,12 @@ impl Blocker {
     }
 
     fn clear_cache(&mut self, cx: &mut Context<Self>) {
-        let Some(cache) = self.shown.running.as_ref().and_then(|running| running.cache.clone()) else {
+        let Some(cache) = self
+            .shown
+            .running
+            .as_ref()
+            .and_then(|running| running.cache.clone())
+        else {
             return;
         };
         self.cache_status = Some(match clear_engine_cache(&cache) {
@@ -683,14 +735,21 @@ impl Blocker {
             }
             Err(error) => {
                 log!("browser: ad block engine cache not cleared: {error}");
-                concat!(env!("PRODUCT_TITLE"), " couldn’t remove the cached engine. Nothing else changed.").to_owned()
+                concat!(
+                    env!("PRODUCT_TITLE"),
+                    " couldn’t remove the cached engine. Nothing else changed."
+                )
+                .to_owned()
             }
         });
         cx.notify();
     }
 
     fn run_test(&mut self, cx: &mut Context<Self>) {
-        if [&self.rule, &self.address, &self.page].iter().any(|field| field.read(cx).composing()) {
+        if [&self.rule, &self.address, &self.page]
+            .iter()
+            .any(|field| field.read(cx).composing())
+        {
             return;
         }
         let (rule, address, page) = (
@@ -705,21 +764,38 @@ impl Blocker {
         cx.notify();
     }
 
-    fn status_line(t: &'static Theme, status: &Option<String>, undo: Option<AnyElement>) -> Option<gpui::Div> {
+    fn status_line(
+        t: &'static Theme,
+        status: &Option<String>,
+        undo: Option<AnyElement>,
+    ) -> Option<gpui::Div> {
         (status.is_some() || undo.is_some()).then(|| {
             line()
-                .child(div().flex_1().min_w_0().children(status.clone().map(|status| note(t, status))))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .children(status.clone().map(|status| note(t, status))),
+                )
                 .children(undo)
         })
     }
 
-    fn undo_button(&self, t: &'static Theme, lists: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn undo_button(
+        &self,
+        t: &'static Theme,
+        lists: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let (id, shown) = match (&self.undo, lists) {
             (Some(Undo::List(..)), true) => ("blocker-lists-undo", true),
             (Some(Undo::Filters(_)), false) => {
                 let draft = self.filters.read(cx);
-                ("blocker-filters-undo", !draft.composing() && tidy(draft.text()) == self.shown.filters)
-            },
+                (
+                    "blocker-filters-undo",
+                    !draft.composing() && tidy(draft.text()) == self.shown.filters,
+                )
+            }
             _ => ("", false),
         };
         shown.then(|| {
@@ -741,7 +817,10 @@ impl Blocker {
             ),
             (true, None) => "Blocking is on. The built-in blocker hasn’t loaded lists in this session.".to_owned(),
         };
-        let cache = shown.running.as_ref().is_some_and(|running| running.cache.is_some());
+        let cache = shown
+            .running
+            .as_ref()
+            .is_some_and(|running| running.cache.is_some());
         panel(t)
             .child(line().child(heading("Status")).children(cache.then(|| {
                 button("blocker-reset-cache", t, "Reset engine cache", Weight::Quiet)
@@ -768,24 +847,38 @@ impl Blocker {
             if self.shown.profiles > 1 {
                 row = row.child(note(t, exception.profile_name.clone()));
             }
-            body = body.child(row.child(
-                button(("blocker-site-restore", at), t, "Turn Blocking On", Weight::Quiet)
+            body = body.child(
+                row.child(
+                    button(
+                        ("blocker-site-restore", at),
+                        t,
+                        "Turn Blocking On",
+                        Weight::Quiet,
+                    )
                     .on_press(cx.listener(move |me, _, _, cx| me.restore(at, cx))),
-            ));
+                ),
+            );
         }
-        body.children(Self::status_line(t, &self.sites_status, None)).into_any_element()
+        body.children(Self::status_line(t, &self.sites_status, None))
+            .into_any_element()
     }
 
     fn lists(&self, t: &'static Theme, cx: &mut Context<Self>) -> AnyElement {
         let shown = &self.shown;
         let locked = shown.lists_locked;
-        let mut body = panel(t).child(line().child(heading("Filter lists"))).child(note(
-            t,
-            match locked {
-                true => "Your organization manages which lists are on.",
-                false => concat!("Lists from uBlock Origin’s catalog. ", env!("PRODUCT_TITLE"), " downloads updates for lists that are on."),
-            },
-        ));
+        let mut body = panel(t)
+            .child(line().child(heading("Filter lists")))
+            .child(note(
+                t,
+                match locked {
+                    true => "Your organization manages which lists are on.",
+                    false => concat!(
+                        "Lists from uBlock Origin’s catalog. ",
+                        env!("PRODUCT_TITLE"),
+                        " downloads updates for lists that are on."
+                    ),
+                },
+            ));
         let mut group = None;
         for (list, state) in &shown.lists {
             if group != Some(&list.group) {
@@ -813,16 +906,27 @@ impl Blocker {
                             .child(title(list.title.clone()))
                             .child(note(t, format!("{} · {}", list.key, state))),
                     )
-                    .child(div().relative().flex_none()
-                        .children(woven_ui::probe::track(id, list.title.clone()))
-                        .child(toggle)),
+                    .child(
+                        div()
+                            .relative()
+                            .flex_none()
+                            .children(woven_ui::probe::track(id, list.title.clone()))
+                            .child(toggle),
+                    ),
             );
         }
         if shown.lists.is_empty() {
-            body = body.child(note(t, concat!(env!("PRODUCT_TITLE"), " couldn’t read its list catalog in this session.")));
+            body = body.child(note(
+                t,
+                concat!(
+                    env!("PRODUCT_TITLE"),
+                    " couldn’t read its list catalog in this session."
+                ),
+            ));
         }
         let undo = self.undo_button(t, true, cx);
-        body.children(Self::status_line(t, &self.lists_status, undo)).into_any_element()
+        body.children(Self::status_line(t, &self.lists_status, undo))
+            .into_any_element()
     }
 
     fn my_filters(&self, t: &'static Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -860,32 +964,48 @@ impl Blocker {
             );
         let unsupported = &self.draft_unsupported;
         if !unsupported.is_empty() {
-            body = body.child(note(t, format!(
-                "{} {} can’t be read:",
-                unsupported.len(),
-                match unsupported.len() {
-                    1 => "line",
-                    _ => "lines",
-                }
-            )));
+            body = body.child(note(
+                t,
+                format!(
+                    "{} {} can’t be read:",
+                    unsupported.len(),
+                    match unsupported.len() {
+                        1 => "line",
+                        _ => "lines",
+                    }
+                ),
+            ));
             for line_shown in unsupported.iter().take(SHOWN_UNSUPPORTED) {
                 body = body.child(
                     div()
-                        .id(SharedString::from(format!("blocker-unsupported-{}", line_shown.line)))
+                        .id(SharedString::from(format!(
+                            "blocker-unsupported-{}",
+                            line_shown.line
+                        )))
                         .children(woven_ui::probe::track(
                             format!("blocker-unsupported-{}", line_shown.line),
                             "Unsupported filter line",
                         ))
                         .relative()
-                        .child(note(t, format!("Line {}: {} — {}", line_shown.line, line_shown.text, line_shown.why))),
+                        .child(note(
+                            t,
+                            format!(
+                                "Line {}: {} — {}",
+                                line_shown.line, line_shown.text, line_shown.why
+                            ),
+                        )),
                 );
             }
             if unsupported.len() > SHOWN_UNSUPPORTED {
-                body = body.child(note(t, format!("And {} more.", unsupported.len() - SHOWN_UNSUPPORTED)));
+                body = body.child(note(
+                    t,
+                    format!("And {} more.", unsupported.len() - SHOWN_UNSUPPORTED),
+                ));
             }
         }
         let undo = self.undo_button(t, false, cx);
-        body.children(Self::status_line(t, &self.filters_status, undo)).into_any_element()
+        body.children(Self::status_line(t, &self.filters_status, undo))
+            .into_any_element()
     }
 
     fn tester(&self, t: &'static Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -896,11 +1016,13 @@ impl Blocker {
                 false => Weight::Plain,
             };
             let id = SharedString::from(format!("blocker-test-kind-{}", kind.word()));
-            kinds = kinds.child(button(id, t, kind.label(), weight).on_press(cx.listener(move |me, _, _, cx| {
-                me.kind = kind;
-                me.tested = None;
-                cx.notify();
-            })));
+            kinds = kinds.child(button(id, t, kind.label(), weight).on_press(cx.listener(
+                move |me, _, _, cx| {
+                    me.kind = kind;
+                    me.tested = None;
+                    cx.notify();
+                },
+            )));
         }
         panel(t)
             .child(line().child(heading("Test a rule")))

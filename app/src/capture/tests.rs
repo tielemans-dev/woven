@@ -13,19 +13,18 @@ const TAB: u64 = 7;
 
 #[test]
 fn lasso_uses_only_pixels_inside_the_selected_preview() {
-    let mut image=RgbaImage::from_pixel(8,4,image::Rgba([5,12,99,255]));
-    image.put_pixel(3,0,image::Rgba([120,30,1,255]));
-    image.put_pixel(3,1,image::Rgba([5,45,2,255]));
-    let frozen=RenderImage::new(vec![Frame::new(image)]);
-    let frame=Bounds::new(point(px(246.),px(43.)),size(px(4.),px(2.)));
-    let chosen=Bounds::new(point(px(1.25),px(0.)),size(px(1.),px(1.)));
-    let png=crop_selection(&frozen,frame,chosen).unwrap();
-    let result=image::load_from_memory(&png).unwrap().into_rgba8();
-    assert_eq!(result.dimensions(),(1,2));
-    assert_eq!(result.into_raw(),[1,30,120,255,2,45,5,255]);
-    assert!(crop_selection(&frozen,frame,Bounds::default()).is_none());
+    let mut image = RgbaImage::from_pixel(8, 4, image::Rgba([5, 12, 99, 255]));
+    image.put_pixel(3, 0, image::Rgba([120, 30, 1, 255]));
+    image.put_pixel(3, 1, image::Rgba([5, 45, 2, 255]));
+    let frozen = RenderImage::new(vec![Frame::new(image)]);
+    let frame = Bounds::new(point(px(246.), px(43.)), size(px(4.), px(2.)));
+    let chosen = Bounds::new(point(px(1.25), px(0.)), size(px(1.), px(1.)));
+    let png = crop_selection(&frozen, frame, chosen).unwrap();
+    let result = image::load_from_memory(&png).unwrap().into_rgba8();
+    assert_eq!(result.dimensions(), (1, 2));
+    assert_eq!(result.into_raw(), [1, 30, 120, 255, 2, 45, 5, 255]);
+    assert!(crop_selection(&frozen, frame, Bounds::default()).is_none());
 }
-
 
 #[derive(Default)]
 struct Recorder(RefCell<Vec<String>>, RefCell<Option<Vec<u8>>>, Cell<bool>);
@@ -972,7 +971,9 @@ impl Mode {
     fn mark(&mut self, id: &str) -> woven_ui::probe::Mark {
         self.cx.run_until_parked();
         let window = self.window;
-        self.cx.cx.update(|cx| window.update(cx, |_, window, _| window.refresh()).ok());
+        self.cx
+            .cx
+            .update(|cx| window.update(cx, |_, window, _| window.refresh()).ok());
         self.cx.run_until_parked();
         (woven_ui::probe::marks().into_iter())
             .find(|mark| mark.id == id && mark.role == "capture")
@@ -989,11 +990,17 @@ fn a_review_fits_the_same_page_alike_at_either_scale() {
     assert_eq!(one.0, two.0, "the scales show the page in different places");
     let shown = one.0.size;
     let (width, height) = (f32::from(shown.width), f32::from(shown.height));
-    assert!((width / height - 800. / 600.).abs() < 0.01, "{width}x{height}");
+    assert!(
+        (width / height - 800. / 600.).abs() < 0.01,
+        "{width}x{height}"
+    );
     assert!(page.contains(&one.0.origin) && one.0.right() <= page.right());
     assert!(one.0.bottom() <= page.bottom());
     assert_eq!(one.1, (width.round() as u32, height.round() as u32));
-    assert_eq!(two.1, ((width * 2.).round() as u32, (height * 2.).round() as u32));
+    assert_eq!(
+        two.1,
+        ((width * 2.).round() as u32, (height * 2.).round() as u32)
+    );
 }
 
 #[test]
@@ -1023,7 +1030,11 @@ fn a_reviews_preview_is_the_picture_scaled_and_the_picture_is_untouched() {
     let preview = prepared.preview.expect("no preview");
     let at = preview.size(0);
     assert_eq!((at.width.0 as u32, at.height.0 as u32), texture);
-    assert_eq!(preview.as_bytes(0).unwrap()[..4], [200, 20, 10, 255], "not BGRA");
+    assert_eq!(
+        preview.as_bytes(0).unwrap()[..4],
+        [200, 20, 10, 255],
+        "not BGRA"
+    );
     assert!(review::prepare(b"not a png", frame).is_none());
 }
 
@@ -1041,9 +1052,17 @@ fn the_visible_page_is_reviewed_before_copy(cx: &mut TestAppContext) {
     mode.keys("cmd-c");
     assert_eq!(
         mode.calls(),
-        ["hide".to_string(), format!("end {TAB}"), format!("copy {}", png.len())]
+        [
+            "hide".to_string(),
+            format!("end {TAB}"),
+            format!("copy {}", png.len())
+        ]
     );
-    assert_eq!(mode.host.1.take(), Some(png), "the copy isn't the picture taken");
+    assert_eq!(
+        mode.host.1.take(),
+        Some(png),
+        "the copy isn't the picture taken"
+    );
     assert!(mode.toast_shows(COPIED));
     assert_eq!(mode.reviewing(), None);
 }
@@ -1059,11 +1078,18 @@ fn the_full_page_is_reviewed_and_saved_not_copied(cx: &mut TestAppContext) {
     assert!(!mode.toast_shows("Capture in Progress"));
     assert_eq!(mode.calls(), ["show 0 0 800 600", "camera false"]);
     mode.keys("right right");
-    assert_eq!(mode.reviewing(), Some((Whole::FullPage, true, Some(review::Choice::Save))));
+    assert_eq!(
+        mode.reviewing(),
+        Some((Whole::FullPage, true, Some(review::Choice::Save)))
+    );
     mode.keys("enter");
     assert_eq!(
         mode.calls(),
-        ["hide".to_string(), format!("end {TAB}"), format!("save {}", png.len())]
+        [
+            "hide".to_string(),
+            format!("end {TAB}"),
+            format!("save {}", png.len())
+        ]
     );
     assert!(mode.host.1.take().is_none(), "Save copied");
 }
@@ -1086,7 +1112,10 @@ fn cancel_and_escape_leave_a_review_with_nothing_copied(cx: &mut TestAppContext)
 
     mode.review(Whole::Visible);
     mode.review(Whole::Visible);
-    assert_eq!(mode.calls(), [format!("capture {TAB} 3 view"), format!("end {TAB}")]);
+    assert_eq!(
+        mode.calls(),
+        [format!("capture {TAB} 3 view"), format!("end {TAB}")]
+    );
     mode.captured_as(3, sized(800, 600));
     assert!(mode.calls().is_empty(), "a review toggled off came back");
     assert!(mode.host.1.take().is_none());
@@ -1133,12 +1162,18 @@ fn retake_takes_the_page_again_and_waits_for_it(cx: &mut TestAppContext) {
     mode.keys("right right right enter");
     assert_eq!(mode.calls(), [format!("capture {TAB} 2 view")]);
     mode.keys("cmd-c");
-    assert!(mode.calls().is_empty(), "the old picture was copied while retaking");
+    assert!(
+        mode.calls().is_empty(),
+        "the old picture was copied while retaking"
+    );
     mode.captured_as(1, sized(800, 600));
     assert!(mode.calls().is_empty());
     let again = sized(1600, 1200);
     mode.captured_as(2, again.clone());
-    assert!(mode.calls().is_empty(), "the retake showed the window again");
+    assert!(
+        mode.calls().is_empty(),
+        "the retake showed the window again"
+    );
     mode.keys("cmd-c");
     assert_eq!(mode.calls()[2], format!("copy {}", again.len()));
     assert_eq!(mode.host.1.take(), Some(again));
@@ -1150,7 +1185,11 @@ fn a_review_starts_and_ends_capture_mode_by_turns(cx: &mut TestAppContext) {
     mode.review(Whole::Visible);
     assert_eq!(
         mode.calls(),
-        ["hide".to_string(), format!("end {TAB}"), format!("capture {TAB} 2 view")]
+        [
+            "hide".to_string(),
+            format!("end {TAB}"),
+            format!("capture {TAB} 2 view")
+        ]
     );
     mode.captured_as(2, sized(800, 600));
     mode.calls();
@@ -1175,7 +1214,11 @@ fn an_unavailable_thumbnail_explains_the_choices_without_copying(cx: &mut TestAp
     let mut png = sized(150, 1000);
     png.truncate(png.len() / 2);
     mode.captured_as(1, png);
-    assert!(mode.mark("capture-review-unavailable").label.contains("Retake"));
+    assert!(
+        mode.mark("capture-review-unavailable")
+            .label
+            .contains("Retake")
+    );
     assert!(mode.host.1.take().is_none());
     mode.keys("escape");
     assert_eq!(mode.reviewing(), None);
@@ -1214,5 +1257,10 @@ fn the_reviews_probes_show_where_it_is_at_either_scale(cx: &mut TestAppContext) 
     assert!(mode.calls().is_empty(), "a press on the picture left");
     mode.click_at((2., 2.));
     assert_eq!(mode.calls(), ["hide".to_string(), format!("end {TAB}")]);
-    assert!(mode.host.1.take().is_some_and(|png| png == sized(1600, 1200)));
+    assert!(
+        mode.host
+            .1
+            .take()
+            .is_some_and(|png| png == sized(1600, 1200))
+    );
 }

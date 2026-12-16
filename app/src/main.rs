@@ -149,9 +149,9 @@ mod engine;
 use engine::*;
 mod tabs;
 use tabs::*;
+mod spaces;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod temporary;
-mod spaces;
 use spaces::*;
 mod pages;
 use pages::*;
@@ -256,10 +256,11 @@ fn key_before_page(tab: bc::bc_id, key: *const bc::bc_key) -> (bool, &'static st
     if let Some(kept) = link_card_key(tab, unsafe { &*key }) {
         return (kept, "link card");
     }
-    let pressed=keystroke(unsafe { &*key });
-    if (pressed=="escape" || pressed.ends_with("-escape"))
-        && update_tab_window(tab, |shell, cx| shell.cancel_walk(cx)).unwrap_or(false) {
-        return (true,"cancel tab switch");
+    let pressed = keystroke(unsafe { &*key });
+    if (pressed == "escape" || pressed.ends_with("-escape"))
+        && update_tab_window(tab, |shell, cx| shell.cancel_walk(cx)).unwrap_or(false)
+    {
+        return (true, "cancel tab switch");
     }
     if pressed == "escape"
         && update_tab_window(tab, |shell, cx| {
@@ -629,7 +630,9 @@ unsafe extern "C" fn started(_: *mut c_void) {
             if run.0.ignores_key_repeat() && unsafe { platform::host_key_repeated() } {
                 return cx.stop_propagation();
             }
-            if WINDOWS.with_borrow(|windows|windows.is_empty()) && matches!(run.0, Command::Settings | Command::NewTab) {
+            if WINDOWS.with_borrow(|windows| windows.is_empty())
+                && matches!(run.0, Command::Settings | Command::NewTab)
+            {
                 cx.stop_propagation();
                 if run.0 == Command::Settings {
                     settings::woven2::open(None, cx);
@@ -655,7 +658,11 @@ unsafe extern "C" fn started(_: *mut c_void) {
         cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
         cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
         let window_button = |button| {
-            let view = if cfg!(target_os = "macos") { std::ptr::null_mut() } else { front().1 };
+            let view = if cfg!(target_os = "macos") {
+                std::ptr::null_mut()
+            } else {
+                front().1
+            };
             unsafe { platform::host_press_window_button(view, button) };
         };
         cx.on_action(move |_: &Minimize, _| window_button(1));
@@ -669,14 +676,17 @@ unsafe extern "C" fn started(_: *mut c_void) {
             KeyBinding::new("alt-cmd-h", HideOthers, Some(shell::KEY_CONTEXT)),
             KeyBinding::new("cmd-m", Minimize, Some(shell::KEY_CONTEXT)),
         ]);
-        menu_bar::install_menus(cx, menus(
-            &shell::MenuBar::default(),
-            None,
-            None,
-            false,
-            updates_available(),
-            true,
-        ));
+        menu_bar::install_menus(
+            cx,
+            menus(
+                &shell::MenuBar::default(),
+                None,
+                None,
+                false,
+                updates_available(),
+                true,
+            ),
+        );
         log!("browser: started at {:.1} ms", unsafe {
             platform::host_since_launch()
         });
@@ -922,7 +932,9 @@ extern "C" fn became_active() {
         settings::check_default_browser(cx);
         import_host::became_active(cx);
         daily_count_host::became_active(cx);
-        if let Some(a)=browser::agents::global(cx){a.update(cx,|agents,cx|agents.check_routines(cx));}
+        if let Some(a) = browser::agents::global(cx) {
+            a.update(cx, |agents, cx| agents.check_routines(cx));
+        }
         browser::shell::follow_scroll_bars(cx);
         #[cfg(target_os = "linux")]
         follow_reduce_motion(cx);

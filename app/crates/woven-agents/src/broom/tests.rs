@@ -283,7 +283,9 @@ impl StandIn {
         let path = format!("{}:/bin:/usr/bin", self.folder.display());
         let program = self.folder.join("claude");
         let cli = crate::runner::Cli::Claude;
-        let trust = crate::ready::Candidate::inspect(cli, &program).unwrap().approve(cli, &program);
+        let trust = crate::ready::Candidate::inspect(cli, &program)
+            .unwrap()
+            .approve(cli, &program);
         Program {
             trust,
             program,
@@ -332,7 +334,7 @@ fn revoked_sorter_never_receives_the_tab_list() {
     program.trust.as_ref().unwrap().revoke();
     let run = Run::new(CAP).unwrap();
     let answer = run.answer(&program, &handed(&tabs(FEWEST)).unwrap(), FEWEST);
-    assert!(matches!(answer,Err(Failed::Ended)));
+    assert!(matches!(answer, Err(Failed::Ended)));
     assert!(!stand_in.at("input").exists());
 }
 

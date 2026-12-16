@@ -488,8 +488,12 @@ impl AgentTool for AskForTab {
             ..
         } = called;
         let tab = self.tab;
-        if agents.held.get(&tab).is_some_and(|h|h.guard.popup() || h.agent!=*agent) {
-            _=reply.send(ToolResult::failed(tools::Kind::Yours,NOT_HELD));
+        if agents
+            .held
+            .get(&tab)
+            .is_some_and(|h| h.guard.popup() || h.agent != *agent)
+        {
+            _ = reply.send(ToolResult::failed(tools::Kind::Yours, NOT_HELD));
             return None;
         }
         if let Some(why) = (agents.held.contains_key(&tab))

@@ -61,8 +61,9 @@ pub(super) fn found(
                     autofilled: None,
                 });
                 let label = string("name");
-                if !label.is_empty() && label != element.name
-                    && (element.name.is_empty() || page::risk("",&label,true,false).is_some())
+                if !label.is_empty()
+                    && label != element.name
+                    && (element.name.is_empty() || page::risk("", &label, true, false).is_some())
                 {
                     element.name = label;
                 }
@@ -97,9 +98,13 @@ impl Agents {
         let request = self.next_request;
         self.next_request += 1;
         let text = tools::point_text(&points);
-        let space = self.browser.space_of(tab,cx);
+        let space = self.browser.space_of(tab, cx);
         let pointing = Pointing {
-            target: Some((space,self.browser.space_profile(space),self.browser.tab(tab,cx).url.to_string())),
+            target: Some((
+                space,
+                self.browser.space_profile(space),
+                self.browser.tab(tab, cx).url.to_string(),
+            )),
             agent: agent.into(),
             connection,
             call,
@@ -140,14 +145,24 @@ impl Agents {
         let refs = self.refs.get(&tab);
         let known = |node| refs.and_then(|refs| refs.of_node(node)).cloned();
         let found = found(&text, known);
-        let still_here = target.is_some_and(|(space, profile, url)| space != 0
-            && self.browser.space_of(tab,cx) == space
-            && self.browser.space_profile(space) == profile
-            && self.browser.tab(tab,cx).url.as_ref() == url);
+        let still_here = target.is_some_and(|(space, profile, url)| {
+            space != 0
+                && self.browser.space_of(tab, cx) == space
+                && self.browser.space_profile(space) == profile
+                && self.browser.tab(tab, cx).url.as_ref() == url
+        });
         let failed = match error {
-            _ if !still_here || self.held.contains_key(&tab) || self.in_field.contains(&tab)
-                || self.came_to(tab,cx).is_some() || self.may_act(&agent,tab,logged(&tool),cx).is_err() =>
-                Some((Some(tools::Kind::Outside), "The page or its permissions changed. Check the page again.".into())),
+            _ if !still_here
+                || self.held.contains_key(&tab)
+                || self.in_field.contains(&tab)
+                || self.came_to(tab, cx).is_some()
+                || self.may_act(&agent, tab, logged(&tool), cx).is_err() =>
+            {
+                Some((
+                    Some(tools::Kind::Outside),
+                    "The page or its permissions changed. Check the page again.".into(),
+                ))
+            }
             Some(failure) => Some((failure.kind(), text)),
             None if found.len() != points.len() => Some((
                 None,
@@ -194,7 +209,8 @@ impl Agents {
         match page::moves_money(outline, element) {
             true => Some(page::ORDER),
             false => page::risk(host, &element.name, message, sensitive).or_else(|| {
-                outline.filter(|o| o.unclear_activation(element, self.unkept.edits(tab).any()))
+                outline
+                    .filter(|o| o.unclear_activation(element, self.unkept.edits(tab).any()))
                     .map(|_| page::UNVERIFIED_FORM)
             }),
         }

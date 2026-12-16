@@ -58,8 +58,8 @@ mod card_strip;
 mod cast;
 mod chooser;
 mod chosen;
-mod tab_groups;
 mod site_data;
+mod tab_groups;
 pub(crate) use tab_groups::TidyRules;
 mod chosen_drag;
 #[cfg(test)]
@@ -160,10 +160,10 @@ mod safe_start;
 mod scripting;
 mod scroller;
 pub use scroller::{ScrollBarsShown, follow_scroll_bars};
-pub(crate) mod scaled;
 pub mod ask;
-pub mod quick;
 mod desktop;
+pub mod quick;
+pub(crate) mod scaled;
 mod side_panel;
 mod sidebar;
 mod sidebar_backups;
@@ -210,8 +210,8 @@ pub use display_face::{display_text, display_text_weighted};
 pub use drag::{WindowDragEnd, dropped_urls};
 pub use drm_note::{Elsewhere, PlayReady};
 pub use extensions::{
-    Extension, ExtensionAction, ExtensionCommand, ExtensionStatus, menu_item as extension_menu_item,
-    pin_menu_item as extension_pin_menu_item,
+    Extension, ExtensionAction, ExtensionCommand, ExtensionStatus,
+    menu_item as extension_menu_item, pin_menu_item as extension_pin_menu_item,
 };
 pub use favorites::FavoritesScope;
 use fly_in::Flight;
@@ -1682,7 +1682,8 @@ impl Shell {
         match self.adding_pane {
             Some(with) => {
                 let count = self.panes(with).len();
-                let last = pane_frames(frame, count + 1, self.desktop.stacked_preview, &[])[count - 1];
+                let last =
+                    pane_frames(frame, count + 1, self.desktop.stacked_preview, &[])[count - 1];
                 (
                     Bounds::from_corners(frame.origin, last.bottom_right()),
                     radius,
@@ -2069,10 +2070,12 @@ impl Shell {
             self.close_waits = None;
         }
         if self.task_space_shown(space, cx) {
-            if self.task_core==0 {self.detach_private_controls(cx);}
+            if self.task_core == 0 {
+                self.detach_private_controls(cx);
+            }
             return;
         }
-        if self.space!=space {
+        if self.space != space {
             self.suspend_ask_preview(cx);
             self.detach_private_controls(cx);
         }
@@ -2417,10 +2420,12 @@ impl Shell {
 
     fn sidebar_targets(&self) -> impl Iterator<Item = u64> + '_ {
         let pages = self.shown_space().into_iter().flat_map(|space| {
-            let pinned = space.pinned_rows(space.folders.pinned_shut)
+            let pinned = space
+                .pinned_rows(space.folders.pinned_shut)
                 .filter(move |&row| !space.is_folder(row) && !space.shut(row));
             let today = space.today.iter().copied().filter(move |&row| {
-                !space.later(row) && !space.is_folder(row)
+                !space.later(row)
+                    && !space.is_folder(row)
                     && space.holders(row).all(|folder| space.is_open(folder))
             });
             pinned.chain(today)
@@ -2433,9 +2438,9 @@ impl Shell {
     }
 
     pub fn set_selected(&mut self, tab: u64, cx: &mut Context<Self>) {
-        let focus_after=self.desktop.focus_after.take();
+        let focus_after = self.desktop.focus_after.take();
         let close_waits = self.close_waits.take();
-        self.leave_private_tab(tab,cx);
+        self.leave_private_tab(tab, cx);
         if self.task_tab_shown(tab, cx) {
             return;
         }
@@ -2508,15 +2513,25 @@ impl Shell {
             self.close_shown(cx);
             self.close_waits = (presses > 1).then_some((space, presses - 1));
         }
-        if focus_after == Some(tab) && before!=tab {
-            let shell=cx.weak_entity();
-            cx.defer(move|cx|{
-                let Some(shell)=shell.upgrade()else{return;};
-                let s=shell.read(cx);
-                if s.selected!=tab || s.new_tab || s.desktop.ask.showing() || s.side_panel.is_some() ||
-                    s.panes(tab).len()!=1 || s.page_dialog_waits.is_some() || s.adding_pane.is_some(){return;}
-                let browser=s.browser.clone();
-                browser.focus_selected_page(tab,cx);
+        if focus_after == Some(tab) && before != tab {
+            let shell = cx.weak_entity();
+            cx.defer(move |cx| {
+                let Some(shell) = shell.upgrade() else {
+                    return;
+                };
+                let s = shell.read(cx);
+                if s.selected != tab
+                    || s.new_tab
+                    || s.desktop.ask.showing()
+                    || s.side_panel.is_some()
+                    || s.panes(tab).len() != 1
+                    || s.page_dialog_waits.is_some()
+                    || s.adding_pane.is_some()
+                {
+                    return;
+                }
+                let browser = s.browser.clone();
+                browser.focus_selected_page(tab, cx);
             });
         }
         self.update_title(cx);
@@ -2566,7 +2581,9 @@ impl Shell {
     }
 
     pub fn set_new_tab(&mut self, new_tab: bool, cx: &mut Context<Self>) {
-        if !new_tab{self.desktop.after=None;}
+        if !new_tab {
+            self.desktop.after = None;
+        }
         if self.new_tab != new_tab {
             self.new_tab = new_tab;
             log!("browser: new tab plate {}", new_tab as u8);
@@ -2723,9 +2740,11 @@ impl Shell {
     }
 
     pub fn set_page(&mut self, tab: u64, page: Page, cx: &mut Context<Self>) {
-        if self.agent_pointer.is_some() && self.tabs.get(&tab).is_none_or(|old|
-            old.page.url != page.url || page.unloaded || page.loading && !old.page.loading
-        ) {
+        if self.agent_pointer.is_some()
+            && self.tabs.get(&tab).is_none_or(|old| {
+                old.page.url != page.url || page.unloaded || page.loading && !old.page.loading
+            })
+        {
             self.clear_agent_pointer(tab, cx);
         }
         let developer_mode = self.developer_mode(tab);
@@ -2799,11 +2818,13 @@ impl Shell {
             )
         };
         let media_changed = media(&page) != media(&entry.page);
-        let player_changed = media_changed || ((page.media || entry.page.muted) && (
-            page.url != entry.page.url ||
-            page.muted != entry.page.muted || page.volume != entry.page.volume
-                || page.unloaded != entry.page.unloaded || page.media_video != entry.page.media_video
-        ));
+        let player_changed = media_changed
+            || ((page.media || entry.page.muted)
+                && (page.url != entry.page.url
+                    || page.muted != entry.page.muted
+                    || page.volume != entry.page.volume
+                    || page.unloaded != entry.page.unloaded
+                    || page.media_video != entry.page.media_video));
         if player_changed {
             self.media_stack.update(tab, &entry.page, &page);
         }
@@ -2837,9 +2858,14 @@ impl Shell {
         let trouble = (page.trouble != entry.page.trouble).then_some(page.trouble);
         let page_changed = !page.loading && (entry.page.loading || page.url != entry.page.url);
         let url_changed = page.url != entry.page.url;
-        let navigation_changed = tab == self.selected && (page.can_go_back != entry.page.can_go_back
-            || page.can_go_forward != entry.page.can_go_forward || page.loading != entry.page.loading);
-        if url_changed || (page.loading && !entry.page.loading) || page.unloaded != entry.page.unloaded {
+        let navigation_changed = tab == self.selected
+            && (page.can_go_back != entry.page.can_go_back
+                || page.can_go_forward != entry.page.can_go_forward
+                || page.loading != entry.page.loading);
+        if url_changed
+            || (page.loading && !entry.page.loading)
+            || page.unloaded != entry.page.unloaded
+        {
             crate::capture::stale(tab, cx);
             entry.revision = entry.revision.wrapping_add(1);
         }
@@ -2861,7 +2887,9 @@ impl Shell {
             self.trouble_changed(tab, trouble, cx);
         }
         let developer_changed = tab == self.selected && self.developer_mode(tab) != developer_mode;
-        if developer_changed || (url_changed && (tab == self.selected || self.today().contains(&tab))) {
+        if developer_changed
+            || (url_changed && (tab == self.selected || self.today().contains(&tab)))
+        {
             self.update_menus(cx);
         } else if navigation_changed {
             self.update_navigation_menus(cx);
@@ -3035,7 +3063,9 @@ impl Shell {
     }
 
     fn select(&mut self, tab: u64, cx: &mut Context<Self>) {
-        if self.desktop.active { self.unchoose(cx); }
+        if self.desktop.active {
+            self.unchoose(cx);
+        }
         self.close_waits = None;
         let core_away = self.task_core != 0;
         if self.tab_asked() == tab && !self.pictured(tab) && !core_away {

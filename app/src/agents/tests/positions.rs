@@ -102,7 +102,7 @@ fn a_point_with_nothing_named_goes_on_an_ordinary_page(cx: &mut TestAppContext) 
     let (agents, browser, _) = connected(cx);
     let read = call(&agents, "claude-code", "snapshot", json!({"tab":20}), cx);
     let page = shop_tree_named("Open map").replace("\"password\":true", "\"password\":false");
-    assert!(!page_done(&agents,&browser,read,page,cx).error);
+    assert!(!page_done(&agents, &browser, read, page, cx).error);
     let answer = click_at(&agents, cx);
     hit(&agents, &browser, &[nothing()], cx);
     let (_, _, action, element, text) = last_page(&browser);
@@ -261,7 +261,12 @@ fn a_drag_is_checked_on_what_is_at_both_ends(cx: &mut TestAppContext) {
     };
     let answer = drag(cx);
     assert_eq!(last_page(&browser).4, "10 20 300 400");
-    hit(&agents, &browser, &[button(31, "Coupon"), button(90, "Basket")], cx);
+    hit(
+        &agents,
+        &browser,
+        &[button(31, "Coupon"), button(90, "Basket")],
+        cx,
+    );
     let (_, _, action, element, text) = last_page(&browser);
     assert_eq!(
         (action, element, text.as_str()),
@@ -368,26 +373,42 @@ fn the_step_names_the_element_the_hit_test_found(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_point_must_remain_on_the_original_page_and_identify_protected_controls(cx:&mut TestAppContext){
-    for case in ["navigation","private edit","fence","ambiguous","same node"]{
-        let (a,b)=at_the_shop(cx);
-        give(&a,Tier::Full,cx);
-        let answer=click_at(&a,cx);
-        let hits=b.pages.borrow().len();
-        a.update(cx,|v,cx|match case{
-            "navigation"=>v.tab_at(20,"https://www.example.com/",cx),
-            "private edit"=>{v.page_in_field(20,true,cx);v.page_in_field(20,false,cx);}
-            "fence"=>{v.fence("Default","example.com",cx).unwrap();v.unfence("Default","example.com",cx);}
-            _=>{}
+fn a_point_must_remain_on_the_original_page_and_identify_protected_controls(
+    cx: &mut TestAppContext,
+) {
+    for case in [
+        "navigation",
+        "private edit",
+        "fence",
+        "ambiguous",
+        "same node",
+    ] {
+        let (a, b) = at_the_shop(cx);
+        give(&a, Tier::Full, cx);
+        let answer = click_at(&a, cx);
+        let hits = b.pages.borrow().len();
+        a.update(cx, |v, cx| match case {
+            "navigation" => v.tab_at(20, "https://www.example.com/", cx),
+            "private edit" => {
+                v.page_in_field(20, true, cx);
+                v.page_in_field(20, false, cx);
+            }
+            "fence" => {
+                v.fence("Default", "example.com", cx).unwrap();
+                v.unfence("Default", "example.com", cx);
+            }
+            _ => {}
         });
-        let result=match case{
-            "ambiguous"=>nothing(),
-            "same node"=>button(31,"Make admin"),
-            _=>button(31,"Coupon"),
+        let result = match case {
+            "ambiguous" => nothing(),
+            "same node" => button(31, "Make admin"),
+            _ => button(31, "Coupon"),
         };
-        hit(&a,&b,&[result],cx);
-        if case=="same node"{review(&a,"Review on page",false,cx);}
-        assert!(answer.try_recv().unwrap().error,"{case}");
-        assert_eq!(hits,b.pages.borrow().len(),"{case}");
+        hit(&a, &b, &[result], cx);
+        if case == "same node" {
+            review(&a, "Review on page", false, cx);
+        }
+        assert!(answer.try_recv().unwrap().error, "{case}");
+        assert_eq!(hits, b.pages.borrow().len(), "{case}");
     }
 }

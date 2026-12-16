@@ -109,7 +109,8 @@ impl Global for Updates {}
 pub const RECENT: usize = 8;
 
 pub fn recent(cx: &App) -> Vec<(std::time::SystemTime, &'static str)> {
-    (cx.try_global::<Updates>()).map_or_else(Vec::new, |updates| updates.recent.iter().copied().collect())
+    (cx.try_global::<Updates>())
+        .map_or_else(Vec::new, |updates| updates.recent.iter().copied().collect())
 }
 
 pub fn start(updater: Updater, host: Rc<dyn Host>, cx: &mut App) {
@@ -120,7 +121,9 @@ pub fn start(updater: Updater, host: Rc<dyn Host>, cx: &mut App) {
             Updater::Store => "updates through the store",
             Updater::None => "updates managed externally",
         };
-        updates.recent.push_back((std::time::SystemTime::now(), kind));
+        updates
+            .recent
+            .push_back((std::time::SystemTime::now(), kind));
     }
     updates.updater = updater;
     updates.host = Some(host);
@@ -235,7 +238,9 @@ fn set(stage: Stage, cx: &mut App) {
     crate::log!("browser: update stage {}", stage.name());
     let updates = cx.default_global::<Updates>();
     updates.restarting &= matches!(stage, Stage::Ready(_));
-    updates.recent.push_back((std::time::SystemTime::now(), stage.kind()));
+    updates
+        .recent
+        .push_back((std::time::SystemTime::now(), stage.kind()));
     if updates.recent.len() > RECENT {
         updates.recent.pop_front();
     }

@@ -264,7 +264,11 @@ pub struct ComposerState {
 
 impl ComposerState {
     pub fn new(models: Vec<ModelChoice>, composer: Composer) -> Self {
-        let mut state = Self { models, composer, menu: None };
+        let mut state = Self {
+            models,
+            composer,
+            menu: None,
+        };
         state.reconcile_effort();
         state
     }
@@ -286,7 +290,13 @@ impl ComposerState {
     pub fn label(&self, pill: Pill) -> String {
         match pill {
             Pill::Model => (self.model()).map_or_else(
-                || if self.models.is_empty() {"Connect a provider".into()} else {"Choose a model".into()},
+                || {
+                    if self.models.is_empty() {
+                        "Connect a provider".into()
+                    } else {
+                        "Choose a model".into()
+                    }
+                },
                 |model| model.label.to_string(),
             ),
             Pill::Effort => self.composer.effort.label().into(),
@@ -313,7 +323,11 @@ impl ComposerState {
         let tier = self.composer.tier;
         match pill {
             Pill::Model => self.composer.model,
-            Pill::Effort => self.efforts().iter().position(|e| *e == effort).unwrap_or(0),
+            Pill::Effort => self
+                .efforts()
+                .iter()
+                .position(|e| *e == effort)
+                .unwrap_or(0),
             Pill::Tier => Tier::ALL.iter().position(|t| *t == tier).unwrap_or(0),
         }
     }
@@ -335,7 +349,11 @@ impl ComposerState {
                 self.composer.model = at;
                 self.reconcile_effort();
             }),
-            Pill::Effort => self.efforts().get(at).copied().map(|effort| self.composer.effort = effort),
+            Pill::Effort => self
+                .efforts()
+                .get(at)
+                .copied()
+                .map(|effort| self.composer.effort = effort),
             Pill::Tier => Tier::ALL.get(at).map(|tier| self.composer.tier = *tier),
         };
         self.menu = None;
@@ -683,10 +701,9 @@ fn mode_toggle(
 }
 
 pub fn send_control(theme: &'static Theme, ready: bool) -> wp::controls::Button {
-    let control =
-        crate::skin::button("woven-field-send", theme.ink, px(SEND / 2.), move |_| {
-            send_button(theme, ready)
-        });
+    let control = crate::skin::button("woven-field-send", theme.ink, px(SEND / 2.), move |_| {
+        send_button(theme, ready)
+    });
     crate::button::keys_only(control.aria_label("Send"))
         .press_scale(1.)
         .disabled(!ready)
@@ -916,10 +933,17 @@ impl OneField {
         self.placement.anchor()
     }
 
-    pub fn supplement_matches(&mut self,suggestions:Vec<Suggestion>,cx:&mut Context<Self>){
-        let command=self.picked.and_then(|i|self.suggestions.get(i)?.command);
-        self.set_suggestions(suggestions,cx);
-        if let Some(command)=command && let Some(i)=self.suggestions.iter().position(|s|s.command==Some(command)){self.picked=Some(i);}
+    pub fn supplement_matches(&mut self, suggestions: Vec<Suggestion>, cx: &mut Context<Self>) {
+        let command = self.picked.and_then(|i| self.suggestions.get(i)?.command);
+        self.set_suggestions(suggestions, cx);
+        if let Some(command) = command
+            && let Some(i) = self
+                .suggestions
+                .iter()
+                .position(|s| s.command == Some(command))
+        {
+            self.picked = Some(i);
+        }
     }
 
     pub fn set_suggestions(&mut self, suggestions: Vec<Suggestion>, cx: &mut Context<Self>) {
@@ -994,9 +1018,21 @@ impl OneField {
             true => FieldMode::Search,
             false => mode,
         };
-        let mode = if self.placement == Placement::Tabs { FieldMode::Search } else { mode };
+        let mode = if self.placement == Placement::Tabs {
+            FieldMode::Search
+        } else {
+            mode
+        };
         self.mode = mode;
-        let placeholder = if self.placement == Placement::Tabs {if self.private{"Search private tabs"}else{"Search tabs, tasks and history"}} else {mode.placeholder()};
+        let placeholder = if self.placement == Placement::Tabs {
+            if self.private {
+                "Search private tabs"
+            } else {
+                "Search tabs, tasks and history"
+            }
+        } else {
+            mode.placeholder()
+        };
         self.picked = None;
         self.composer.menu = None;
         self.input.update(cx, |input, cx| {
@@ -1077,9 +1113,14 @@ impl OneField {
 
     fn toggle(&self, theme: &'static Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let entity = cx.entity().downgrade();
-        mode_toggle(theme, self.mode, self.input.focus_handle(cx), move |mode, cx| {
-            _ = entity.update(cx, |field, cx| field.set_mode(mode, cx));
-        })
+        mode_toggle(
+            theme,
+            self.mode,
+            self.input.focus_handle(cx),
+            move |mode, cx| {
+                _ = entity.update(cx, |field, cx| field.set_mode(mode, cx));
+            },
+        )
     }
 
     fn composer_pills(
@@ -1099,68 +1140,88 @@ impl OneField {
                 .rounded(px(COMPOSER_DOCK / 2.))
                 .bg(glass::fill(theme, self.surface))
                 .shadow(glass::pill_shadows(theme))
-                .when(self.anchor() == FieldAnchor::Center && !self.private, |row| {
-                    row.child(crate::button::icon_button("composer-add", theme, Icon::Plus, "Attachments and tools")
-                        .on_press(cx.listener(|me, _, _, cx| {
-                            if !me.input.read(cx).composing() {
-                                me.host.field(FieldAction::AddContext, cx);
-                            }
-                        })))
-                })
-                .children(PILLS.into_iter().enumerate()
-                    .filter(|(_, pill)| *pill != Pill::Effort || !self.composer.efforts().is_empty())
-                    .map(|(at, pill)| {
-                    let label = self.composer.label(pill);
-                    let connect = pill == Pill::Model && self.composer.models.is_empty();
-                    let active = opened == Some(pill);
-                    #[cfg(test)]
-                    crate::button::BUILT.with_borrow_mut(|built| built.push(label.clone()));
-                    let badge = (provider.as_deref())
-                        .and_then(provider_color)
-                        .unwrap_or(theme.ink3);
-                    let probe_id = match (pill, connect) {
-                        (Pill::Model, true) => "composer-connect",
-                        (Pill::Model, false) => "composer-model",
-                        (Pill::Effort, _) => "composer-effort",
-                        (Pill::Tier, _) => "composer-tier",
-                    };
-                    let name = SharedString::from(label);
-                    let look_name = name.clone();
-                    let control = crate::skin::button(
-                        ("woven-composer", at),
-                        theme.ink,
-                        px(CHIP / 2.),
-                        move |_| {
-                            div()
-                                .relative()
-                                .children(crate::probe::track(probe_id, look_name.clone()))
-                                .h(px(CHIP))
-                                .px(px(10.))
-                                .flex()
-                                .items_center()
-                                .gap(px(6.))
-                                .rounded(px(CHIP / 2.))
-                                .when(active, |row| {
-                                    row.bg(rgba(theme.lift)).shadow(glass::lifted(theme))
-                                })
-                                .when(!active, |row| row.hover(|row| row.bg(rgba(theme.fill))))
-                                .text_size(px(SEGMENT_TEXT))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgba(match connect || active {
-                                    true => theme.ink,
-                                    false => theme.ink2,
-                                }))
-                                .child(pill_lead(theme, pill, connect, badge))
-                                .child(look_name.clone())
-                                .when(!connect, |row| {
-                                    row.child(icon(Icon::ChevronDown, 10., theme.ink3))
-                                })
-                        },
-                    );
-                    crate::button::keys_only(control.aria_label(name))
-                        .press_scale(1.)
-                        .on_press(cx.listener(move |field, _, _, cx| field.toggle_menu(pill, cx)))
-                })),
+                .when(
+                    self.anchor() == FieldAnchor::Center && !self.private,
+                    |row| {
+                        row.child(
+                            crate::button::icon_button(
+                                "composer-add",
+                                theme,
+                                Icon::Plus,
+                                "Attachments and tools",
+                            )
+                            .on_press(cx.listener(|me, _, _, cx| {
+                                if !me.input.read(cx).composing() {
+                                    me.host.field(FieldAction::AddContext, cx);
+                                }
+                            })),
+                        )
+                    },
+                )
+                .children(
+                    PILLS
+                        .into_iter()
+                        .enumerate()
+                        .filter(|(_, pill)| {
+                            *pill != Pill::Effort || !self.composer.efforts().is_empty()
+                        })
+                        .map(|(at, pill)| {
+                            let label = self.composer.label(pill);
+                            let connect = pill == Pill::Model && self.composer.models.is_empty();
+                            let active = opened == Some(pill);
+                            #[cfg(test)]
+                            crate::button::BUILT.with_borrow_mut(|built| built.push(label.clone()));
+                            let badge = (provider.as_deref())
+                                .and_then(provider_color)
+                                .unwrap_or(theme.ink3);
+                            let probe_id = match (pill, connect) {
+                                (Pill::Model, true) => "composer-connect",
+                                (Pill::Model, false) => "composer-model",
+                                (Pill::Effort, _) => "composer-effort",
+                                (Pill::Tier, _) => "composer-tier",
+                            };
+                            let name = SharedString::from(label);
+                            let look_name = name.clone();
+                            let control = crate::skin::button(
+                                ("woven-composer", at),
+                                theme.ink,
+                                px(CHIP / 2.),
+                                move |_| {
+                                    div()
+                                        .relative()
+                                        .children(crate::probe::track(probe_id, look_name.clone()))
+                                        .h(px(CHIP))
+                                        .px(px(10.))
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.))
+                                        .rounded(px(CHIP / 2.))
+                                        .when(active, |row| {
+                                            row.bg(rgba(theme.lift)).shadow(glass::lifted(theme))
+                                        })
+                                        .when(!active, |row| {
+                                            row.hover(|row| row.bg(rgba(theme.fill)))
+                                        })
+                                        .text_size(px(SEGMENT_TEXT))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(rgba(match connect || active {
+                                            true => theme.ink,
+                                            false => theme.ink2,
+                                        }))
+                                        .child(pill_lead(theme, pill, connect, badge))
+                                        .child(look_name.clone())
+                                        .when(!connect, |row| {
+                                            row.child(icon(Icon::ChevronDown, 10., theme.ink3))
+                                        })
+                                },
+                            );
+                            crate::button::keys_only(control.aria_label(name))
+                                .press_scale(1.)
+                                .on_press(
+                                    cx.listener(move |field, _, _, cx| field.toggle_menu(pill, cx)),
+                                )
+                        }),
+                ),
         )
     }
 
@@ -1220,8 +1281,7 @@ impl OneField {
         crate::button::BUILT.with_borrow_mut(|built| {
             built.push(format!("Send {}", if ready { "ready" } else { "dim" }))
         });
-        send_control(theme, ready)
-            .on_press(cx.listener(|field, _, _, cx| field.enter(cx)))
+        send_control(theme, ready).on_press(cx.listener(|field, _, _, cx| field.enter(cx)))
     }
 
     fn suggestions(
@@ -1252,7 +1312,11 @@ impl OneField {
                         .with_borrow_mut(|built| built.push(suggestion.title.to_string()));
                     div()
                         .id(("woven-field-suggestion", at))
-                        .relative().children(crate::probe::track_id(&("woven-field-suggestion", at).into(), suggestion.title.to_string()))
+                        .relative()
+                        .children(crate::probe::track_id(
+                            &("woven-field-suggestion", at).into(),
+                            suggestion.title.to_string(),
+                        ))
                         .role(gpui::Role::ListBoxOption)
                         .aria_label(SharedString::from(suggestion.title.to_string()))
                         .aria_selected(on)
@@ -1307,7 +1371,9 @@ impl OneField {
                             )
                         })
                         .on_click(cx.listener(move |field, _, _, cx| {
-                            let go = command.map(FieldAction::Command).unwrap_or_else(|| FieldAction::Submit(Submit::Search(url.clone())));
+                            let go = command.map(FieldAction::Command).unwrap_or_else(|| {
+                                FieldAction::Submit(Submit::Search(url.clone()))
+                            });
                             field.host.field(go, cx)
                         }))
                 },
@@ -1377,13 +1443,21 @@ impl Focusable for OneField {
 
 impl Render for OneField {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = if self.private { Theme::of(true) } else { theme_of(window, cx) };
+        let theme = if self.private {
+            Theme::of(true)
+        } else {
+            theme_of(window, cx)
+        };
         placeholder_ink(&self.input, theme, cx);
         let home = self.anchor() == FieldAnchor::Center;
         let field = bar(theme)
-            .when(!home, |bar|bar.rounded(px(12.)).bg(rgba(theme.page)).border_1().border_color(rgba(theme.hair)))
+            .when(!home, |bar| {
+                bar.rounded(px(12.))
+                    .bg(rgba(theme.page))
+                    .border_1()
+                    .border_color(rgba(theme.hair))
+            })
             .children(crate::probe::track("field-bar", self.mode.label()))
-
             .child(icon(self.mode.icon(), BAR_GLYPH, theme.ink3))
             .child(
                 div()
@@ -1397,7 +1471,9 @@ impl Render for OneField {
                 bar.child(keycap(theme, "Tab"))
                     .child(self.toggle(theme, cx))
             })
-            .when(self.placement != Placement::Tabs, |bar|bar.child(self.send(theme, cx)));
+            .when(self.placement != Placement::Tabs, |bar| {
+                bar.child(self.send(theme, cx))
+            });
         let asking = self.mode == FieldMode::Ask;
         let menu = (self
             .composer
@@ -1406,9 +1482,10 @@ impl Render for OneField {
         .map(|pill| self.menu(theme, pill, cx));
         let empty_space = self.placement == Placement::EmptySpace;
         let chips =
-            (empty_space && !asking && self.suggestions.is_empty() && !self.pinned.is_empty()).then(|| self.chips(theme, cx));
-        let suggestions = (!asking && !self.suggestions.is_empty())
-            .then(|| self.suggestions(theme, cx));
+            (empty_space && !asking && self.suggestions.is_empty() && !self.pinned.is_empty())
+                .then(|| self.chips(theme, cx));
+        let suggestions =
+            (!asking && !self.suggestions.is_empty()).then(|| self.suggestions(theme, cx));
         let knot = (home && !self.private).then(|| {
             #[cfg(test)]
             crate::button::BUILT.with_borrow_mut(|built| built.push("trefoil".into()));
@@ -1432,7 +1509,21 @@ impl Render for OneField {
             .children(knot)
             .child(field)
             .children(suggestions)
-            .when(self.placement == Placement::Tabs && self.suggestions.is_empty(), |field| field.child(div().mt(px(8.)).rounded(px(12.)).p(px(15.)).bg(rgba(theme.glass_solid)).text_size(px(13.)).text_color(rgba(theme.ink2)).child("No matches")))
+            .when(
+                self.placement == Placement::Tabs && self.suggestions.is_empty(),
+                |field| {
+                    field.child(
+                        div()
+                            .mt(px(8.))
+                            .rounded(px(12.))
+                            .p(px(15.))
+                            .bg(rgba(theme.glass_solid))
+                            .text_size(px(13.))
+                            .text_color(rgba(theme.ink2))
+                            .child("No matches"),
+                    )
+                },
+            )
             .when(asking, |field| field.child(self.composer_pills(theme, cx)))
             .children(menu)
             .children(chips)
@@ -1512,7 +1603,10 @@ mod tests {
         choices[1].efforts.clear();
         let mut state = ComposerState::new(choices, Composer::default());
         assert_eq!(state.label(Pill::Effort), "Default");
-        assert_eq!(state.efforts(), [Effort::Low, Effort::ExtraHigh, Effort::Auto]);
+        assert_eq!(
+            state.efforts(),
+            [Effort::Low, Effort::ExtraHigh, Effort::Auto]
+        );
         assert!(!state.choose(Pill::Effort, 3));
         assert!(state.choose(Pill::Effort, 1));
         assert_eq!(state.label(Pill::Effort), "Extra high");
@@ -1521,10 +1615,19 @@ mod tests {
         assert_eq!(state.composer.effort.code(), None);
         assert!(state.options(Pill::Effort).is_empty());
         assert!(!state.choose(Pill::Effort, 0));
-        let stale = ComposerState::new(state.models, Composer { model: 4, ..Default::default() });
+        let stale = ComposerState::new(
+            state.models,
+            Composer {
+                model: 4,
+                ..Default::default()
+            },
+        );
         assert_eq!(stale.label(Pill::Model), "Choose a model");
         assert_eq!(submit(FieldMode::Ask, "hold this", &stale), None);
-        assert_eq!(submit(FieldMode::Search, "hold this", &stale), Some(Submit::Search("hold this".into())));
+        assert_eq!(
+            submit(FieldMode::Search, "hold this", &stale),
+            Some(Submit::Search("hold this".into()))
+        );
     }
 
     #[test]
@@ -1844,14 +1947,17 @@ mod tests {
         cx.simulate_keystrokes("tab");
         click("composer-add", cx);
         assert_eq!(*host.actions.borrow(), [FieldAction::AddContext]);
-        field.read_with(cx, |field,cx| {
+        field.read_with(cx, |field, cx| {
             assert_eq!(field.input().read(cx).text(), "Review my notes");
             assert_eq!(field.mode(), FieldMode::Ask);
         });
         field.update(cx, |field, cx| field.set_private(true, cx));
         cx.run_until_parked();
         assert!(!drawn("Attachments and tools", &field, cx));
-        assert_eq!(field.read_with(cx, |field,_| field.mode()), FieldMode::Search);
+        assert_eq!(
+            field.read_with(cx, |field, _| field.mode()),
+            FieldMode::Search
+        );
     }
 
     #[gpui::test]
@@ -1988,7 +2094,10 @@ mod tests {
             "the pill took the keyboard from the input"
         );
         click("woven-composer-option-2", cx);
-        assert_eq!(field.read_with(cx, |f, _| f.composer().composer.effort), Effort::High);
+        assert_eq!(
+            field.read_with(cx, |f, _| f.composer().composer.effort),
+            Effort::High
+        );
         assert!(input_focused(&field, cx));
         cx.simulate_input("book it");
         click("field-send", cx);

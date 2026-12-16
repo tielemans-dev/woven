@@ -20,7 +20,7 @@ pub fn calling() -> bool {
 }
 
 fn call<T>(core: impl FnOnce() -> T) -> T {
-    let before=CALLING.replace(true);
+    let before = CALLING.replace(true);
     let answer = core();
     CALLING.set(before);
     answer
@@ -28,14 +28,21 @@ fn call<T>(core: impl FnOnce() -> T) -> T {
 
 struct Core;
 
-pub fn hold_child(tab:u64, opener:u64)->Option<String>{
-    if tab==0 || opener==tab || !bc_safe::tab_held(opener){return None;}
+pub fn hold_child(tab: u64, opener: u64) -> Option<String> {
+    if tab == 0 || opener == tab || !bc_safe::tab_held(opener) {
+        return None;
+    }
     browser::title_log::protect(tab);
-    let owner=bc_safe::spaces().into_iter()
-        .find(|&space|bc_safe::space_today(space).contains(&tab) || bc_safe::space_pinned(space).contains(&tab))?;
-    let agent=bc_safe::space_agent(owner);
-    if agent.is_empty(){return None;}
-    if !bc_safe::tab_held(tab) {Core.hand_off(&agent,tab);}
+    let owner = bc_safe::spaces().into_iter().find(|&space| {
+        bc_safe::space_today(space).contains(&tab) || bc_safe::space_pinned(space).contains(&tab)
+    })?;
+    let agent = bc_safe::space_agent(owner);
+    if agent.is_empty() {
+        return None;
+    }
+    if !bc_safe::tab_held(tab) {
+        Core.hand_off(&agent, tab);
+    }
     Some(agent)
 }
 
@@ -204,7 +211,10 @@ impl Browser for Core {
 
     fn context_tab(&self, automatic: bool) -> Option<u64> {
         let (id, view) = WINDOWS.with_borrow(|windows| {
-            windows.first().filter(|w| w.regular()).map(|w| (w.id, w.ui_view))
+            windows
+                .first()
+                .filter(|w| w.regular())
+                .map(|w| (w.id, w.ui_view))
         })?;
         if automatic {
             #[cfg(target_os = "linux")]
@@ -213,12 +223,16 @@ impl Browser for Core {
             let active = unsafe {
                 crate::platform::host_app_active() && crate::platform::host_window_is_key(view)
             };
-            if !active { return None; }
+            if !active {
+                return None;
+            }
         }
-        let space=bc_safe::window_space(id);
-        if space==0 || !bc_safe::space_agent(space).is_empty() {return None;}
-        let tab=bc_safe::window_selected(id);
-        (tab!=0).then_some(tab)
+        let space = bc_safe::window_space(id);
+        if space == 0 || !bc_safe::space_agent(space).is_empty() {
+            return None;
+        }
+        let tab = bc_safe::window_selected(id);
+        (tab != 0).then_some(tab)
     }
 
     fn front_space(&self) -> u64 {
@@ -290,11 +304,15 @@ impl Browser for Core {
         call(|| bc_safe::agent_hand_off(agent, tab)).unwrap_or(false)
     }
 
-    fn tab_held(&self,tab:u64)->bool{bc_safe::tab_held(tab)}
+    fn tab_held(&self, tab: u64) -> bool {
+        bc_safe::tab_held(tab)
+    }
 
-    fn tab_loading(&self,tab:u64,cx:&App)->bool{
-        let shell=WINDOWS.with_borrow(|windows|windows.first().map(|w|w.shell.clone()));
-        shell.and_then(|s|s.upgrade()).is_some_and(|s|s.read(cx).page(tab).loading)
+    fn tab_loading(&self, tab: u64, cx: &App) -> bool {
+        let shell = WINDOWS.with_borrow(|windows| windows.first().map(|w| w.shell.clone()));
+        shell
+            .and_then(|s| s.upgrade())
+            .is_some_and(|s| s.read(cx).page(tab).loading)
     }
 
     fn hand_back(&self, tab: u64) -> bool {
@@ -704,14 +722,16 @@ fn start_reading(now: bool, cx: &mut App) {
     if agents::global(cx).is_some() {
         return;
     }
-    let root=std::path::PathBuf::from(crate::profile_dir());
+    let root = std::path::PathBuf::from(crate::profile_dir());
     let socket = agents::address(&root);
-    let sweep_socket=socket.clone();
-    let began=std::time::SystemTime::now();
-    cx.background_executor().spawn(async move{
-        woven_agents::local::sweep(&root,&sweep_socket,began);
-        woven_agents::command::captures::sweep(&root,began);
-    }).detach();
+    let sweep_socket = socket.clone();
+    let began = std::time::SystemTime::now();
+    cx.background_executor()
+        .spawn(async move {
+            woven_agents::local::sweep(&root, &sweep_socket, began);
+            woven_agents::command::captures::sweep(&root, began);
+        })
+        .detach();
     #[allow(unused_mut)]
     let mut bridge = std::env::current_exe()
         .unwrap_or_default()

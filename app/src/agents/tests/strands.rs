@@ -492,18 +492,34 @@ fn parallel_steps_without_a_tab_belong_to_the_calling_strand(cx: &mut TestAppCon
     let second = format!("{thread}-2");
     let _step = call(&run.agents, &second, "list_tabs", json!({}), cx);
     said(&run, &second, Out::Ended(None), cx);
-    let helpers: Vec<_> = run.talk(&thread, cx).lines.into_iter().filter_map(|line| match line {
-        Line::Trace(trace) => Some(trace.items),
-        _ => None,
-    }).flatten().filter_map(|item| match item {
-        TraceItem::Helper { number, status, name, steps, .. } => Some((number, status, name.to_string(), steps.len())),
-        TraceItem::Step(_) => panic!("a child step appeared under its parent"),
-        _ => None,
-    }).collect();
-    assert_eq!(helpers, [
-        (1, HelperStatus::Working, "First timetable".into(), 0),
-        (2, HelperStatus::Done, "Second timetable".into(), 1),
-    ]);
+    let helpers: Vec<_> = run
+        .talk(&thread, cx)
+        .lines
+        .into_iter()
+        .filter_map(|line| match line {
+            Line::Trace(trace) => Some(trace.items),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|item| match item {
+            TraceItem::Helper {
+                number,
+                status,
+                name,
+                steps,
+                ..
+            } => Some((number, status, name.to_string(), steps.len())),
+            TraceItem::Step(_) => panic!("a child step appeared under its parent"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        helpers,
+        [
+            (1, HelperStatus::Working, "First timetable".into(), 0),
+            (2, HelperStatus::Done, "Second timetable".into(), 1),
+        ]
+    );
 }
 
 #[gpui::test]
@@ -513,15 +529,29 @@ fn quitting_keeps_the_stopped_threads_log_without_its_strands_goals(cx: &mut Tes
     let thread = run.start(Cli::Claude, cx);
     let first = strand(&run, &thread, "Personal account numbers", cx);
     let second = strand(&run, &thread, "Confidential timetable", cx);
-    let _step = call(&run.agents, &format!("{thread}-2"), "list_tabs", json!({}), cx);
-    let id = run.agents.read_with(cx, |a,_|a.tasks.kept.of(&thread).unwrap().card.clone());
-    run.agents.update(cx, |a,cx|a.end_tasks(true,cx));
+    let _step = call(
+        &run.agents,
+        &format!("{thread}-2"),
+        "list_tabs",
+        json!({}),
+        cx,
+    );
+    let id = run
+        .agents
+        .read_with(cx, |a, _| a.tasks.kept.of(&thread).unwrap().card.clone());
+    run.agents.update(cx, |a, cx| a.end_tasks(true, cx));
     for answer in [first, second] {
         assert_eq!(answer.try_recv().unwrap().kind, Some(tools::Kind::Stopped));
     }
-    let log = cards::read_log(&run.profile.join(cards::FOLDER), &id).expect("a stopped conversation");
+    let log =
+        cards::read_log(&run.profile.join(cards::FOLDER), &id).expect("a stopped conversation");
     let text = log::write(&log).unwrap();
-    assert!(text.contains("two seats to Lisbon") && text.contains("Strand 1") && text.contains("Strand 2"), "{text}");
+    assert!(
+        text.contains("two seats to Lisbon")
+            && text.contains("Strand 1")
+            && text.contains("Strand 2"),
+        "{text}"
+    );
     assert!(!text.contains("Confidential") && !text.contains("Personal account"));
 }
 
@@ -529,21 +559,29 @@ fn quitting_keeps_the_stopped_threads_log_without_its_strands_goals(cx: &mut Tes
 fn a_finished_strand_cannot_leave_its_review_behind(cx: &mut TestAppContext) {
     use crate::agents::tool_policy::{Decision, Rule};
     let run = Run::new("strand-review", cx);
-    run.agents.update(cx, |a,cx|a.save_rule(Rule::new("list_tabs",Decision::Ask).unwrap(),false,cx)).unwrap();
+    run.agents
+        .update(cx, |a, cx| {
+            a.save_rule(Rule::new("list_tabs", Decision::Ask).unwrap(), false, cx)
+        })
+        .unwrap();
     let thread = run.start(Cli::Claude, cx);
     let _a = strand(&run, &thread, "Only this once", cx);
     let strand = format!("{thread}-1");
     let parent = call(&run.agents, &thread, "list_tabs", json!({}), cx);
     let child = call(&run.agents, &strand, "list_tabs", json!({}), cx);
-    let reviews = |cx:&mut TestAppContext|run.agents.read_with(cx, |a,_|a.tool_reviews(Some(&thread)));
+    let reviews = |cx: &mut TestAppContext| {
+        run.agents
+            .read_with(cx, |a, _| a.tool_reviews(Some(&thread)))
+    };
     let both = reviews(cx);
     assert_eq!(both.len(), 2);
     said(&run, &strand, Out::Ended(None), cx);
     let left = reviews(cx);
-    assert_eq!(left.len(),1);
-    assert_eq!(left[0].id,both[0].id);
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].id, both[0].id);
     assert!(child.try_recv().expect("refused").error);
     assert!(parent.try_recv().is_err());
-    run.agents.update(cx, |a,cx|a.answer_tool(left[0].id,true,cx));
+    run.agents
+        .update(cx, |a, cx| a.answer_tool(left[0].id, true, cx));
     assert!(!parent.try_recv().expect("the parent still runs").error);
 }

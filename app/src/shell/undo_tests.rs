@@ -493,25 +493,61 @@ fn leaving_a_split_is_undone_by_joining_the_tab_beside_it(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn undoing_detach_puts_the_middle_pane_back_with_its_original_dividers(cx:&mut TestAppContext){
-    let split=Split{tabs:vec![10,11,12,13],layout:"HV..V..".into(),shares:vec![0.3,0.3,0.25,0.15],..Default::default()};
-    let (shell,host)=window(cx,Vec::new(),vec![10,11,12,13],Folders::default(),vec![split.clone()]);
+fn undoing_detach_puts_the_middle_pane_back_with_its_original_dividers(cx: &mut TestAppContext) {
+    let split = Split {
+        tabs: vec![10, 11, 12, 13],
+        layout: "HV..V..".into(),
+        shares: vec![0.3, 0.3, 0.25, 0.15],
+        ..Default::default()
+    };
+    let (shell, host) = window(
+        cx,
+        Vec::new(),
+        vec![10, 11, 12, 13],
+        Folders::default(),
+        vec![split.clone()],
+    );
     host.mixed_splits.set(true);
-    shell.update(cx,|shell,cx|shell.separate_tab(12,cx));
-    assert_eq!(host.take_edits(),["separate 12"]);
-    shell.update(cx,|me,cx|me.set_tabs(1,Vec::new(),vec![10,11,13,12],vec![Split{
-        tabs:vec![10,11,13],layout:"HV...".into(),shares:vec![0.3,0.3,0.4],..Default::default()
-    }],Folders::default(),cx));
+    shell.update(cx, |shell, cx| shell.separate_tab(12, cx));
+    assert_eq!(host.take_edits(), ["separate 12"]);
+    shell.update(cx, |me, cx| {
+        me.set_tabs(
+            1,
+            Vec::new(),
+            vec![10, 11, 13, 12],
+            vec![Split {
+                tabs: vec![10, 11, 13],
+                layout: "HV...".into(),
+                shares: vec![0.3, 0.3, 0.4],
+                ..Default::default()
+            }],
+            Folders::default(),
+            cx,
+        )
+    });
     host.take();
-    assert!(undo(&shell,cx));
-    assert_eq!(host.take_edits(),["split 12 11 false"]);
-    let got=host.take();
-    for expected in ["split move 12 2","split layout 11 HV..V..","split shares 11 0.3 0.3 0.25 0.15"] {
-        assert!(got.iter().any(|e|e==expected),"{got:?}");
+    assert!(undo(&shell, cx));
+    assert_eq!(host.take_edits(), ["split 12 11 false"]);
+    let got = host.take();
+    for expected in [
+        "split move 12 2",
+        "split layout 11 HV..V..",
+        "split shares 11 0.3 0.3 0.25 0.15",
+    ] {
+        assert!(got.iter().any(|e| e == expected), "{got:?}");
     }
-    shell.update(cx,|me,cx|me.set_tabs(1,Vec::new(),vec![10,11,12,13],vec![split],Folders::default(),cx));
-    assert!(redo(&shell,cx));
-    assert!(host.take_edits().iter().any(|e|e=="separate 12"));
+    shell.update(cx, |me, cx| {
+        me.set_tabs(
+            1,
+            Vec::new(),
+            vec![10, 11, 12, 13],
+            vec![split],
+            Folders::default(),
+            cx,
+        )
+    });
+    assert!(redo(&shell, cx));
+    assert!(host.take_edits().iter().any(|e| e == "separate 12"));
 }
 
 fn report_split(
@@ -579,11 +615,15 @@ fn a_pin_or_favorite_can_save_an_address_without_changing_the_active_tab(cx: &mu
         let changed = "https://example.test/second?query=1#where";
         host.pinned_urls.borrow_mut().insert(tab, original.into());
         shell.update(cx, |shell, cx| {
-            shell.set_page(tab, Page {
-                url: changed.into(),
-                away_from_pinned_url: true,
-                ..Page::default()
-            }, cx);
+            shell.set_page(
+                tab,
+                Page {
+                    url: changed.into(),
+                    away_from_pinned_url: true,
+                    ..Page::default()
+                },
+                cx,
+            );
             shell.tab_operation(tab, TabOperation::SaveAddress, cx);
             assert_eq!(shell.selected(), 11);
         });
@@ -594,11 +634,15 @@ fn a_pin_or_favorite_can_save_an_address_without_changing_the_active_tab(cx: &mu
         assert_eq!(host.pinned_urls.borrow()[&tab], changed);
         shell.update(cx, |shell, cx| {
             for url in ["file:///tmp/test", "https://name:private@example.test/"] {
-                shell.set_page(tab, Page {
-                    url: url.into(),
-                    away_from_pinned_url: true,
-                    ..Page::default()
-                }, cx);
+                shell.set_page(
+                    tab,
+                    Page {
+                        url: url.into(),
+                        away_from_pinned_url: true,
+                        ..Page::default()
+                    },
+                    cx,
+                );
                 shell.tab_operation(tab, TabOperation::SaveAddress, cx);
                 assert_eq!(host.pinned_urls.borrow()[&tab], changed);
             }
@@ -607,7 +651,9 @@ fn a_pin_or_favorite_can_save_an_address_without_changing_the_active_tab(cx: &mu
 }
 
 #[gpui::test]
-fn the_gap_between_favorite_and_tab_notifications_keeps_the_tab_until_it_closes(cx: &mut TestAppContext) {
+fn the_gap_between_favorite_and_tab_notifications_keeps_the_tab_until_it_closes(
+    cx: &mut TestAppContext,
+) {
     let (shell, host) = plain(cx, vec![11]);
     host.moving_tabs.borrow_mut().insert(10);
     shell.update(cx, |shell, cx| {

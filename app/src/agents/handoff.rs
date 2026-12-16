@@ -250,25 +250,31 @@ impl Agents {
     }
 
     pub(crate) fn preview_address(&self, control: &TabControl, cx: &App) -> Option<String> {
-        if !self.threads() || !self.preview_allowed(control, cx)
+        if !self.threads()
+            || !self.preview_allowed(control, cx)
             || self.browser.tab_loading(control.tab, cx)
         {
             return None;
         }
         let task = self.task(control.agent())?;
         let tabs = self.pages(task, cx);
-        let current = self.on(task).filter(|tab| tabs.contains(tab)).or_else(|| tabs.first().copied());
+        let current = self
+            .on(task)
+            .filter(|tab| tabs.contains(tab))
+            .or_else(|| tabs.first().copied());
         if current != Some(control.tab) {
             return None;
         }
         let url = self.browser.tab(control.tab, cx).url;
-        (key(&url) == control.page).then(||url.to_string())
+        (key(&url) == control.page).then(|| url.to_string())
     }
 
     pub(crate) fn preview_current(&self, control: &TabControl, owner: u64, cx: &App) -> bool {
-        if !self.task_previews.get(&control.tab).is_some_and(|view| {
-            view.agent == control.agent() && view.owner == owner
-        }) {
+        if !self
+            .task_previews
+            .get(&control.tab)
+            .is_some_and(|view| view.agent == control.agent() && view.owner == owner)
+        {
             return false;
         }
         let Some(mut page) =
@@ -282,7 +288,12 @@ impl Agents {
     }
 
     #[cfg(test)]
-    pub(crate) fn begin_preview(&mut self, control:&TabControl, owner:u64, cx:&mut Context<Self>)->bool {
+    pub(crate) fn begin_preview(
+        &mut self,
+        control: &TabControl,
+        owner: u64,
+        cx: &mut Context<Self>,
+    ) -> bool {
         self.show_preview(control, owner, || {}, cx)
     }
 
@@ -294,47 +305,70 @@ impl Agents {
         cx: &mut Context<Self>,
     ) -> bool {
         if self.task_previews.contains_key(&control.tab)
-            || self.task_previews.values().any(|view| view.agent == control.agent())
+            || self
+                .task_previews
+                .values()
+                .any(|view| view.agent == control.agent())
             || self.task(control.agent()).is_none()
-            || !self.preview_allowed(control, cx) {
+            || !self.preview_allowed(control, cx)
+        {
             return false;
         }
-        self.task_previews.insert(control.tab, Preview {
-            agent: control.agent.clone(),
-            owner,
-            space: control.owner,
-            page: control.page,
-            stop: Box::new(stop),
-        });
+        self.task_previews.insert(
+            control.tab,
+            Preview {
+                agent: control.agent.clone(),
+                owner,
+                space: control.owner,
+                page: control.page,
+                stop: Box::new(stop),
+            },
+        );
         self.sync_tab_cleanup();
         true
     }
 
     pub(crate) fn end_preview(&mut self, agent: &str, tab: u64, owner: u64) {
-        if self.task_previews.get(&tab).is_some_and(|view| view.agent == agent && view.owner == owner) {
+        if self
+            .task_previews
+            .get(&tab)
+            .is_some_and(|view| view.agent == agent && view.owner == owner)
+        {
             self.stop_preview(tab);
         }
     }
 
-    pub(super) fn stop_preview(&mut self, tab:u64) -> bool {
-        let Some(preview) = self.task_previews.remove(&tab) else {return false;};
+    pub(super) fn stop_preview(&mut self, tab: u64) -> bool {
+        let Some(preview) = self.task_previews.remove(&tab) else {
+            return false;
+        };
         (preview.stop)();
         self.sync_tab_cleanup();
         true
     }
 
-    pub(super) fn preview_at(&mut self, tab:u64, url:&str, cx:&mut Context<Self>) {
-        if self.task_previews.get(&tab).is_some_and(|view| view.page != key(url) || self.unkept.marked(tab)) {
+    pub(super) fn preview_at(&mut self, tab: u64, url: &str, cx: &mut Context<Self>) {
+        if self
+            .task_previews
+            .get(&tab)
+            .is_some_and(|view| view.page != key(url) || self.unkept.marked(tab))
+        {
             self.stop_preview(tab);
             cx.notify();
         }
     }
 
-    pub(super) fn check_preview_space(&mut self, space:u64, tabs:&[u64], cx:&mut Context<Self>) {
-        if self.task_previews.is_empty() {return;}
-        let moved:Vec<_> = self.task_previews.iter().filter_map(|(&tab, view)| {
-            ((view.space == space) != tabs.contains(&tab)).then_some(tab)
-        }).collect();
+    pub(super) fn check_preview_space(&mut self, space: u64, tabs: &[u64], cx: &mut Context<Self>) {
+        if self.task_previews.is_empty() {
+            return;
+        }
+        let moved: Vec<_> = self
+            .task_previews
+            .iter()
+            .filter_map(|(&tab, view)| {
+                ((view.space == space) != tabs.contains(&tab)).then_some(tab)
+            })
+            .collect();
         for tab in moved {
             self.stop_preview(tab);
             cx.notify();

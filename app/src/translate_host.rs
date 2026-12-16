@@ -65,7 +65,10 @@ pub(crate) fn choose(language: Option<&str>) -> bool {
         None => None,
     };
     let written = match &code {
-        Some(code) => browser::agents::clients::write_private(std::path::Path::new(&chosen_path()), format!("{code}\n").as_bytes()),
+        Some(code) => browser::agents::clients::write_private(
+            std::path::Path::new(&chosen_path()),
+            format!("{code}\n").as_bytes(),
+        ),
         None => match std::fs::remove_file(chosen_path()) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             done => done,
@@ -162,7 +165,10 @@ pub(crate) fn save_always(languages: &[SharedString]) {
         .iter()
         .map(|language| format!("{language}\n"))
         .collect();
-    if let Err(error) = browser::agents::clients::write_private(std::path::Path::new(&always_path()), text.as_bytes()) {
+    if let Err(error) = browser::agents::clients::write_private(
+        std::path::Path::new(&always_path()),
+        text.as_bytes(),
+    ) {
         log!("couldn't save the languages always translated: {error}");
     }
 }
@@ -297,24 +303,40 @@ pub(crate) unsafe extern "C" fn tab_translate_texts(
 type Done = Box<dyn FnOnce(Result<String, Translation>)>;
 
 pub(crate) fn selection(from: &str, to: &str, text: &str, done: Done) {
-    let Ok(input) = serde_json::to_string(&[text]) else {return done(Err(Translation::Failed));};
-    translate_texts(from, to, input, Box::new(move |result| {
-        done(result.and_then(|out| {
-            let [translated]: [String; 1] = serde_json::from_str(&out).map_err(|_| Translation::Failed)?;
-            if translated.trim().is_empty() {return Err(Translation::Failed);}
-            Ok(translated)
-        }));
-    }));
+    let Ok(input) = serde_json::to_string(&[text]) else {
+        return done(Err(Translation::Failed));
+    };
+    translate_texts(
+        from,
+        to,
+        input,
+        Box::new(move |result| {
+            done(result.and_then(|out| {
+                let [translated]: [String; 1] =
+                    serde_json::from_str(&out).map_err(|_| Translation::Failed)?;
+                if translated.trim().is_empty() {
+                    return Err(Translation::Failed);
+                }
+                Ok(translated)
+            }));
+        }),
+    );
 }
 
 fn translate_texts(from: &str, to: &str, texts: String, done: Done) {
     if stand_in() {
         #[cfg(not(feature = "prod"))]
         {
-            static FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            static FAILED: std::sync::atomic::AtomicBool =
+                std::sync::atomic::AtomicBool::new(false);
             if let Ok(why) = std::env::var("BROWSER_TRANSLATE_FAIL_ONCE")
-                && !FAILED.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                return done(Err(if why == "missing" { Translation::Missing } else { Translation::Failed }));
+                && !FAILED.swap(true, std::sync::atomic::Ordering::Relaxed)
+            {
+                return done(Err(if why == "missing" {
+                    Translation::Missing
+                } else {
+                    Translation::Failed
+                }));
             }
         }
         let texts: Vec<String> = serde_json::from_str(&texts).unwrap_or_default();

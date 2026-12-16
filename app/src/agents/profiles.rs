@@ -260,7 +260,13 @@ impl Agents {
             if key == THREADS {
                 self.clear_remote_options(Some(folder));
                 self.end_local_where(
-                    |p, scope| p == folder && matches!(scope,super::LocalScope::Tasks|super::LocalScope::Trigger),
+                    |p, scope| {
+                        p == folder
+                            && matches!(
+                                scope,
+                                super::LocalScope::Tasks | super::LocalScope::Trigger
+                            )
+                    },
                     cx,
                 );
                 self.connectors.stop(Some(folder));

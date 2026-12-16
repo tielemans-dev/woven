@@ -17,18 +17,33 @@ pub(crate) struct Compact {
 }
 
 impl Agents {
-    pub(crate) fn compact_target(&self, agent: &str, space: u64, cx: &gpui::App) -> Result<Compact, &'static str> {
+    pub(crate) fn compact_target(
+        &self,
+        agent: &str,
+        space: u64,
+        cx: &gpui::App,
+    ) -> Result<Compact, &'static str> {
         let task = self.task(agent).ok_or("The task is no longer available.")?;
-        if !self.threads() || !self.task_in_profile(agent, space)
-            || !self.allowed_profiles(super::super::profiles::THREADS).iter()
+        if !self.threads()
+            || !self.task_in_profile(agent, space)
+            || !self
+                .allowed_profiles(super::super::profiles::THREADS)
+                .iter()
                 .any(|p| p.folder == self.browser.space_profile(space))
-            || task.labels.restricted || task.deleted || task.dismissed || task.temporary
-            || task.session.is_some() || !self.thread_keeps(agent, cx)
+            || task.labels.restricted
+            || task.deleted
+            || task.dismissed
+            || task.temporary
+            || task.session.is_some()
+            || !self.thread_keeps(agent, cx)
         {
             return Err("Only regular, saved tasks can be summarized.");
         }
-        if !matches!(task.state, State::Done { .. }) || self.reviewing_tool(task) || task.copying
-            || !task.queued.is_empty() || self.task_question(task).is_some()
+        if !matches!(task.state, State::Done { .. })
+            || self.reviewing_tool(task)
+            || task.copying
+            || !task.queued.is_empty()
+            || self.task_question(task).is_some()
         {
             return Err("Wait for the task and any approvals to finish first.");
         }
@@ -38,7 +53,10 @@ impl Agents {
         let Some(runner::Running::Loop(process)) = &task.process else {
             return Err("Send a message to resume this task before summarizing.");
         };
-        let model = self.loop_accounts().iter().find(|a| a.id == *account)
+        let model = self
+            .loop_accounts()
+            .iter()
+            .find(|a| a.id == *account)
             .and_then(|a| a.model(model).map(|m| format!("{} · {}", a.maker, m.name)))
             .ok_or("Reconnect the original model first.")?;
         Ok(Compact {
@@ -60,7 +78,9 @@ impl Agents {
             return Err("The task or its model changed. Review it again.");
         }
         super::super::check_shared_text(focus)?;
-        let Some(runner::Running::Loop(process)) = self.task(&target.agent).and_then(|t|t.process.as_ref()) else {
+        let Some(runner::Running::Loop(process)) =
+            self.task(&target.agent).and_then(|t| t.process.as_ref())
+        else {
             return Err("The task has stopped.");
         };
         Ok(process.compact(focus.to_owned()))
@@ -92,7 +112,11 @@ impl Agents {
 
     pub(super) fn loop_account(&self, id: &str) -> Option<&Account> {
         if id.starts_with("worker-") {
-            return self.local_access.worker_account.as_ref().filter(|account|account.id==id);
+            return self
+                .local_access
+                .worker_account
+                .as_ref()
+                .filter(|account| account.id == id);
         }
         self.tasks.accounts.iter().find(|each| each.id == id)
     }
@@ -108,8 +132,12 @@ impl Agents {
         speed: Option<&super::ServiceTier>,
     ) -> bool {
         self.loop_account(id).is_some_and(|account| {
-            matches!(account.endpoint.key.as_ref(), Some(woven_agents::model::http::Key::Codex(_)))
-                && account.model(model).is_some_and(|listed| speed.is_none_or(|value| value.applies_to(listed)))
+            matches!(
+                account.endpoint.key.as_ref(),
+                Some(woven_agents::model::http::Key::Codex(_))
+            ) && account
+                .model(model)
+                .is_some_and(|listed| speed.is_none_or(|value| value.applies_to(listed)))
         })
     }
 
@@ -130,7 +158,9 @@ impl Agents {
         if let (Some(card), Some(root)) = (card, self.cards_root()) {
             let (answer, read) = futures::channel::oneshot::channel();
             let interrupted = task.from_before()
-                && !task.private && !task.temporary && !task.labels.restricted
+                && !task.private
+                && !task.temporary
+                && !task.labels.restricted
                 && self.tasks.picked_up.get(agent) == Some(&State::Stopped);
             let job = if interrupted {
                 cards::Job::ReadStopped(root, card, answer)
@@ -173,7 +203,8 @@ impl Agents {
             model: model.into(),
         };
         let other_road = (self.tasks.kept.of(agent)).map(|record| record.road != road);
-        let keeps = self.kept_root().is_some() && self.task(agent).is_some_and(|t|!t.private && !t.temporary);
+        let keeps = self.kept_root().is_some()
+            && self.task(agent).is_some_and(|t| !t.private && !t.temporary);
         if keeps && other_road != Some(false) {
             self.kept_started(agent, road, &kept::Keep::New(kept::Id::new()), cx);
         }
@@ -181,13 +212,15 @@ impl Agents {
             return false;
         };
         let your_tabs = self.your_tabs();
-        let instructions = if task.labels.restricted{
+        let instructions = if task.labels.restricted {
             super::TEXT_ONLY.to_owned()
-        }else{format!(
-            "{}\n\n{}",
-            tools::INSTRUCTIONS,
-            tools::task_instructions(task.tier, your_tabs)
-        )};
+        } else {
+            format!(
+                "{}\n\n{}",
+                tools::INSTRUCTIONS,
+                tools::task_instructions(task.tier, your_tabs)
+            )
+        };
         let effort = task.effort.clone();
         let history = task.transcript.clone().unwrap_or_default();
         let kept = (history, true);
@@ -224,7 +257,7 @@ impl Agents {
         first: &str,
         cx: &mut Context<Self>,
     ) -> Result<Looped, String> {
-        let events=self.task_events(cx);
+        let events = self.task_events(cx);
         let couldnt = format!("{model} couldn't start.");
         let Some(account) = self.loop_account(account) else {
             return Err(couldnt);
@@ -238,8 +271,16 @@ impl Agents {
                 "This Codex speed changed. Choose a speed again in Ask.".to_owned()
             })?,
         };
-        let meter=self.meter(&account.id,&account.maker,model,Some(agent),"",false,events.clone());
-        let mut available = if self.task(agent).is_some_and(|task|task.labels.restricted) {
+        let meter = self.meter(
+            &account.id,
+            &account.maker,
+            model,
+            Some(agent),
+            "",
+            false,
+            events.clone(),
+        );
+        let mut available = if self.task(agent).is_some_and(|task| task.labels.restricted) {
             Vec::new()
         } else {
             run::tools(&tools::listed(agent, self.shown()))
@@ -261,8 +302,11 @@ impl Agents {
             history,
             keeps,
         };
-        let pictures=self.task_mut(agent).map(|task|std::mem::take(&mut task.pictures)).unwrap_or_default();
-        let calls=self.loop_calls(cx);
+        let pictures = self
+            .task_mut(agent)
+            .map(|task| std::mem::take(&mut task.pictures))
+            .unwrap_or_default();
+        let calls = self.loop_calls(cx);
         Looped::start(start, first, pictures, events, calls).map_err(|error| {
             log!("browser: {agent} couldn't start in the loop: {error}");
             couldnt

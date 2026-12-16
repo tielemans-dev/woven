@@ -80,12 +80,20 @@ impl Shell {
         let page = self.page(tab);
         self.desktop.active
             && !self.page_fullscreen
-            && page.media && page.media_video && page.media_playing
-            && page.media_picture_in_picture && !page.system_engine
+            && page.media
+            && page.media_video
+            && page.media_playing
+            && page.media_picture_in_picture
+            && !page.system_engine
             && !self.on_screen(tab)
             && !self.drm_notes.contains_key(&tab)
-            && !page.camera && !page.microphone && !page.sharing && !page.shared
-            && cx.try_global::<Ui2Prefs>().is_some_and(|p| p.hover_video_preview)
+            && !page.camera
+            && !page.microphone
+            && !page.sharing
+            && !page.shared
+            && cx
+                .try_global::<Ui2Prefs>()
+                .is_some_and(|p| p.hover_video_preview)
     }
 
     pub fn preview_media(&mut self, tab: u64, at: Option<Bounds<Pixels>>, cx: &mut App) {
@@ -122,7 +130,9 @@ impl Shell {
             Op::Play(false) if page.media_playing => MediaAction::Pause,
             Op::Previous if page.media_previous => MediaAction::Previous,
             Op::Next if page.media_next => MediaAction::Next,
-            Op::Float if page.media_picture_in_picture && page.media_playing && !page.system_engine => {
+            Op::Float
+                if page.media_picture_in_picture && page.media_playing && !page.system_engine =>
+            {
                 MediaAction::PictureInPicture
             }
             Op::Mute(on) if on != page.muted => {
@@ -148,7 +158,10 @@ impl Shell {
     }
 
     pub(super) fn media_players(&self) -> Vec<u64> {
-        self.media_sources().filter(|&tab| !self.on_screen(tab)).take(MOST).collect()
+        self.media_sources()
+            .filter(|&tab| !self.on_screen(tab))
+            .take(MOST)
+            .collect()
     }
 
     pub(super) fn lists(&self, tab: u64) -> bool {
@@ -304,7 +317,9 @@ mod tests {
     }
 
     #[gpui::test]
-    fn media_controls_stay_with_the_source_and_respect_its_current_capabilities(cx: &mut TestAppContext) {
+    fn media_controls_stay_with_the_source_and_respect_its_current_capabilities(
+        cx: &mut TestAppContext,
+    ) {
         use woven_ui::view::MediaOperation as Op;
         let (shell, host) = shell(cx);
         shell.update(cx, |shell, cx| {
@@ -324,7 +339,10 @@ mod tests {
             shell.control_media(2, Op::Float, cx);
             shell.control_media(3, Op::Play(true), cx);
             assert_eq!(*host.muted.borrow(), [(2, true)]);
-            assert_eq!(host.take(), ["volume 2 0.80", "media 2 PictureInPicture", "media 3 Play"]);
+            assert_eq!(
+                host.take(),
+                ["volume 2 0.80", "media 2 PictureInPicture", "media 3 Play"]
+            );
             shell.control_media(2, Op::Dismiss, cx);
             assert_eq!(host.take(), ["media 2 Pause"]);
             assert_eq!(shell.media_sources().collect::<Vec<_>>(), [3]);
@@ -342,14 +360,32 @@ mod tests {
     }
 
     #[gpui::test]
-    fn media_can_return_to_a_sibling_space_but_cannot_cross_profiles_or_agent_spaces(cx: &mut TestAppContext) {
+    fn media_can_return_to_a_sibling_space_but_cannot_cross_profiles_or_agent_spaces(
+        cx: &mut TestAppContext,
+    ) {
         use woven_ui::view::MediaOperation as Op;
         let (shell, host) = shell(cx);
         shell.update(cx, |shell, cx| {
             let room = |id, profile, agent: &str| {
-                (id, format!("Space {id}").into(), None, profile, "".into(), agent.to_string().into(), "".into())
+                (
+                    id,
+                    format!("Space {id}").into(),
+                    None,
+                    profile,
+                    "".into(),
+                    agent.to_string().into(),
+                    "".into(),
+                )
             };
-            shell.set_spaces(vec![room(1, 10, ""), room(2, 10, ""), room(3, 20, ""), room(4, 10, "agent")], cx);
+            shell.set_spaces(
+                vec![
+                    room(1, 10, ""),
+                    room(2, 10, ""),
+                    room(3, 20, ""),
+                    room(4, 10, "agent"),
+                ],
+                cx,
+            );
             for id in 1..=4 {
                 shell.set_tabs(id, vec![], vec![id * 11], vec![], Folders::default(), cx);
                 playing(shell, id * 11, true, cx);
@@ -379,7 +415,10 @@ mod tests {
         let (shell, host) = shell(cx);
         shell.update(cx, |shell, cx| {
             playing(shell, 2, true, cx);
-            let muted = Page { muted: true, ..Default::default() };
+            let muted = Page {
+                muted: true,
+                ..Default::default()
+            };
             shell.set_page(2, muted.clone(), cx);
             assert_eq!(shell.media_sources().collect::<Vec<_>>(), [2]);
             host.take();
@@ -395,7 +434,14 @@ mod tests {
             shell.set_page(2, Page::default(), cx);
             playing(shell, 2, true, cx);
             shell.set_page(2, muted.clone(), cx);
-            shell.set_page(2, Page { url: "https://new.test/".into(), ..muted }, cx);
+            shell.set_page(
+                2,
+                Page {
+                    url: "https://new.test/".into(),
+                    ..muted
+                },
+                cx,
+            );
             assert!(shell.media_sources().next().is_none());
         });
     }

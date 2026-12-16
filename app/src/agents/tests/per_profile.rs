@@ -346,7 +346,10 @@ fn the_visible_space_can_check_a_site_without_reading_the_window_again(cx: &mut 
     agents.read_with(cx, |agents, _| {
         assert_eq!(agents.site_protections(1, SHOP), Some((true, false)));
         assert_eq!(agents.site_protections(4, SHOP), Some((false, true)));
-        assert_eq!(agents.site_protections(4, "https://else.example"), Some((false, false)));
+        assert_eq!(
+            agents.site_protections(4, "https://else.example"),
+            Some((false, false))
+        );
         assert_eq!(agents.site_protections(0, SHOP), None);
         assert_eq!(agents.site_protections(4, "about:blank"), None);
     });

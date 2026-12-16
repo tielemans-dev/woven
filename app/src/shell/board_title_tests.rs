@@ -145,13 +145,17 @@ fn a_page_renamed_keeps_its_line(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn a_title_received_before_the_opener_is_known_stays_private(){
+fn a_title_received_before_the_opener_is_known_stays_private() {
     written();
     title_log::await_opener(903);
-    title_log::title(903,"Unverified page");
+    title_log::title(903, "Unverified page");
     title_log::opened(903);
-    title_log::page(903,"https://example.invalid/");
-    assert!(written().iter().all(|line|!line.contains("Unverified page")));
+    title_log::page(903, "https://example.invalid/");
+    assert!(
+        written()
+            .iter()
+            .all(|line| !line.contains("Unverified page"))
+    );
     title_log::closed(903);
 }
 

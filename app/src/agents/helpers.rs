@@ -98,11 +98,7 @@ impl Helpers {
             .min()
     }
 
-    pub(super) fn end_unheard(
-        &mut self,
-        (now, most): (Instant, Duration),
-        why: &str,
-    ) -> bool {
+    pub(super) fn end_unheard(&mut self, (now, most): (Instant, Duration), why: &str) -> bool {
         let due = |each: &Strand| !each.heard && now.duration_since(each.since) >= most;
         let (due, going): (Vec<Strand>, Vec<Strand>) =
             std::mem::take(&mut self.strands).into_iter().partition(due);
@@ -126,7 +122,12 @@ impl Helpers {
         if self.seen.is_empty() {
             return None;
         }
-        let index = agent.rsplit_once('-')?.1.parse::<usize>().ok()?.checked_sub(1)?;
+        let index = agent
+            .rsplit_once('-')?
+            .1
+            .parse::<usize>()
+            .ok()?
+            .checked_sub(1)?;
         (self.seen.get(index)?.id == agent).then_some(index)
     }
 
@@ -154,7 +155,10 @@ impl Helpers {
     }
 
     pub fn opened_at(&self, key: usize) -> Option<u64> {
-        self.opens.iter().find(|(at, _)| *at == key).map(|(_, tab)| *tab)
+        self.opens
+            .iter()
+            .find(|(at, _)| *at == key)
+            .map(|(_, tab)| *tab)
     }
 
     pub fn page(&self, helper: usize) -> Option<u64> {
@@ -304,7 +308,11 @@ impl Agents {
         let strand = format!("{agent}-{}", helper + 1);
         task.helpers.seen.push(Seen {
             id: strand.clone(),
-            name: if super::local_access::safe(goal) { tier::plain(goal).into() } else { SharedString::default() },
+            name: if super::local_access::safe(goal) {
+                tier::plain(goal).into()
+            } else {
+                SharedString::default()
+            },
             after: task.messages.len(),
             from: task.trace.len(),
             tab,
@@ -391,12 +399,20 @@ impl Agents {
             return;
         };
         let space = task.space;
-        let tab = call.arguments.get("tab").and_then(tools::tab_id)
+        let tab = call
+            .arguments
+            .get("tab")
+            .and_then(tools::tab_id)
             .filter(|tab| self.tabs_seen(space, cx).iter().any(|each| each.id == *tab));
         let Some(task) = self.task_mut(thread) else {
             return;
         };
-        if let Some(each) = task.helpers.strands.iter_mut().find(|each| each.agent == strand) {
+        if let Some(each) = task
+            .helpers
+            .strands
+            .iter_mut()
+            .find(|each| each.agent == strand)
+        {
             each.heard = true;
             if tab.is_some() {
                 task.helpers.seen[each.helper].tab = tab;
@@ -457,7 +473,11 @@ impl Agents {
             _ => return,
         };
         let mut ended = task.helpers.strands.remove(at);
-        task.helpers.seen[ended.helper].end(if answer.error { HelperStatus::Failed } else { HelperStatus::Done });
+        task.helpers.seen[ended.helper].end(if answer.error {
+            HelperStatus::Failed
+        } else {
+            HelperStatus::Done
+        });
         if let Some(reply) = ended.reply.take() {
             _ = reply.send(answer);
         }

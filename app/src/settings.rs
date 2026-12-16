@@ -311,11 +311,24 @@ impl Render for ImportPage {
             .text_size(px(browser::tokens::desktop::LABEL))
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .child("Import from Other Browsers");
-        let body = div().id("import-page")
-            .flex_1().min_h_0().overflow_y_scroll().px(px(26.)).py(px(20.))
-            .child(div().mb(px(16.)).text_size(px(browser::tokens::desktop::DETAIL))
-                .text_color(gpui::rgba(theme.ink2))
-                .child(concat!("Copy selected data into ", env!("PRODUCT_TITLE"), " once. Changes in the other browser stay there.")))
+        let body = div()
+            .id("import-page")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .px(px(26.))
+            .py(px(20.))
+            .child(
+                div()
+                    .mb(px(16.))
+                    .text_size(px(browser::tokens::desktop::DETAIL))
+                    .text_color(gpui::rgba(theme.ink2))
+                    .child(concat!(
+                        "Copy selected data into ",
+                        env!("PRODUCT_TITLE"),
+                        " once. Changes in the other browser stay there."
+                    )),
+            )
             .child(self.import.clone());
         div()
             .flex()

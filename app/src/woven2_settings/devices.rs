@@ -1,12 +1,15 @@
 use super::panels::*;
 use crate::account::{self, Choice, Device, Problem, State, Status, Synced};
-use gpui::{AnyElement, App, Context, Entity, Focusable, Render, SharedString, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, App, Context, Entity, Focusable, Render, SharedString, Window, div, prelude::*, px,
+};
 use std::rc::Rc;
 use std::time::Duration;
 use woven_text_input::TextInput;
 use woven_ui::{
-    button::Weight, settings::action as button,
+    button::Weight,
     icon::{Icon, icon},
+    settings::action as button,
     settings::{primary_action, section, setting_row},
     tokens::Theme,
 };
@@ -184,7 +187,7 @@ impl Devices {
     pub fn new(host: Rc<dyn account::Host>, cx: &mut Context<Self>) -> Self {
         cx.observe_global::<Synced>(|me, cx| {
             let next = identity(&account::synced(cx));
-            me.activity=None;
+            me.activity = None;
             if me.owner != next {
                 me.reset(cx);
                 me.owner = next;
@@ -206,7 +209,7 @@ impl Devices {
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.server = None;
         self.words = None;
-        self.activity=None;
+        self.activity = None;
         self.roster = Roster::default();
         self.message = None;
         cx.notify();
@@ -300,46 +303,71 @@ impl Devices {
         let available = configured(state);
         let hosted = available && product_server(state);
         let saved = !state.default_server && !state.server.is_empty();
-        let heading = if hosted { concat!(env!("PRODUCT_TITLE"), " account") } else { "Browser sync" };
+        let heading = if hosted {
+            concat!(env!("PRODUCT_TITLE"), " account")
+        } else {
+            "Browser sync"
+        };
         let sign_in = if available {
             let expected = identity(state);
             let (id, label) = if hosted {
-                ("device-sign-in", concat!("Sign in to ", env!("PRODUCT_TITLE")))
+                (
+                    "device-sign-in",
+                    concat!("Sign in to ", env!("PRODUCT_TITLE")),
+                )
             } else {
                 ("device-connect", "Sign in to server")
             };
-            Some(primary_action(id, t, label, None)
-                .on_press(cx.listener(move |me, _, _, cx| {
-                    let now = account::synced(cx);
-                    if me.server.is_none() && now.status == Status::SignedOut
-                        && identity(&now) == expected && configured(&now)
-                    {
-                        me.host.sign_in();
-                    }
-                })).into_any_element())
+            Some(
+                primary_action(id, t, label, None)
+                    .on_press(cx.listener(move |me, _, _, cx| {
+                        let now = account::synced(cx);
+                        if me.server.is_none()
+                            && now.status == Status::SignedOut
+                            && identity(&now) == expected
+                            && configured(&now)
+                        {
+                            me.host.sign_in();
+                        }
+                    }))
+                    .into_any_element(),
+            )
         } else {
             None
         };
-        let edit = if saved { "Change server…" } else { "Use my own server…" };
-        let mut actions = line().flex_wrap().child(button("device-edit-server", t, edit, Weight::Quiet)
-            .on_press(cx.listener(|me, _, window, cx| {
-                let current = account::synced(cx);
-                if current.status != Status::SignedOut || identity(&current) != me.owner {
-                    return;
-                }
-                let editor = input(cx, "Sync server", "https://sync.example.org");
-                if !current.default_server && configured(&current) {
-                    fill(&editor, &current.server, window, cx);
-                }
-                window.focus(&editor.focus_handle(cx), cx);
-                me.server = Some(editor);
-                me.message = None;
-                cx.notify();
-            })));
+        let edit = if saved {
+            "Change server…"
+        } else {
+            "Use my own server…"
+        };
+        let mut actions = line().flex_wrap().child(
+            button("device-edit-server", t, edit, Weight::Quiet).on_press(cx.listener(
+                |me, _, window, cx| {
+                    let current = account::synced(cx);
+                    if current.status != Status::SignedOut || identity(&current) != me.owner {
+                        return;
+                    }
+                    let editor = input(cx, "Sync server", "https://sync.example.org");
+                    if !current.default_server && configured(&current) {
+                        fill(&editor, &current.server, window, cx);
+                    }
+                    window.focus(&editor.focus_handle(cx), cx);
+                    me.server = Some(editor);
+                    me.message = None;
+                    cx.notify();
+                },
+            )),
+        );
         if saved {
-            let reset = if env!("SYNC_SERVER").is_empty() { "Remove server" } else { "Use default server" };
-            actions = actions.child(button("device-forget", t, reset, Weight::Plain)
-                .on_press(cx.listener(|me, _, _, cx| me.save(true, cx))));
+            let reset = if env!("SYNC_SERVER").is_empty() {
+                "Remove server"
+            } else {
+                "Use default server"
+            };
+            actions = actions.child(
+                button("device-forget", t, reset, Weight::Plain)
+                    .on_press(cx.listener(|me, _, _, cx| me.save(true, cx))),
+            );
         }
         let server = if hosted && !saved {
             concat!(env!("PRODUCT_TITLE"), " (default)").to_owned()
@@ -348,13 +376,36 @@ impl Devices {
         } else {
             "Choose a sync server to get started.".to_owned()
         };
-        let summary = setting_row(t, "device-account", heading,
+        let summary = setting_row(
+            t,
+            "device-account",
+            heading,
             Some("Sync off · End-to-end encrypted".into()),
-            Some(icon(Icon::Sync, 21., t.ink2).into_any_element()), sign_in);
-        let server_row = setting_row(t, "device-server-row", "Sync server", Some(server), None, Some(actions.into_any_element()));
-        div().flex().flex_none().flex_col().gap(px(12.))
-            .child(note(t, "Sync your Spaces, open tabs and saved passwords across devices."))
-            .child(section(t, None, vec![summary.into_any_element(), server_row.into_any_element()]))
+            Some(icon(Icon::Sync, 21., t.ink2).into_any_element()),
+            sign_in,
+        );
+        let server_row = setting_row(
+            t,
+            "device-server-row",
+            "Sync server",
+            Some(server),
+            None,
+            Some(actions.into_any_element()),
+        );
+        div()
+            .flex()
+            .flex_none()
+            .flex_col()
+            .gap(px(12.))
+            .child(note(
+                t,
+                "Sync your Spaces, open tabs and saved passwords across devices.",
+            ))
+            .child(section(
+                t,
+                None,
+                vec![summary.into_any_element(), server_row.into_any_element()],
+            ))
             .children(state.problem.map(|issue| note(t, problem(issue))))
             .children(self.message.map(|message| note(t, message)))
             .into_any_element()
@@ -578,14 +629,14 @@ impl Render for Devices {
         if !state.email.is_empty() {
             header = header.child(note(t, state.email.clone()));
         }
-        let mut body = div()
-            .flex()
-            .flex_none()
-            .flex_col()
-            .gap(px(14.))
-            .when(status != Status::SignedOut, |body| body.child(header)
-                .children(state.problem.map(|issue| note(t, problem(issue))))
-                .children(self.message.map(|message| note(t, message))));
+        let mut body = div().flex().flex_none().flex_col().gap(px(14.)).when(
+            status != Status::SignedOut,
+            |body| {
+                body.child(header)
+                    .children(state.problem.map(|issue| note(t, problem(issue))))
+                    .children(self.message.map(|message| note(t, message)))
+            },
+        );
         body=match status{
             Status::SignedOut=>body.child(self.signed_out(t,&state,cx)),
             Status::SigningIn=>{
@@ -761,18 +812,23 @@ mod tests {
         cx.run_until_parked();
     }
 
-    fn open_panel(cx: &mut TestAppContext, state: State) -> (Entity<Devices>, Rc<Account>, &mut VisualTestContext) {
+    fn open_panel(
+        cx: &mut TestAppContext,
+        state: State,
+    ) -> (Entity<Devices>, Rc<Account>, &mut VisualTestContext) {
         struct Frame(Entity<Devices>);
         impl Render for Frame {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                div().children(woven_ui::probe::frame()).child(self.0.clone())
+                div()
+                    .children(woven_ui::probe::frame())
+                    .child(self.0.clone())
             }
         }
         cx.update(woven_ui::skin::init);
         woven_ui::probe::enable();
         cx.update(|cx| cx.set_global(Synced(state)));
         let host = Rc::new(Account::default());
-        let view = cx.new(|cx|Devices::new(host.clone(),cx));
+        let view = cx.new(|cx| Devices::new(host.clone(), cx));
         let (_frame, cx) = cx.add_window_view(|window, cx| {
             woven_ui::probe::register(window, "devices", cx);
             Frame(view.clone())
@@ -810,25 +866,40 @@ mod tests {
         assert!(woven_ui::probe::find("device-connect").is_none());
         click("device-edit-server", cx);
         view.update_in(cx, |view, window, cx| {
-            fill(view.server.as_ref().unwrap(), "https://sync.test/path", window, cx);
+            fill(
+                view.server.as_ref().unwrap(),
+                "https://sync.test/path",
+                window,
+                cx,
+            );
         });
         click("device-save", cx);
         assert!(host.calls.borrow().is_empty());
         view.update_in(cx, |view, window, cx| {
-            fill(view.server.as_ref().unwrap(), "https://sync.test/", window, cx);
+            fill(
+                view.server.as_ref().unwrap(),
+                "https://sync.test/",
+                window,
+                cx,
+            );
         });
         click("device-save", cx);
         assert_eq!(host.calls.take(), ["server https://sync.test"]);
-        cx.update(|_, cx| cx.set_global(Synced(State {
-            server: "https://sync.test".into(),
-            default_server: false,
-            ..State::default()
-        })));
+        cx.update(|_, cx| {
+            cx.set_global(Synced(State {
+                server: "https://sync.test".into(),
+                default_server: false,
+                ..State::default()
+            }))
+        });
         cx.run_until_parked();
         assert!(woven_ui::probe::find("device-sign-in").is_none());
         click("device-edit-server", cx);
         view.update(cx, |view, cx| {
-            assert_eq!(view.server.as_ref().unwrap().read(cx).text(), "https://sync.test");
+            assert_eq!(
+                view.server.as_ref().unwrap().read(cx).text(),
+                "https://sync.test"
+            );
         });
         click("device-cancel-server", cx);
         assert!(host.calls.borrow().is_empty());

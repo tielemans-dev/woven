@@ -3,18 +3,23 @@ use browser::navigator::{Navigator, Security, SpaceState, TabState, Tabs};
 use browser::shell::LiveSource;
 use std::time::Instant;
 
-fn regular_rows(space:u64)->(Vec<(u64,usize)>,std::collections::HashSet<u64>){
-    let mut groups=std::collections::HashSet::new();
-    let mut rows:Vec<(u64,usize)>=Vec::new();
-    for tab in bc_safe::space_today(space){
-        let group=bc_safe::folder_of(tab);
-        let row=if group!=0{groups.insert(group);group}else{bc_safe::tab_split(tab).first().copied().unwrap_or(tab)};
-        match rows.last_mut(){
-            Some((id,n)) if *id==row=>*n+=1,
-            _=>rows.push((row,1)),
+fn regular_rows(space: u64) -> (Vec<(u64, usize)>, std::collections::HashSet<u64>) {
+    let mut groups = std::collections::HashSet::new();
+    let mut rows: Vec<(u64, usize)> = Vec::new();
+    for tab in bc_safe::space_today(space) {
+        let group = bc_safe::folder_of(tab);
+        let row = if group != 0 {
+            groups.insert(group);
+            group
+        } else {
+            bc_safe::tab_split(tab).first().copied().unwrap_or(tab)
+        };
+        match rows.last_mut() {
+            Some((id, n)) if *id == row => *n += 1,
+            _ => rows.push((row, 1)),
         }
     }
-    (rows,groups)
+    (rows, groups)
 }
 
 pub(crate) struct Engine {
@@ -208,54 +213,95 @@ impl Browser for Engine {
         bc_safe::folder_delete(folder);
     }
 
-    fn make_today_folders(&self,space:u64,new:&[(String,Vec<u64>)],joins:&[(u64,Vec<u64>)],cx:&mut App)->Option<Vec<u64>> {
-        let (before,groups)=regular_rows(space);
-        let before:Vec<_>=before.into_iter().map(|(row,_)|row).collect();
-        let today=bc_safe::space_today(space);
-        let mut seen=std::collections::HashSet::new();
-        if joins.iter().any(|(folder,_)|!groups.contains(folder)){return None;}
-        for ids in new.iter().map(|(_,ids)|ids).chain(joins.iter().map(|(_,ids)|ids)){
-            for &id in ids{
-                if !today.contains(&id)||!seen.insert(id)||bc_safe::folder_of(id)!=0||
-                    bc_safe::tab_split(id).iter().any(|pane|!ids.contains(pane)){return None;}
+    fn make_today_folders(
+        &self,
+        space: u64,
+        new: &[(String, Vec<u64>)],
+        joins: &[(u64, Vec<u64>)],
+        cx: &mut App,
+    ) -> Option<Vec<u64>> {
+        let (before, groups) = regular_rows(space);
+        let before: Vec<_> = before.into_iter().map(|(row, _)| row).collect();
+        let today = bc_safe::space_today(space);
+        let mut seen = std::collections::HashSet::new();
+        if joins.iter().any(|(folder, _)| !groups.contains(folder)) {
+            return None;
+        }
+        for ids in new
+            .iter()
+            .map(|(_, ids)| ids)
+            .chain(joins.iter().map(|(_, ids)| ids))
+        {
+            for &id in ids {
+                if !today.contains(&id)
+                    || !seen.insert(id)
+                    || bc_safe::folder_of(id) != 0
+                    || bc_safe::tab_split(id)
+                        .iter()
+                        .any(|pane| !ids.contains(pane))
+                {
+                    return None;
+                }
             }
         }
-        let mut made=Vec::new();
-        for (name,tabs) in new {
-            let Some(folder)=bc_safe::folder_create_today(space,name,tabs).filter(|&id|id!=0)else{
-                self.unsort_today(space,&made,&[],&before,cx);
+        let mut made = Vec::new();
+        for (name, tabs) in new {
+            let Some(folder) =
+                bc_safe::folder_create_today(space, name, tabs).filter(|&id| id != 0)
+            else {
+                self.unsort_today(space, &made, &[], &before, cx);
                 return None;
             };
             made.push(folder);
         }
-        for (folder,tabs) in joins{
-            for &tab in tabs{
-                if bc_safe::tab_split(tab).first().is_none_or(|&lead|lead==tab){
-                    bc_safe::tab_move(tab,false,*folder,usize::MAX);
+        for (folder, tabs) in joins {
+            for &tab in tabs {
+                if bc_safe::tab_split(tab)
+                    .first()
+                    .is_none_or(|&lead| lead == tab)
+                {
+                    bc_safe::tab_move(tab, false, *folder, usize::MAX);
                 }
             }
         }
         Some(made)
     }
 
-    fn unsort_today(&self,space:u64,made:&[u64],joined:&[u64],rows:&[u64],_:&mut App){
-        let today=bc_safe::space_today(space);
-        for &tab in joined{
-            if today.contains(&tab)&&bc_safe::folder_of(tab)!=0{bc_safe::tab_move(tab,false,0,usize::MAX);}
+    fn unsort_today(&self, space: u64, made: &[u64], joined: &[u64], rows: &[u64], _: &mut App) {
+        let today = bc_safe::space_today(space);
+        for &tab in joined {
+            if today.contains(&tab) && bc_safe::folder_of(tab) != 0 {
+                bc_safe::tab_move(tab, false, 0, usize::MAX);
+            }
         }
-        let (_,groups)=regular_rows(space);
-        for &folder in made{
-            if groups.contains(&folder){bc_safe::folder_delete(folder);}
+        let (_, groups) = regular_rows(space);
+        for &folder in made {
+            if groups.contains(&folder) {
+                bc_safe::folder_delete(folder);
+            }
         }
-        let (current,groups)=regular_rows(space);
-        let wanted:std::collections::HashSet<_>=rows.iter().copied().collect();
-        let existing:std::collections::HashSet<_>=current.iter().map(|&(row,_)|row).collect();
-        let mut original=rows.iter().copied().filter(|row|existing.contains(row));
-        let target:Vec<_>=current.iter().map(|&(row,_)|if wanted.contains(&row){original.next().unwrap_or(row)}else{row}).collect();
-        for (row,at) in browser::sort_by_site::moves(&current,&target){
-            if groups.contains(&row){
-                if let Some(place)=target.iter().position(|&id|id==row){bc_safe::folder_move(row,false,0,place);}
-            }else{bc_safe::tab_move(row,false,0,at);}
+        let (current, groups) = regular_rows(space);
+        let wanted: std::collections::HashSet<_> = rows.iter().copied().collect();
+        let existing: std::collections::HashSet<_> = current.iter().map(|&(row, _)| row).collect();
+        let mut original = rows.iter().copied().filter(|row| existing.contains(row));
+        let target: Vec<_> = current
+            .iter()
+            .map(|&(row, _)| {
+                if wanted.contains(&row) {
+                    original.next().unwrap_or(row)
+                } else {
+                    row
+                }
+            })
+            .collect();
+        for (row, at) in browser::sort_by_site::moves(&current, &target) {
+            if groups.contains(&row) {
+                if let Some(place) = target.iter().position(|&id| id == row) {
+                    bc_safe::folder_move(row, false, 0, place);
+                }
+            } else {
+                bc_safe::tab_move(row, false, 0, at);
+            }
         }
     }
 
@@ -304,14 +350,16 @@ impl Browser for Engine {
         bc_safe::window_select(self.window, tab);
     }
 
-    fn supports_mixed_splits(&self)->bool { crate::bc_api::tab_split_beside().is_some() }
-
-    fn set_split_layout(&self,tab:u64,layout:&str,_:&mut App) {
-        crate::bc_api::apply_split_layout(tab,layout);
+    fn supports_mixed_splits(&self) -> bool {
+        crate::bc_api::tab_split_beside().is_some()
     }
 
-    fn split_beside(&self,tab:u64,with:u64,before:bool,stacked:bool,_:&mut App) {
-        crate::bc_api::split_beside(tab,with,before,stacked);
+    fn set_split_layout(&self, tab: u64, layout: &str, _: &mut App) {
+        crate::bc_api::apply_split_layout(tab, layout);
+    }
+
+    fn split_beside(&self, tab: u64, with: u64, before: bool, stacked: bool, _: &mut App) {
+        crate::bc_api::split_beside(tab, with, before, stacked);
     }
 
     fn open_split_at(&self, url: &str, with: u64, left: bool, stacked: bool, _: &mut App) {
@@ -1409,11 +1457,15 @@ impl Browser for Engine {
         bc_safe::window_focus_page(self.window);
     }
 
-    fn focus_selected_page(&self,tab:u64,cx:&mut App){
-        if bc_safe::window_selected(self.window)!=tab || crate::woven2::has_overlay(cx) {return;}
+    fn focus_selected_page(&self, tab: u64, cx: &mut App) {
+        if bc_safe::window_selected(self.window) != tab || crate::woven2::has_overlay(cx) {
+            return;
+        }
         self.focus_page(cx);
-        #[cfg(target_os="macos")]
-        unsafe { platform::host_focus_page_view(self.ui_view); }
+        #[cfg(target_os = "macos")]
+        unsafe {
+            platform::host_focus_page_view(self.ui_view);
+        }
     }
 
     fn focus_page_end(&self, last: bool, _: &mut App) {
@@ -1925,15 +1977,13 @@ impl Browser for Engine {
 
     fn home_address(&self, cx: &mut App) {
         let window = self.window;
-        cx.defer(move |cx| {
-            with_overlays(move |cx| crate::woven2::home_address(window, cx), cx)
-        });
+        cx.defer(move |cx| with_overlays(move |cx| crate::woven2::home_address(window, cx), cx));
     }
 
     fn search_tabs(&self, tabs: Vec<BarTab>, cx: &mut App) {
         let window = self.window;
         cx.defer(move |cx| {
-            with_overlays(move |cx|crate::woven2::search_tabs(window,tabs,cx),cx)
+            with_overlays(move |cx| crate::woven2::search_tabs(window, tabs, cx), cx)
         });
     }
 
@@ -1952,18 +2002,22 @@ impl Browser for Engine {
     fn task_log(&self, agent: String, cx: &mut App) {
         let window = self.window;
         cx.defer(move |cx| {
-            if front().0 != window || !browser::agents::global(cx)
-                .is_some_and(|a| a.read(cx).task_in_profile(&agent, bc_safe::window_space(window))) {
+            if front().0 != window
+                || !browser::agents::global(cx).is_some_and(|a| {
+                    a.read(cx)
+                        .task_in_profile(&agent, bc_safe::window_space(window))
+                })
+            {
                 return;
             }
-            settings::woven2::open(Some(woven_ui::settings::SettingsRoom::ActivityLog),cx);
-            browser::woven2_settings::inspect_task_activity(&agent,cx);
+            settings::woven2::open(Some(woven_ui::settings::SettingsRoom::ActivityLog), cx);
+            browser::woven2_settings::inspect_task_activity(&agent, cx);
         });
     }
 
-    fn task_details(&self, agent:String, cx:&mut App) {
+    fn task_details(&self, agent: String, cx: &mut App) {
         let window = self.window;
-        cx.defer(move |cx| _ = crate::woven2::task_activity(window,&agent,cx));
+        cx.defer(move |cx| _ = crate::woven2::task_activity(window, &agent, cx));
     }
 
     fn ask_field(&self, cx: &mut App) {
@@ -1990,17 +2044,34 @@ impl Browser for Engine {
         crate::woven2::sidebar_visible(self.window, cx)
     }
 
-    fn open_reader(&self, page: browser::shell::quick::SelectionPage, translation: Option<browser::shell::quick::SelectedTranslation>, cx: &mut App) {
+    fn open_reader(
+        &self,
+        page: browser::shell::quick::SelectionPage,
+        translation: Option<browser::shell::quick::SelectedTranslation>,
+        cx: &mut App,
+    ) {
         let window = self.window;
         if crate::woven2::active(window) {
-            cx.defer(move |cx| with_overlays(move |cx| crate::woven2::reader::open(window, page, translation, cx), cx));
+            cx.defer(move |cx| {
+                with_overlays(
+                    move |cx| crate::woven2::reader::open(window, page, translation, cx),
+                    cx,
+                )
+            });
         }
     }
 
     fn open_history_panel(&self, archive: bool, cx: &mut App) -> bool {
-        let window=self.window;
-        if !crate::woven2::active(window) { return false; }
-        cx.defer(move|cx| with_overlays(move|cx| crate::woven2::open_history(window,archive,cx),cx));
+        let window = self.window;
+        if !crate::woven2::active(window) {
+            return false;
+        }
+        cx.defer(move |cx| {
+            with_overlays(
+                move |cx| crate::woven2::open_history(window, archive, cx),
+                cx,
+            )
+        });
         true
     }
 
@@ -2070,32 +2141,56 @@ impl Browser for Engine {
         site_controls::set_extensions(tab, extensions, cx);
     }
 
-    #[cfg(not(target_os="macos"))]
+    #[cfg(not(target_os = "macos"))]
     fn menu_selection(&self, tab: u64) -> Option<String> {
         crate::bc_api::menu_selection(tab)
     }
-    #[cfg(target_os="macos")]
-    fn selected_text(&self)->Option<String>{
-        let mut bytes=vec![0;65536];
-        let count=unsafe{platform::host_selected_text(self.ui_view,bytes.as_mut_ptr(),bytes.len())};
+    #[cfg(target_os = "macos")]
+    fn selected_text(&self) -> Option<String> {
+        let mut bytes = vec![0; 65536];
+        let count =
+            unsafe { platform::host_selected_text(self.ui_view, bytes.as_mut_ptr(), bytes.len()) };
         bytes.truncate(count);
-        String::from_utf8(bytes).ok().filter(|s|!s.trim().is_empty())
+        String::from_utf8(bytes)
+            .ok()
+            .filter(|s| !s.trim().is_empty())
     }
-    #[cfg(target_os="linux")]
+    #[cfg(target_os = "linux")]
     fn recognize_text(&self) -> browser::shell::quick::Recognize {
         browser::recognition::recognize
     }
-    #[cfg(target_os="macos")]
-    fn recognize_text(&self)->browser::shell::quick::Recognize{
-        |png,code|{
-            let mut bytes=vec![0;65536];
-            let count=unsafe{platform::host_recognize_text(png.as_ptr(),png.len(),code,bytes.as_mut_ptr(),bytes.len())};
+    #[cfg(target_os = "macos")]
+    fn recognize_text(&self) -> browser::shell::quick::Recognize {
+        |png, code| {
+            let mut bytes = vec![0; 65536];
+            let count = unsafe {
+                platform::host_recognize_text(
+                    png.as_ptr(),
+                    png.len(),
+                    code,
+                    bytes.as_mut_ptr(),
+                    bytes.len(),
+                )
+            };
             bytes.truncate(count);
-            String::from_utf8(bytes).ok().filter(|s|!s.trim().is_empty())
+            String::from_utf8(bytes)
+                .ok()
+                .filter(|s| !s.trim().is_empty())
         }
     }
-    fn lasso(&self,tab:u64,frame:Bounds<Pixels>,radius:f32,region:browser::shell::quick::Region,look:menu::Look,cx:&mut App){
-        with_overlays(move|cx|capture::start_lasso(tab,frame,radius,region,look,cx),cx);
+    fn lasso(
+        &self,
+        tab: u64,
+        frame: Bounds<Pixels>,
+        radius: f32,
+        region: browser::shell::quick::Region,
+        look: menu::Look,
+        cx: &mut App,
+    ) {
+        with_overlays(
+            move |cx| capture::start_lasso(tab, frame, radius, region, look, cx),
+            cx,
+        );
     }
 
     fn capture(
@@ -2111,7 +2206,16 @@ impl Browser for Engine {
     ) {
         with_overlays(
             move |cx| match whole {
-                Some(whole) => capture::review(tab, whole, capture::Place { frame, radius, look }, cx),
+                Some(whole) => capture::review(
+                    tab,
+                    whole,
+                    capture::Place {
+                        frame,
+                        radius,
+                        look,
+                    },
+                    cx,
+                ),
                 None => capture::start(tab, frame, radius, library, look, press, cx),
             },
             cx,
@@ -2179,15 +2283,17 @@ impl Browser for Engine {
         settings::show(cx);
     }
 
-    #[cfg(target_os="macos")]
-    fn float_mini(&self,window:&gpui::Window){
-        unsafe{crate::platform::host_mini_show(crate::ns_view(window));}
+    #[cfg(target_os = "macos")]
+    fn float_mini(&self, window: &gpui::Window) {
+        unsafe {
+            crate::platform::host_mini_show(crate::ns_view(window));
+        }
     }
-    fn vault_settings(&self,cx:&mut App){
-        cx.defer(|cx|settings::show_room(woven_ui::settings::SettingsRoom::Vault,cx));
+    fn vault_settings(&self, cx: &mut App) {
+        cx.defer(|cx| settings::show_room(woven_ui::settings::SettingsRoom::Vault, cx));
     }
-    fn context_settings(&self,cx:&mut App){
-        settings::show_room(woven_ui::settings::SettingsRoom::Context,cx);
+    fn context_settings(&self, cx: &mut App) {
+        settings::show_room(woven_ui::settings::SettingsRoom::Context, cx);
     }
 
     fn off_limits(&self, cx: &mut App) {

@@ -128,7 +128,8 @@ impl Shell {
                         .update(cx, |shell, cx| {
                             if shell.field_tab() == tab
                                 && shell.tabs.get(&tab).map(|entry| entry.revision) == revision
-                                && shell.translations.get(&tab) == Some(&Translation::Failed) {
+                                && shell.translations.get(&tab) == Some(&Translation::Failed)
+                            {
                                 shell.translate_tab(tab, cx);
                             }
                         })
@@ -151,7 +152,12 @@ impl Shell {
     }
 
     pub fn selection_languages(&self, tab: u64) -> Option<(SharedString, SharedString)> {
-        if self.selected != tab || matches!(self.translations.get(&tab), Some(Translation::Translated | Translation::Translating)) {
+        if self.selected != tab
+            || matches!(
+                self.translations.get(&tab),
+                Some(Translation::Translated | Translation::Translating)
+            )
+        {
             return None;
         }
         self.translatable(tab)

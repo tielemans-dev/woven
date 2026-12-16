@@ -31,8 +31,8 @@ use unicode_segmentation::*;
 pub mod clipboard;
 mod editing;
 pub use editing::EditCommand;
-pub mod keys;
 mod history;
+pub mod keys;
 mod lines;
 pub mod menu;
 pub mod pastes;
@@ -501,7 +501,9 @@ impl TextInput {
 
     pub fn secure(mut self, secure: bool) -> Self {
         self.secure = secure;
-        if secure { self.history=None; }
+        if secure {
+            self.history = None;
+        }
         self
     }
 
@@ -1126,12 +1128,19 @@ impl TextInput {
         let window = window.window_handle();
         crate::clipboard::read(cx, move |item, cx| {
             let Some(item) = item else { return };
-            let paths=item.entries().iter().filter_map(|entry|match entry{
-                gpui::ClipboardEntry::ExternalPaths(files)=>Some(files.paths()),
-                _=>None,
-            }).flatten().take(501).cloned().collect::<Vec<_>>();
-            if !paths.is_empty(){
-                _=field.update(cx,|_,cx|cx.emit(Kept::Paths(paths)));
+            let paths = item
+                .entries()
+                .iter()
+                .filter_map(|entry| match entry {
+                    gpui::ClipboardEntry::ExternalPaths(files) => Some(files.paths()),
+                    _ => None,
+                })
+                .flatten()
+                .take(501)
+                .cloned()
+                .collect::<Vec<_>>();
+            if !paths.is_empty() {
+                _ = field.update(cx, |_, cx| cx.emit(Kept::Paths(paths)));
                 return;
             }
             let images = crate::pastes::offered(&item);
@@ -1515,7 +1524,11 @@ impl EntityInputHandler for TextInput {
             .map(|range_utf16| self.range_from_utf16(range_utf16))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
-        let typing=(range.is_empty() && range==self.selected_range && new_text.chars().count()==1 && !new_text.starts_with(char::is_whitespace)).then_some(range.start+new_text.len());
+        let typing = (range.is_empty()
+            && range == self.selected_range
+            && new_text.chars().count() == 1
+            && !new_text.starts_with(char::is_whitespace))
+        .then_some(range.start + new_text.len());
         self.checkpoint(typing);
         let new_text = self.fitted(new_text);
         let new_text = new_text.as_ref();
@@ -2105,7 +2118,10 @@ impl TextElement {
         if focused {
             let window_id = window.window_handle().window_id();
             TYPING.with_borrow_mut(|typing| {
-                typing.insert(window_id, (focus_handle.downgrade(), self.input.downgrade()))
+                typing.insert(
+                    window_id,
+                    (focus_handle.downgrade(), self.input.downgrade()),
+                )
             });
         }
     }
@@ -2198,10 +2214,18 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(|field, _: &Undo, window, cx| {
-                if field.undo_passes_now() {cx.propagate()} else {field.step_edit(false,window,cx);}
+                if field.undo_passes_now() {
+                    cx.propagate()
+                } else {
+                    field.step_edit(false, window, cx);
+                }
             }))
             .on_action(cx.listener(|field, _: &Redo, window, cx| {
-                if field.undo_passes_now() {cx.propagate()} else {field.step_edit(true,window,cx);}
+                if field.undo_passes_now() {
+                    cx.propagate()
+                } else {
+                    field.step_edit(true, window, cx);
+                }
             }))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_mouse_down))
@@ -2424,7 +2448,13 @@ mod model_tests {
             field.update(cx, |field, cx| {
                 field.replace_and_mark_text_in_range(None, "にほん", None, window, cx);
             });
-            for action in [Edit::Undo, Edit::SelectAll, Edit::Paste, Edit::Delete, Edit::Uppercase] {
+            for action in [
+                Edit::Undo,
+                Edit::SelectAll,
+                Edit::Paste,
+                Edit::Delete,
+                Edit::Uppercase,
+            ] {
                 assert!(!action.route(true, window, cx));
             }
             assert!(field.read(cx).composing());
@@ -2447,7 +2477,14 @@ mod model_tests {
         });
         cx.run_until_parked();
         root.update_in(cx, |_, window, cx| {
-            for action in [Edit::Copy, Edit::Cut, Edit::Undo, Edit::Uppercase, Edit::Lowercase, Edit::Capitalize] {
+            for action in [
+                Edit::Copy,
+                Edit::Cut,
+                Edit::Undo,
+                Edit::Uppercase,
+                Edit::Lowercase,
+                Edit::Capitalize,
+            ] {
                 assert!(!action.route(false, window, cx));
             }
             assert_eq!(field.read(cx).text(), "example");
@@ -2459,36 +2496,36 @@ mod model_tests {
     #[test]
     fn history_groups_composition_and_forgets_sent_or_secure_text() {
         let mut cx = TestAppContext::single();
-        let (root,cx):(Entity<Root>,&mut VisualTestContext)=cx.add_window_view(|_,cx|Root {
-            field: cx.new(|cx|TextInput::new("Draft",cx).multi_line(3).with_history()),
+        let (root, cx): (Entity<Root>, &mut VisualTestContext) = cx.add_window_view(|_, cx| Root {
+            field: cx.new(|cx| TextInput::new("Draft", cx).multi_line(3).with_history()),
         });
-        let field=root.read_with(cx,|root,_|root.field.clone());
-        field.update_in(cx,|field,window,cx|{
-            field.replace_text_in_range(None,"😀",window,cx);
-            field.replace_and_mark_text_in_range(None,"に",None,window,cx);
-            field.replace_and_mark_text_in_range(None,"にほん",Some(3..3),window,cx);
-            field.step_edit(false,window,cx);
+        let field = root.read_with(cx, |root, _| root.field.clone());
+        field.update_in(cx, |field, window, cx| {
+            field.replace_text_in_range(None, "😀", window, cx);
+            field.replace_and_mark_text_in_range(None, "に", None, window, cx);
+            field.replace_and_mark_text_in_range(None, "にほん", Some(3..3), window, cx);
+            field.step_edit(false, window, cx);
             assert!(field.composing());
-            field.replace_text_in_range(None,"日本",window,cx);
-            assert_eq!(field.text(),"😀日本");
-            field.step_edit(false,window,cx);
-            assert_eq!(field.text(),"😀");
-            assert_eq!(field.selection(),4..4);
-            field.step_edit(true,window,cx);
-            assert_eq!(field.text(),"😀日本");
-            field.reset("".into(),window,cx);
-            field.step_edit(false,window,cx);
-            assert_eq!(field.text(),"");
-            field.replace_text_in_range(None,"a",window,cx);
-            field.replace_text_in_range(None,"b",window,cx);
-            field.step_edit(false,window,cx);
-            assert_eq!(field.text(),"");
-            field.replace_text_in_range(None,"c",window,cx);
-            field.step_edit(true,window,cx);
-            assert_eq!(field.text(),"c");
+            field.replace_text_in_range(None, "日本", window, cx);
+            assert_eq!(field.text(), "😀日本");
+            field.step_edit(false, window, cx);
+            assert_eq!(field.text(), "😀");
+            assert_eq!(field.selection(), 4..4);
+            field.step_edit(true, window, cx);
+            assert_eq!(field.text(), "😀日本");
+            field.reset("".into(), window, cx);
+            field.step_edit(false, window, cx);
+            assert_eq!(field.text(), "");
+            field.replace_text_in_range(None, "a", window, cx);
+            field.replace_text_in_range(None, "b", window, cx);
+            field.step_edit(false, window, cx);
+            assert_eq!(field.text(), "");
+            field.replace_text_in_range(None, "c", window, cx);
+            field.step_edit(true, window, cx);
+            assert_eq!(field.text(), "c");
         });
-        cx.new(|cx|{
-            let field=TextInput::new("Password",cx).secure(true).with_history();
+        cx.new(|cx| {
+            let field = TextInput::new("Password", cx).secure(true).with_history();
             assert!(field.history.is_none());
             field
         });

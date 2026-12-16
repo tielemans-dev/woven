@@ -1,8 +1,8 @@
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, Bounds, Context, FontWeight, Hsla, PathBuilder, Pixels, Point, Window,
-    canvas, div, point, prelude::*, px, rgb, rgba, size,
+    AnyElement, Bounds, Context, FontWeight, Hsla, PathBuilder, Pixels, Point, Window, canvas, div,
+    point, prelude::*, px, rgb, rgba, size,
 };
 
 use woven_ui::drag::Side;
@@ -321,7 +321,10 @@ impl Shell {
     }
 
     fn edges_for(&self, with: u64) -> Vec<Edge> {
-        match (self.panes(with).len() > 1 && !self.browser.supports_mixed_splits(), self.stacked(with)) {
+        match (
+            self.panes(with).len() > 1 && !self.browser.supports_mixed_splits(),
+            self.stacked(with),
+        ) {
             (false, _) => vec![Edge::Left, Edge::Right, Edge::Top, Edge::Bottom],
             (true, false) => vec![Edge::Left, Edge::Right],
             (true, true) => vec![Edge::Top, Edge::Bottom],
@@ -470,9 +473,11 @@ impl Shell {
                     .text_size(px(ZONE_TITLE))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgba(theme.ink))
-                    .child(match side{
-                        Side::Top=>"Open above",Side::Bottom=>"Open below",
-                        Side::Left=>"Open on the left",Side::Right=>"Open on the right",
+                    .child(match side {
+                        Side::Top => "Open above",
+                        Side::Bottom => "Open below",
+                        Side::Left => "Open on the left",
+                        Side::Right => "Open on the right",
                     }),
             )
             .child(
@@ -552,12 +557,23 @@ impl Shell {
 
 fn zone_bounds(card: Bounds<Pixels>, side: Side) -> Bounds<Pixels> {
     let inset = px(ZONE_INSET);
-    let stacked=matches!(side,Side::Top|Side::Bottom);
-    let extent=if stacked{size(card.size.width-inset*2.,card.size.height*ZONE_SHARE)}
-        else{size(card.size.width*ZONE_SHARE,card.size.height-inset*2.)};
-    let x=if side==Side::Right{card.right()-inset-extent.width}else{card.left()+inset};
-    let y=if side==Side::Bottom{card.bottom()-inset-extent.height}else{card.top()+inset};
-    Bounds::new(point(x,y),extent)
+    let stacked = matches!(side, Side::Top | Side::Bottom);
+    let extent = if stacked {
+        size(card.size.width - inset * 2., card.size.height * ZONE_SHARE)
+    } else {
+        size(card.size.width * ZONE_SHARE, card.size.height - inset * 2.)
+    };
+    let x = if side == Side::Right {
+        card.right() - inset - extent.width
+    } else {
+        card.left() + inset
+    };
+    let y = if side == Side::Bottom {
+        card.bottom() - inset - extent.height
+    } else {
+        card.top() + inset
+    };
+    Bounds::new(point(x, y), extent)
 }
 
 fn in_edge_zone(edges: &[Edge], card: Bounds<Pixels>, pointer: Point<Pixels>) -> bool {

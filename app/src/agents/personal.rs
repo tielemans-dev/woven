@@ -359,8 +359,13 @@ fn prepare(form: &Connect, existing: &Connections) -> Result<Source, &'static st
     if key.is_empty() && wire.id() != "compat" {
         return Err("Enter the API key for this provider.");
     }
-    if [name, form.base.trim(), form.model.trim()].iter().any(|value| http::contains_key(value, key)) {
-        return Err("Keep the API key in the key field only. Connection names, URLs and model IDs are saved.");
+    if [name, form.base.trim(), form.model.trim()]
+        .iter()
+        .any(|value| http::contains_key(value, key))
+    {
+        return Err(
+            "Keep the API key in the key field only. Connection names, URLs and model IDs are saved.",
+        );
     }
     let storage = if key.is_empty() {
         Storage::None

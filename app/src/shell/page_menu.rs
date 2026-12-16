@@ -334,7 +334,9 @@ impl Shell {
             .then(|| self.selection_page(cx))
             .flatten();
         let can_select = page.is_some() && items.iter().any(|i| i.command == 50150 && i.enabled);
-        let text = can_select.then(|| self.browser.menu_selection(tab)).flatten();
+        let text = can_select
+            .then(|| self.browser.menu_selection(tab))
+            .flatten();
         let share = !can_select
             || text
                 .as_deref()
@@ -358,8 +360,7 @@ impl Shell {
             None => items,
         };
         let manual = super::keys::OFF_THE_MAC && text.is_none();
-        let message = can_select
-            .then(|| self.message_capture(text.as_deref(), cx));
+        let message = can_select.then(|| self.message_capture(text.as_deref(), cx));
         let text = text.filter(|_| share);
         let selection = page
             .zip(text.as_deref())
@@ -389,11 +390,14 @@ impl Shell {
             items
         };
         if message.is_some() {
-            items.push(action(MESSAGE, if manual {
-                "Ask about a copied message…"
-            } else {
-                "Ask about message…"
-            }));
+            items.push(action(
+                MESSAGE,
+                if manual {
+                    "Ask about a copied message…"
+                } else {
+                    "Ask about message…"
+                },
+            ));
         }
         if let Some(text) = &selection {
             for (i, shortcut) in text.choices.shortcuts.iter().enumerate() {

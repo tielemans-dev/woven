@@ -118,27 +118,36 @@ pub fn menu_selection(tab: u64) -> Option<String> {
     String::from_utf8(buffer).ok().filter(|s| !s.contains('\0'))
 }
 
-pub fn split_layout(tab:u64) -> String {
-    let Some(read) = tab_split_layout() else { return String::new(); };
+pub fn split_layout(tab: u64) -> String {
+    let Some(read) = tab_split_layout() else {
+        return String::new();
+    };
     let mut s = [0u8; 8];
-    let n = unsafe{read(tab, s.as_mut_ptr().cast(), s.len())};
-    s.get(..n).and_then(|s|std::str::from_utf8(s).ok()).unwrap_or_default().into()
+    let n = unsafe { read(tab, s.as_mut_ptr().cast(), s.len()) };
+    s.get(..n)
+        .and_then(|s| std::str::from_utf8(s).ok())
+        .unwrap_or_default()
+        .into()
 }
 
-pub fn apply_split_layout(tab:u64, layout:&str) {
-    if let Some(set) = tab_set_split_layout() && let Ok(s) = CString::new(layout) {
-        unsafe { set(tab,s.as_ptr()); }
+pub fn apply_split_layout(tab: u64, layout: &str) {
+    if let Some(set) = tab_set_split_layout()
+        && let Ok(s) = CString::new(layout)
+    {
+        unsafe {
+            set(tab, s.as_ptr());
+        }
     }
 }
 
-pub fn split_beside(tab:u64,with:u64,before:bool,stacked:bool) -> bool {
+pub fn split_beside(tab: u64, with: u64, before: bool, stacked: bool) -> bool {
     if let Some(join) = tab_split_beside() {
-        return unsafe{join(tab, with, before, stacked)};
+        return unsafe { join(tab, with, before, stacked) };
     }
     use browser::bc_safe;
     let joined = bc_safe::tab_split_with(tab, with, before);
     if joined && stacked {
-        bc_safe::tab_set_split_stacked(tab,true);
+        bc_safe::tab_set_split_stacked(tab, true);
     }
     joined
 }

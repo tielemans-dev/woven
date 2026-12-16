@@ -212,7 +212,9 @@ fn probe(
 fn locate(cli: Cli) -> (Option<PathBuf>, Option<String>) {
     #[cfg(not(feature = "prod"))]
     if ["BROWSER_DRIVE", "BROWSER_CHECK", "HEADLESS_STAGE_DISPLAY"]
-        .iter().any(|key| std::env::var_os(key).is_some()) {
+        .iter()
+        .any(|key| std::env::var_os(key).is_some())
+    {
         let path = std::env::var("PATH").unwrap_or_default();
         return (find(cli.program(), &path), Some(path));
     }
@@ -544,7 +546,11 @@ fn check_status(
         command.envs(super::runner::CLAUDE_WALLED.map(|name| (name, "1")));
     }
     command
-        .stdin(if boxed.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdin(if boxed.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stderr(Stdio::null())
         .stdout(Stdio::piped());
     let mut child = if let Some((wall, _)) = boxed {
@@ -576,11 +582,16 @@ fn check_status(
     _ = child.wait();
     let bytes = answer.map_err(|_| std::io::ErrorKind::TimedOut)??;
     let status = serde_json::from_slice::<Value>(&bytes).ok();
-    Ok(match status.as_ref().and_then(|value| value.get("loggedIn")?.as_bool()) {
-        Some(true) => claude_signed_in_here(kept),
-        Some(false) => Ready::SignedOut,
-        None => Ready::Unknown,
-    })
+    Ok(
+        match status
+            .as_ref()
+            .and_then(|value| value.get("loggedIn")?.as_bool())
+        {
+            Some(true) => claude_signed_in_here(kept),
+            Some(false) => Ready::SignedOut,
+            None => Ready::Unknown,
+        },
+    )
 }
 
 pub fn boxed_env(

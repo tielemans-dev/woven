@@ -56,7 +56,10 @@ fn notice(text: &'static str, cx: &mut App) {
 
 pub fn reserved(profile: u64, cx: &mut App) -> bool {
     if PRIVATE_WINDOWS.with_borrow(|profiles| profiles.get(&profile).is_some_and(Vec::is_empty)) {
-        notice("This profile is still clearing Private data. Try again in a moment.", cx);
+        notice(
+            "This profile is still clearing Private data. Try again in a moment.",
+            cx,
+        );
         return true;
     }
     let reserved = SESSIONS
@@ -221,9 +224,11 @@ fn remaining(id: u64, profile: u64, limit: Duration, cx: &App) -> Option<Duratio
     #[cfg(target_os = "macos")]
     let elapsed = Duration::try_from_secs_f64(unsafe {
         platform::host_temporary_idle_seconds(window.ui_view)
-    }).ok()?;
+    })
+    .ok()?;
     #[cfg(target_os = "linux")]
-    let elapsed = SESSIONS.with_borrow(|sessions| sessions.get(&id).map(|s| s.activity.elapsed()))?;
+    let elapsed =
+        SESSIONS.with_borrow(|sessions| sessions.get(&id).map(|s| s.activity.elapsed()))?;
     let left = limit.saturating_sub(elapsed);
     if !left.is_zero() {
         return Some(left);

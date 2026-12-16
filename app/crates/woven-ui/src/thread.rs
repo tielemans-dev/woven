@@ -489,7 +489,8 @@ impl ThreadWorkspace {
                 view.notice = Some("Your draft changed. Review it again before sending.");
                 cx.notify();
             }
-        }).detach();
+        })
+        .detach();
         let handoff = Handoff::follow(None, std::slice::from_ref(&thread.agent));
         Self {
             host,
@@ -598,7 +599,11 @@ impl ThreadWorkspace {
         self.current = live.composer;
         if !self.input.read(cx).text().is_empty() {
             let previous = self.composer.model();
-            if let Some(at) = live.models.iter().position(|choice| Some(choice) == previous) {
+            if let Some(at) = live
+                .models
+                .iter()
+                .position(|choice| Some(choice) == previous)
+            {
                 live.composer.model = at;
                 live.composer.effort = self.composer.composer.effort;
                 live.reconcile_effort();
@@ -617,8 +622,11 @@ impl ThreadWorkspace {
         if self.thread.speed != thread.speed || self.thread.agent.id != thread.agent.id {
             self.pending_send = None;
         }
-        if self.thread.guard_at != thread.guard_at || self.thread.agent.ask != thread.agent.ask
-            || self.thread.agent.id != thread.agent.id || self.thread.site != thread.site {
+        if self.thread.guard_at != thread.guard_at
+            || self.thread.agent.ask != thread.agent.ask
+            || self.thread.agent.id != thread.agent.id
+            || self.thread.site != thread.site
+        {
             self.reviewing = None;
         }
         self.handoff = Handoff::follow(self.handoff.take(), std::slice::from_ref(&thread.agent));
@@ -796,7 +804,8 @@ impl ThreadWorkspace {
             self.notice = Some(why);
         } else {
             self.notice = None;
-            self.input.update(cx, |input, cx| input.reset("".into(), window, cx));
+            self.input
+                .update(cx, |input, cx| input.reset("".into(), window, cx));
         }
         cx.notify();
     }
@@ -1100,10 +1109,25 @@ impl ThreadWorkspace {
                     _ => return None,
                 };
                 return Some(Dock {
-                    title, desc, site, preview: String::new(),
+                    title,
+                    desc,
+                    site,
+                    preview: String::new(),
                     actions: vec![
-                        DockAction { label: confirm, kbd: None, look: Look::Primary, act: Act::Verdict(review), right: false },
-                        DockAction { label: "Back".into(), kbd: Some("⎋"), look: Look::Plain, act: Act::Review(None), right: true },
+                        DockAction {
+                            label: confirm,
+                            kbd: None,
+                            look: Look::Primary,
+                            act: Act::Verdict(review),
+                            right: false,
+                        },
+                        DockAction {
+                            label: "Back".into(),
+                            kbd: Some("⎋"),
+                            look: Look::Plain,
+                            act: Act::Review(None),
+                            right: true,
+                        },
                     ],
                 });
             }
@@ -1410,9 +1434,21 @@ impl ThreadWorkspace {
         let tier = composer.tier;
         let model = self.composer.model().cloned();
         let model_label = model.as_ref().map_or_else(
-            || if self.composer.models.is_empty() { "Connect a provider" } else { "Choose a model" }.to_owned(),
-            |model| match self.thread.speed.as_deref().filter(|_|composer.model == self.current.model) {
-                Some(speed) => format!("{speed} · {}",model.label),
+            || {
+                if self.composer.models.is_empty() {
+                    "Connect a provider"
+                } else {
+                    "Choose a model"
+                }
+                .to_owned()
+            },
+            |model| match self
+                .thread
+                .speed
+                .as_deref()
+                .filter(|_| composer.model == self.current.model)
+            {
+                Some(speed) => format!("{speed} · {}", model.label),
                 None => model.label.to_string(),
             },
         );
@@ -1456,12 +1492,23 @@ impl ThreadWorkspace {
             .child(icon(Icon::ChevronDown, 10., theme.ink3));
         let model_button = self
             .bar_button("woven-thread-model", theme, Menu::Model, cx)
-            .min_w_0().flex_shrink(1.).overflow_hidden().relative()
-            .children(crate::probe::track("woven-thread-model",model_label.clone()))
+            .min_w_0()
+            .flex_shrink(1.)
+            .overflow_hidden()
+            .relative()
+            .children(crate::probe::track(
+                "woven-thread-model",
+                model_label.clone(),
+            ))
             .when_some(model.as_ref(), |button, model| {
                 button.child(badge(&model.provider, 13.))
             })
-            .child(div().min_w_0().truncate().child(SharedString::from(model_label)))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(SharedString::from(model_label)),
+            )
             .child(icon(Icon::ChevronDown, 10., theme.ink3));
         let effort_button = (!side && !self.composer.efforts().is_empty()).then(|| {
             self.bar_button("woven-thread-effort", theme, Menu::Effort, cx)
@@ -1470,7 +1517,11 @@ impl ThreadWorkspace {
         });
         let send = div()
             .id("woven-thread-send")
-            .relative().children(crate::probe::track("woven-thread-send",if circle_stops{"Stop"}else{"Send"}))
+            .relative()
+            .children(crate::probe::track(
+                "woven-thread-send",
+                if circle_stops { "Stop" } else { "Send" },
+            ))
             .flex_none()
             .size(px(SEND))
             .flex()
@@ -1502,14 +1553,22 @@ impl ThreadWorkspace {
                     .rounded(px(DOCK_RADIUS))
                     .bg(rgba(palette.composer))
                     .shadow(vec![line(palette.composer_line), cast(0x00000014, 6., 24.)])
-                    .when_some(self.notice, |el, reason| el.child(
-                        div().text_size(px(12.)).text_color(rgba(theme.ink2)).child(reason)))
-                    .when_some(self.pending_send.as_ref(), |el, pending| el.child(
-                        self.send_review(theme, pending, cx)))
+                    .when_some(self.notice, |el, reason| {
+                        el.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgba(theme.ink2))
+                                .child(reason),
+                        )
+                    })
+                    .when_some(self.pending_send.as_ref(), |el, pending| {
+                        el.child(self.send_review(theme, pending, cx))
+                    })
                     .child(
                         div()
                             .min_h(px(20.))
-                            .relative().children(crate::probe::track("woven-thread-input","Reply"))
+                            .relative()
+                            .children(crate::probe::track("woven-thread-input", "Reply"))
                             .text_size(px(13.))
                             .text_color(rgba(theme.ink))
                             .child(self.input.clone()),
@@ -1602,7 +1661,13 @@ impl ThreadWorkspace {
                     let saved = self.thread.saved_logins;
                     let supported = self.thread.document_bound_sign_in;
                     if supported || saved {
-                        let label = if !supported { "Turn off" } else if saved { "On" } else { "Off" };
+                        let label = if !supported {
+                            "Turn off"
+                        } else if saved {
+                            "On"
+                        } else {
+                            "Off"
+                        };
                         rows.push(
                             pop_row("woven-thread-saved-logins", false)
                                 .child(icon(Icon::Lock, 13., POP_INK2))
@@ -1621,7 +1686,11 @@ impl ThreadWorkspace {
                             .pb(px(4.))
                             .text_size(px(10.5))
                             .text_color(rgba(POP_INK3))
-                            .child(if supported { VAULT } else { "Sign in yourself on this engine." })
+                            .child(if supported {
+                                VAULT
+                            } else {
+                                "Sign in yourself on this engine."
+                            })
                             .into_any_element(),
                     );
                     rows
@@ -1647,8 +1716,14 @@ impl ThreadWorkspace {
                             pop_row(("woven-thread-model-row", at), on)
                                 .child(badge(&model.provider, 14.))
                                 .child(row_text(&model.label))
-                                .when(on,|row|row.child(icon(Icon::Check, 12., palette(theme).ok)))
-                                .relative().children(crate::probe::track_id(&("woven-thread-model-row",at).into(),model.label.to_string()))
+                                .when(on, |row| {
+                                    row.child(icon(Icon::Check, 12., palette(theme).ok))
+                                })
+                                .relative()
+                                .children(crate::probe::track_id(
+                                    &("woven-thread-model-row", at).into(),
+                                    model.label.to_string(),
+                                ))
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     view.choose(Pill::Model, at, cx)
                                 }))
@@ -1659,7 +1734,8 @@ impl ThreadWorkspace {
                 }
                 Menu::Effort => {
                     let chosen = self.composer.composer.effort;
-                    self.composer.efforts()
+                    self.composer
+                        .efforts()
                         .iter()
                         .enumerate()
                         .map(|(at, &effort)| {
@@ -2734,9 +2810,16 @@ mod tests {
     }
 
     impl ThreadHost for Recorder {
-        fn submit(&self,agent:&str,send:ThreadAction,cx:&mut App)->Result<(),&'static str>{
-            if self.refuse.get(){return Err("Task changed");}
-            self.thread(agent,send,cx);
+        fn submit(
+            &self,
+            agent: &str,
+            send: ThreadAction,
+            cx: &mut App,
+        ) -> Result<(), &'static str> {
+            if self.refuse.get() {
+                return Err("Task changed");
+            }
+            self.thread(agent, send, cx);
             Ok(())
         }
         fn thread(&self, agent: &str, action: ThreadAction, _: &mut App) {
@@ -3084,20 +3167,25 @@ mod tests {
         assert!(!drawn("Allow site…", &view, cx));
         cx.simulate_keystrokes("enter");
         assert!(host.actions.borrow().is_empty());
-        view.update(cx, |view,cx| view.act(Act::Review(Some(Verdict::Approve)),cx));
+        view.update(cx, |view, cx| {
+            view.act(Act::Review(Some(Verdict::Approve)), cx)
+        });
         assert!(drawn("Allow Full access", &view, cx));
         cx.simulate_keystrokes("enter");
         cx.simulate_keystrokes("escape");
         assert!(host.actions.borrow().is_empty());
-        view.update(cx, |view,cx| {
-            view.act(Act::Review(Some(Verdict::Approve)),cx);
-            view.verdict(Verdict::Approve,cx);
-            view.verdict(Verdict::AlwaysOnSite,cx);
+        view.update(cx, |view, cx| {
+            view.act(Act::Review(Some(Verdict::Approve)), cx);
+            view.verdict(Verdict::Approve, cx);
+            view.verdict(Verdict::AlwaysOnSite, cx);
         });
         cx.simulate_keystrokes("escape");
         assert_eq!(
             *host.actions.borrow(),
-            [ThreadAction::Verdict(Verdict::Approve,None),ThreadAction::Verdict(Verdict::Deny,None)]
+            [
+                ThreadAction::Verdict(Verdict::Approve, None),
+                ThreadAction::Verdict(Verdict::Deny, None)
+            ]
         );
         cx.simulate_input("only the first one");
         cx.simulate_keystrokes("enter");

@@ -59,7 +59,9 @@ impl Shell {
     pub(super) fn watch_appearance(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
         self.app_appearance = app_appearance(cx);
         let dark = self.app_appearance.is_dark(window.appearance());
-        self.system_tone = self.forced_tone.unwrap_or(if dark { Tone::Dark } else { Tone::Light });
+        self.system_tone = self
+            .forced_tone
+            .unwrap_or(if dark { Tone::Dark } else { Tone::Light });
         let active = window.is_window_active();
         if active && !self.window_active {
             cx.defer_in(window, |shell, _, cx| shell.live_window_active(cx));

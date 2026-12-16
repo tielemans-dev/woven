@@ -2,11 +2,11 @@ use super::*;
 use browser::{
     agents,
     selectable::Selection,
-    tokens::desktop as type_size,
     shell::{
         Shell, Translation,
         quick::{SelectedTranslation, SelectionPage},
     },
+    tokens::desktop as type_size,
 };
 use gpui::{EventEmitter, FontWeight, KeyDownEvent, Modifiers, ScrollHandle};
 use std::sync::atomic::{AtomicU64, Ordering};

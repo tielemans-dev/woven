@@ -347,7 +347,11 @@ impl Shell {
             source: source.finish(),
             message,
             offer: offer.map(|(offer, label)| (offer.id(), label)),
-            close: if self.safaris_note() { OUTPUT_CLOSE_TIP } else { CLOSE_TIP },
+            close: if self.safaris_note() {
+                OUTPUT_CLOSE_TIP
+            } else {
+                CLOSE_TIP
+            },
         })
     }
 
@@ -477,7 +481,14 @@ mod tests {
             shell.act_on_media_notice(notice, false, cx);
             shell.set_selected(10, cx);
             assert_eq!(shell.media_notice(), Some(notice));
-            shell.set_page(10, Page { url: "https://changed.test/".into(), ..Default::default() }, cx);
+            shell.set_page(
+                10,
+                Page {
+                    url: "https://changed.test/".into(),
+                    ..Default::default()
+                },
+                cx,
+            );
             shell.set_media_unsupported(10, "com.microsoft.playready", cx);
             assert_ne!(shell.media_notice(), Some(notice));
             shell.act_on_media_notice(notice, false, cx);

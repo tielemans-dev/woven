@@ -381,10 +381,16 @@ impl Line {
 
 impl Outline {
     pub fn needs_named_target(&self, host: &str) -> bool {
-        !self.messages.is_empty() || !self.money.is_empty()
+        !self.messages.is_empty()
+            || !self.money.is_empty()
             || MESSAGING.iter().any(|site| on(host, site))
-            || self.elements.iter().any(|e| e.password || e.card == Some(true) || e.form.is_some()
-                || (ENTER_CLICKS.contains(&e.role.as_str()) && risk(host,&e.name,false,false).is_some()))
+            || self.elements.iter().any(|e| {
+                e.password
+                    || e.card == Some(true)
+                    || e.form.is_some()
+                    || (ENTER_CLICKS.contains(&e.role.as_str())
+                        && risk(host, &e.name, false, false).is_some())
+            })
     }
 
     pub fn sends_message(&self, form: Option<i64>) -> bool {
@@ -905,7 +911,9 @@ impl<'a> Walk<'a> {
         if let (false, true, Some(backend)) = (ignored, rich, node.get("backendDOMNodeId")) {
             self.editors.extend(backend.as_i64());
         }
-        if !ignored && (rich || (role == "textbox" && (state(node, "multiline") || message_field(&name)))) {
+        if !ignored
+            && (rich || (role == "textbox" && (state(node, "multiline") || message_field(&name))))
+        {
             self.messages.push(self.form);
         }
         if state(node, "focused") {
@@ -1005,10 +1013,27 @@ fn editable(node: &Value) -> Option<&str> {
 
 fn message_field(name: &str) -> bool {
     let name = name.to_lowercase();
-    !["search", "find", "filter", "søg", "suche"].iter().any(|w| has_words(&name,w))
-        && ["message","reply","comment","chat","post","tweet","besked","kommentar",
-            "nachricht","antwort","mensaje","réponse","bericht","svar"]
-            .iter().any(|w|has_words(&name,w))
+    !["search", "find", "filter", "søg", "suche"]
+        .iter()
+        .any(|w| has_words(&name, w))
+        && [
+            "message",
+            "reply",
+            "comment",
+            "chat",
+            "post",
+            "tweet",
+            "besked",
+            "kommentar",
+            "nachricht",
+            "antwort",
+            "mensaje",
+            "réponse",
+            "bericht",
+            "svar",
+        ]
+        .iter()
+        .any(|w| has_words(&name, w))
 }
 
 struct Part {
@@ -1174,20 +1199,92 @@ const PAYMENT: &[&str] = &[
     "beställ",
     "skänk",
 ];
-const DESTRUCTIVE:&[&str]=&["delete","remove permanently","erase","empty trash","discard changes","cancel subscription","slet","annuller abonnement","löschen","supprimer","eliminar","verwijderen","radera"];
-const PUBLISH:&[&str]=&["publish","send message","send now","send email","send invite","send invitation","post reply","post comment","post now","submit application","accept terms","sign document","offentliggør","udgiv","send besked","veröffentlichen","publier","publicar","publiceren"];
+const DESTRUCTIVE: &[&str] = &[
+    "delete",
+    "remove permanently",
+    "erase",
+    "empty trash",
+    "discard changes",
+    "cancel subscription",
+    "slet",
+    "annuller abonnement",
+    "löschen",
+    "supprimer",
+    "eliminar",
+    "verwijderen",
+    "radera",
+];
+const PUBLISH: &[&str] = &[
+    "publish",
+    "send message",
+    "send now",
+    "send email",
+    "send invite",
+    "send invitation",
+    "post reply",
+    "post comment",
+    "post now",
+    "submit application",
+    "accept terms",
+    "sign document",
+    "offentliggør",
+    "udgiv",
+    "send besked",
+    "veröffentlichen",
+    "publier",
+    "publicar",
+    "publiceren",
+];
 const PERMISSIONS: &[&str] = &[
-    "grant access", "grant permission", "grant permissions", "allow access",
-    "approve access", "authorize", "authorise", "revoke access", "remove access",
-    "edit permissions", "change permissions", "update permissions", "manage permissions",
-    "change role", "set role", "assign role", "make admin", "make administrator",
-    "promote to admin", "add administrator", "transfer ownership", "make owner",
-    "create api key", "generate api key", "create access token", "revoke token",
-    "make public", "anyone with the link", "add collaborator", "invite member",
-    "invite people", "invite user", "share access", "reset password", "change password",
-    "disable two factor", "disable 2fa", "disable mfa", "grant admin",
-    "giv adgang", "tillad adgang", "skift rolle", "gør til administrator", "gør offentlig",
-    "zugriff erlauben", "zugriff gewähren", "autoriser", "accorder l accès", "dar acceso",
+    "grant access",
+    "grant permission",
+    "grant permissions",
+    "allow access",
+    "approve access",
+    "authorize",
+    "authorise",
+    "revoke access",
+    "remove access",
+    "edit permissions",
+    "change permissions",
+    "update permissions",
+    "manage permissions",
+    "change role",
+    "set role",
+    "assign role",
+    "make admin",
+    "make administrator",
+    "promote to admin",
+    "add administrator",
+    "transfer ownership",
+    "make owner",
+    "create api key",
+    "generate api key",
+    "create access token",
+    "revoke token",
+    "make public",
+    "anyone with the link",
+    "add collaborator",
+    "invite member",
+    "invite people",
+    "invite user",
+    "share access",
+    "reset password",
+    "change password",
+    "disable two factor",
+    "disable 2fa",
+    "disable mfa",
+    "grant admin",
+    "giv adgang",
+    "tillad adgang",
+    "skift rolle",
+    "gør til administrator",
+    "gør offentlig",
+    "zugriff erlauben",
+    "zugriff gewähren",
+    "autoriser",
+    "accorder l accès",
+    "dar acceso",
 ];
 
 const SEND: &[&str] = &[
@@ -1296,9 +1393,16 @@ pub fn risk(host: &str, label: &str, message: bool, sensitive: bool) -> Option<&
     if PAYMENT.iter().any(|words| has_words(&label, words)) {
         return Some(ORDER);
     }
-    let words = label.split(|c: char| !c.is_alphanumeric()).filter(|s|!s.is_empty()).collect::<Vec<_>>().join(" ");
-    if matches!(words.as_str(), "allow" | "approve" | "give access" | "grant" | "admin" | "administrator" | "owner")
-        || PERMISSIONS.iter().any(|phrase| has_words(&words, phrase)) {
+    let words = label
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if matches!(
+        words.as_str(),
+        "allow" | "approve" | "give access" | "grant" | "admin" | "administrator" | "owner"
+    ) || PERMISSIONS.iter().any(|phrase| has_words(&words, phrase))
+    {
         return Some(PERMISSION);
     }
     let sends = SEND.iter().any(|words| has_words(&label, words));
@@ -1306,12 +1410,18 @@ pub fn risk(host: &str, label: &str, message: bool, sensitive: bool) -> Option<&
     if (sends || moves()) && sensitive {
         return Some(ORDER);
     }
-    if DESTRUCTIVE.iter().any(|words| has_words(&label,words)){
+    if DESTRUCTIVE.iter().any(|words| has_words(&label, words)) {
         return Some(DELETES);
     }
-    if matches!(words.split_whitespace().next(), Some("send" | "invite" | "publish" | "envoyer" | "enviar" | "senden"))
-        || matches!(words.as_str(), "post" | "share" | "reply all" | "schedule send" | "save and send")
-        || PUBLISH.iter().any(|words|has_words(&label,words)) || (sends && (message || MESSAGING.iter().any(|site| on(host, site)))) {
+    if matches!(
+        words.split_whitespace().next(),
+        Some("send" | "invite" | "publish" | "envoyer" | "enviar" | "senden")
+    ) || matches!(
+        words.as_str(),
+        "post" | "share" | "reply all" | "schedule send" | "save and send"
+    ) || PUBLISH.iter().any(|words| has_words(&label, words))
+        || (sends && (message || MESSAGING.iter().any(|site| on(host, site))))
+    {
         return Some(SENDS);
     }
     None
@@ -1387,8 +1497,12 @@ pub fn pressing_risk(
                     });
                 }
                 (false, _) => {
-                    if control.role != "searchbox" && (message_field(&control.name)
-                        || outline.is_some_and(|o| o.is_editor(control.node) || o.sends_message(control.form) && control.role == "textbox"))
+                    if control.role != "searchbox"
+                        && (message_field(&control.name)
+                            || outline.is_some_and(|o| {
+                                o.is_editor(control.node)
+                                    || o.sends_message(control.form) && control.role == "textbox"
+                            }))
                     {
                         composer = Some(control);
                     }
@@ -1406,13 +1520,19 @@ pub fn pressing_risk(
     (elements.unwrap_or_default().iter())
         .filter(counts)
         .find_map(asks(false))
-        .or_else(|| composer.map(|field| Pressing { why: SENDS, control: field.clone(), surely: false }))
+        .or_else(|| {
+            composer.map(|field| Pressing {
+                why: SENDS,
+                control: field.clone(),
+                surely: false,
+            })
+        })
 }
 
 pub const ORDER: &str = "It looks like a payment or an order.";
 pub const SENDS: &str = "It sends a message or a post.";
 pub const PERMISSION: &str = "It may change who can use an account or access its data.";
-pub const DELETES: &str="It may permanently delete content.";
+pub const DELETES: &str = "It may permanently delete content.";
 
 pub const SENSITIVE: &str = "It's a sensitive site.";
 
@@ -2464,10 +2584,22 @@ mod tests {
         );
         assert_eq!(risk("shop.example", "Send", false, false), Some(SENDS));
         assert_eq!(risk("shop.example", "Submit", false, false), None);
-        assert_eq!(risk("studio.example","Publish changes",false,false),Some(SENDS));
-        assert_eq!(risk("studio.example","Slet udkast",false,false),Some(DELETES));
-        assert_eq!(risk("studio.example","Delete account",false,false),Some(DELETES));
-        assert_eq!(risk("studio.example","Recover deleted files",false,false),None);
+        assert_eq!(
+            risk("studio.example", "Publish changes", false, false),
+            Some(SENDS)
+        );
+        assert_eq!(
+            risk("studio.example", "Slet udkast", false, false),
+            Some(DELETES)
+        );
+        assert_eq!(
+            risk("studio.example", "Delete account", false, false),
+            Some(DELETES)
+        );
+        assert_eq!(
+            risk("studio.example", "Recover deleted files", false, false),
+            None
+        );
         assert!(risk("shop.example", "Send", true, false).is_some());
         assert!(risk("mail.google.com", "Send", false, false).is_some());
         assert!(risk("old.reddit.com", "send", false, false).is_some());
@@ -2477,16 +2609,56 @@ mod tests {
 
     #[test]
     fn protected_controls_cover_access_and_publication_on_unfamiliar_sites() {
-        for label in ["Grant access", "Make admin", "Change role", "Approve access", "Make public",
-            "Grant permissions", "Set role", "Create API key", "Revoke token", "Giv adgang", "Change-password"] {
-            assert_eq!(risk("workspace.example",label,false,false),Some(PERMISSION),"{label}");
+        for label in [
+            "Grant access",
+            "Make admin",
+            "Change role",
+            "Approve access",
+            "Make public",
+            "Grant permissions",
+            "Set role",
+            "Create API key",
+            "Revoke token",
+            "Giv adgang",
+            "Change-password",
+        ] {
+            assert_eq!(
+                risk("workspace.example", label, false, false),
+                Some(PERMISSION),
+                "{label}"
+            );
         }
-        for label in ["Send invitations", "Send email", "Send to 12 guests", "Publish recording",
-            "Post", "Invite team", "Reply all", "Send updates", "Share"] {
-            assert_eq!(risk("workspace.example",label,false,false),Some(SENDS),"{label}");
+        for label in [
+            "Send invitations",
+            "Send email",
+            "Send to 12 guests",
+            "Publish recording",
+            "Post",
+            "Invite team",
+            "Reply all",
+            "Send updates",
+            "Share",
+        ] {
+            assert_eq!(
+                risk("workspace.example", label, false, false),
+                Some(SENDS),
+                "{label}"
+            );
         }
-        for label in ["Search", "Find posts", "Sender", "Subject", "Message list", "Help with permissions", "Published stories"] {
-            assert_eq!(risk("workspace.example",label,false,false),None,"{label}");
+        for label in [
+            "Search",
+            "Find posts",
+            "Sender",
+            "Subject",
+            "Message list",
+            "Help with permissions",
+            "Published stories",
+        ] {
+            assert_eq!(
+                risk("workspace.example", label, false, false),
+                None,
+                "{label}"
+            );
         }
     }
 

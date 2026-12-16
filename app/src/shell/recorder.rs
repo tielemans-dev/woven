@@ -452,9 +452,11 @@ impl Browser for Recorder {
         self.record(format!("split move {tab} {index}"));
     }
 
-    fn supports_mixed_splits(&self)->bool { self.mixed_splits.get() }
+    fn supports_mixed_splits(&self) -> bool {
+        self.mixed_splits.get()
+    }
 
-    fn set_split_layout(&self,tab:u64,layout:&str,_:&mut App){
+    fn set_split_layout(&self, tab: u64, layout: &str, _: &mut App) {
         self.record(format!("split layout {tab} {layout}"));
     }
 
@@ -797,9 +799,13 @@ impl Browser for Recorder {
     }
 
     fn remove_history(&self, profile: u64, url: &str, begin: i64, end: i64, _: &mut App) -> u64 {
-        if self.history_unloaded.get() { return 0; }
-        let id=self.core.ticket();
-        self.edit(format!("remove history {profile} {url} {begin} {end} as {id}"));
+        if self.history_unloaded.get() {
+            return 0;
+        }
+        let id = self.core.ticket();
+        self.edit(format!(
+            "remove history {profile} {url} {begin} {end} as {id}"
+        ));
         id
     }
 
@@ -903,7 +909,7 @@ impl Browser for Recorder {
     }
 
     fn clear_site(&self, tab: u64, cookies: bool, _: &mut App) {
-        let kind=if cookies{"cookies"}else{"cache"};
+        let kind = if cookies { "cookies" } else { "cache" };
         self.record(format!("clear site {kind} {tab}"))
     }
 

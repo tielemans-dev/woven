@@ -389,7 +389,10 @@ pub extern "C" fn host_dismiss_overlay(overlay: c_int) {
 // controls must not be presented as targets by the in-app test driver.
 pub(crate) fn hidden_overlay(view: *mut c_void) -> bool {
     OVERLAYS.with_borrow(|overlays| {
-        overlays.iter().flatten().any(|o| o.view == view && o.shown.is_none())
+        overlays
+            .iter()
+            .flatten()
+            .any(|o| o.view == view && o.shown.is_none())
     })
 }
 
