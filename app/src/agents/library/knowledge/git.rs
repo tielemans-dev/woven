@@ -1038,18 +1038,27 @@ pub fn push(git: &Git, root: &Path, plan: &Outgoing) -> Result<(), Error> {
         return Err(explain(&out.stderr));
     }
     let tracked = format!("refs/remotes/{}", plan.remote.name);
-    git.ok(
-        root,
-        &[
-            "update-ref",
-            "--no-deref",
-            &tracked,
-            &plan.head,
-            &plan.upstream,
-        ],
-    )
-    .map(|_| ())
-    .map_err(|_| "Pushed. Check for updates to refresh the local copy of the remote branch.")
+    let moved = git
+        .ok(
+            root,
+            &[
+                "update-ref",
+                "--no-deref",
+                &tracked,
+                &plan.head,
+                &plan.upstream,
+            ],
+        )
+        .is_ok();
+    let already = || {
+        git.ok(root, &["rev-parse", "-q", "--verify", &tracked])
+            .is_ok_and(|at| at.text() == plan.head)
+    };
+    if moved || already() {
+        Ok(())
+    } else {
+        Err("Pushed. Check for updates to refresh the local copy of the remote branch.")
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
