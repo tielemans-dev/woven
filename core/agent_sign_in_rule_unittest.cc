@@ -29,6 +29,14 @@ TEST(AgentSignInRuleTest, RefusesMoreThanTwoLines) {
   EXPECT_FALSE(GivenLogin("ada\nhunter2\nextra"));
 }
 
+TEST(AgentSignInRuleTest, CancellingDropsOrStopsUntilEnterIsPressed) {
+  EXPECT_EQ(CancelPage(false, false, false), PageCancel::kNone);
+  EXPECT_EQ(CancelPage(true, false, false), PageCancel::kDropQueued);
+  EXPECT_EQ(CancelPage(false, true, false), PageCancel::kStopRunning);
+  EXPECT_EQ(CancelPage(false, true, true), PageCancel::kTooLate);
+  EXPECT_EQ(CancelPage(false, false, true), PageCancel::kNone);
+}
+
 TEST(AgentSignInRuleTest, KeepsThePasswordsOwnSpaces) {
   const auto login = GivenLogin("ada\n  two words  ");
   ASSERT_TRUE(login);

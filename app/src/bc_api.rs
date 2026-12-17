@@ -101,6 +101,14 @@ entries! {
     tab_split_beside: unsafe extern "C" fn(bc::bc_id, bc::bc_id, bool, bool) -> bool;
     tab_menu_selection: ProfileLines;
     page_protections: unsafe extern "C" fn() -> u32;
+    agent_page_cancel: unsafe extern "C" fn(*const c_char, bc::bc_id, u64) -> bool;
+}
+
+pub fn cancel_agent_page(agent: &str, tab: bc::bc_id, request: u64) -> bool {
+    let (Some(cancel), Ok(agent)) = (agent_page_cancel(), CString::new(agent)) else {
+        return false;
+    };
+    unsafe { cancel(agent.as_ptr(), tab, request) }
 }
 
 pub fn has_page_protection(flag: u32) -> bool {

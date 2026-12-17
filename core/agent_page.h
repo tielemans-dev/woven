@@ -66,6 +66,8 @@ class AgentPage : public content::WebContentsObserver,
   static void ClosingNotSecure(bc_id tab, bool closing);
 
   static void SessionEnded(bc_id tab);
+  // Never answers a request it stops; a sign-in it stops empties what it filled.
+  static bool Cancel(bc_id tab, const std::string& agent, uint64_t request);
 
   static void AppRefused(content::WebContents* contents, const GURL& url);
   static uint64_t TakeJob(content::WebContents* contents);
@@ -85,6 +87,7 @@ class AgentPage : public content::WebContentsObserver,
     content::WeakDocumentPtr document;
     GURL url;
     std::vector<int64_t> fields;
+    bool submitted = false;
 
     bool Current() const;
   };

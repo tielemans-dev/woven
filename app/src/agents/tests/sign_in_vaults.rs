@@ -515,3 +515,60 @@ fn a_saved_login_that_didnt_get_in_asks_no_password_manager(cx: &mut TestAppCont
     assert_eq!(answer.recv().unwrap(), ToolResult::error(NOT_SIGNED_IN));
     assert!(asked.lock().unwrap().is_empty());
 }
+
+#[gpui::test]
+fn turning_sign_in_off_stops_the_cores_sign_in_or_waits_for_its_real_answer(
+    cx: &mut TestAppContext,
+) {
+    for stops in [true, false] {
+        let (agents, browser, _) = at_sign_in(&[Vault::Bitwarden], true, cx);
+        browser.uncancellable.set(!stops);
+        let answer = sign_in(&agents, cx);
+        let (tab, request, action, ..) = last_page(&browser);
+        assert_eq!(action, PageAction::SignIn);
+        agents.update(cx, |a, cx| a.set_saved_logins("Default", false, cx));
+        assert_eq!(*browser.page_cancels.borrow(), [(tab, request)]);
+        if stops {
+            assert_eq!(answer.try_recv().unwrap(), ToolResult::error(NOT_SIGNED_IN));
+            let logged = log(&agents, "claude-code", cx);
+            assert_eq!(logged[0].2, LOGGED_NOT);
+            let pages = browser.pages.borrow().len();
+            agents.update(cx, |a, cx| a.page_done(request, String::new(), None, cx));
+            cx.run_until_parked();
+            assert!(answer.try_recv().is_err(), "a late answer replied twice");
+            assert_eq!(log(&agents, "claude-code", cx), logged);
+            assert_eq!(browser.pages.borrow().len(), pages, "a late answer went on");
+            continue;
+        }
+        assert!(
+            answer.try_recv().is_err(),
+            "it said not signed in too early"
+        );
+        agents.update(cx, |a, cx| {
+            a.page_done(request, String::new(), Some(Failure::NoSavedLogin), cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(answer.try_recv().unwrap(), ToolResult::error(NOT_SIGNED_IN));
+        assert_eq!(log(&agents, "claude-code", cx)[0].2, LOGGED_NOT);
+        let fills = (browser.pages.borrow().iter())
+            .filter(|p| p.2 == PageAction::SignIn)
+            .count();
+        assert_eq!(
+            fills, 1,
+            "it asked the password manager after access was off"
+        );
+    }
+}
+
+#[gpui::test]
+fn a_sign_in_the_core_already_submitted_reports_what_happened(cx: &mut TestAppContext) {
+    let (agents, browser, _) = at_sign_in(&[], true, cx);
+    browser.uncancellable.set(true);
+    let answer = sign_in(&agents, cx);
+    let (_, request, ..) = last_page(&browser);
+    agents.update(cx, |a, cx| a.set_saved_logins("Default", false, cx));
+    agents.update(cx, |a, cx| a.page_done(request, String::new(), None, cx));
+    let page = page_done(&agents, &browser, answer, sign_in_tree(false), cx);
+    assert!(page.text.starts_with(SIGNED_IN), "{}", page.text);
+    assert_eq!(log(&agents, "claude-code", cx)[0].2, "");
+}

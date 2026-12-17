@@ -289,6 +289,10 @@ impl Browser for Core {
         bc_safe::agent_page(agent, tab, request, action as i32, element, text);
     }
 
+    fn cancel_page(&self, agent: &str, tab: u64, request: u64) -> bool {
+        crate::bc_api::cancel_agent_page(agent, tab, request)
+    }
+
     fn url_for(&self, text: &str) -> Option<String> {
         bc_safe::typed_url(0, text)
     }

@@ -584,6 +584,14 @@ void bc_agent_page(const char* agent,
                                                           text ? text : "");
 }
 
+namespace browser_core::api {
+
+bool AgentPageCancel(const char* agent, bc_id tab, uint64_t request) {
+  return agent && AgentPage::Cancel(tab, agent, request);
+}
+
+}
+
 void bc_agent_request(const char* agent,
                       bc_id tab,
                       uint64_t request,

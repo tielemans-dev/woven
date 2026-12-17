@@ -87,6 +87,8 @@ struct Made {
     default_browser: std::cell::Cell<bool>,
     legacy_sign_in: std::cell::Cell<bool>,
     legacy_fields: std::cell::Cell<bool>,
+    page_cancels: RefCell<Vec<(u64, u64)>>,
+    uncancellable: std::cell::Cell<bool>,
 }
 
 impl Made {
@@ -339,6 +341,11 @@ impl Browser for Made {
         {
             app.update(|_| ());
         }
+    }
+
+    fn cancel_page(&self, _: &str, tab: u64, request: u64) -> bool {
+        self.page_cancels.borrow_mut().push((tab, request));
+        !self.uncancellable.get()
     }
 
     fn url_for(&self, text: &str) -> Option<String> {

@@ -21,4 +21,14 @@ std::optional<std::pair<std::u16string, std::u16string>> GivenLogin(std::string_
   return std::make_pair(std::move(username), std::move(password));
 }
 
+PageCancel CancelPage(bool queued, bool running, bool submitted_sign_in) {
+  if (queued) {
+    return PageCancel::kDropQueued;
+  }
+  if (!running) {
+    return PageCancel::kNone;
+  }
+  return submitted_sign_in ? PageCancel::kTooLate : PageCancel::kStopRunning;
+}
+
 }

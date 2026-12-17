@@ -255,6 +255,7 @@ pub trait Browser {
         element: i64,
         text: &str,
     );
+    fn cancel_page(&self, agent: &str, tab: u64, request: u64) -> bool;
     fn url_for(&self, text: &str) -> Option<String>;
     fn search_url(&self, space: u64, words: &str) -> Option<String>;
     fn hand_off(&self, agent: &str, tab: u64) -> bool;

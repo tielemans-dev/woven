@@ -1018,6 +1018,10 @@ typedef struct bc_api {
   size_t (*tab_menu_selection)(bc_id tab, char* out, size_t capacity);
   // BC_PAGE_* flags. Older engines can have the same Chromium version without these checks.
   uint32_t (*page_protections)(void);
+  // Stops |agent|'s bc_agent_page |request| on |tab|, queued or running, and never answers it. A
+  // sign-in stops before its next step and empties what it filled. False, and the request goes on
+  // and answers as usual, when there is no such request or a sign-in already pressed Enter.
+  bool (*agent_page_cancel)(const char* agent, bc_id tab, uint64_t request);
 } bc_api;
 
 BC_EXPORT const bc_api* bc_get_api(uint32_t* size);

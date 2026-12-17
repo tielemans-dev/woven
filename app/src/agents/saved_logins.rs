@@ -301,6 +301,7 @@ impl Agents {
         navigating: bool,
         cx: &mut Context<Self>,
     ) {
+        let browser = self.browser.clone();
         let cancelled = self
             .in_flight
             .signing
@@ -308,11 +309,11 @@ impl Agents {
                 if !ids.contains(id) {
                     return false;
                 }
-                if navigating && !s.looking_up {
-                    s.vaults.clear();
-                    return false;
+                if s.looking_up || (!navigating && browser.cancel_page(&s.agent, s.tab, *id)) {
+                    return true;
                 }
-                true
+                s.vaults.clear();
+                false
             })
             .collect::<Vec<_>>();
         for (_, s) in cancelled {

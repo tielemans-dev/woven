@@ -13,6 +13,12 @@ namespace browser_core {
 // with whatever it read wiped.
 std::optional<std::pair<std::u16string, std::u16string>> GivenLogin(std::string_view given);
 
+// What stopping one of an agent's page requests does: a queued one is dropped, a running one stops
+// before its next step. A sign-in that already pressed Enter can't take the press back, so it runs
+// on and answers as usual.
+enum class PageCancel { kNone, kDropQueued, kStopRunning, kTooLate };
+PageCancel CancelPage(bool queued, bool running, bool submitted_sign_in);
+
 }
 
 #endif

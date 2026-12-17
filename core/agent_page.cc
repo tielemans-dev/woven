@@ -35,6 +35,7 @@
 #include "browser_core/agent_permissions.h"
 #include "browser_core/agent_point_rule.h"
 #include "browser_core/agent_session.h"
+#include "browser_core/agent_sign_in_rule.h"
 #include "browser_core/agent_space_page.h"
 #include "browser_core/agent_splash_rule.h"
 #include "browser_core/ax_text.h"
@@ -716,6 +717,36 @@ void AgentPage::SessionEnded(bc_id tab) {
   if (AgentPage* page = contents ? AgentPage::FromWebContents(contents) : nullptr) {
     page->LetGo();
   }
+}
+
+bool AgentPage::Cancel(bc_id tab, const std::string& agent, uint64_t request) {
+  content::WebContents* contents = Tab::FromId(tab);
+  AgentPage* page = contents ? FromWebContents(contents) : nullptr;
+  if (!page || !request) {
+    return false;
+  }
+  const auto mine = [&](const Job& job) { return job.request == request && job.agent == agent; };
+  const auto queued = std::ranges::find_if(page->jobs_, mine);
+  const bool running = page->job_ && mine(*page->job_) && !page->taken_;
+  const bool submitted = running && page->job_->sign_in && page->job_->sign_in->submitted;
+  const PageCancel cancel = CancelPage(queued != page->jobs_.end(), running, submitted);
+  if (cancel == PageCancel::kDropQueued) {
+    std::ranges::fill(queued->text, '\0');
+    page->jobs_.erase(queued);
+    return true;
+  }
+  if (cancel != PageCancel::kStopRunning) {
+    return false;
+  }
+  std::ranges::fill(page->job_->text, '\0');
+  // A taken job answers nothing: the host already told its agent.
+  page->taken_ = true;
+  if (page->job_->sign_in) {
+    page->FailSignIn();
+  } else {
+    page->Fail("The request was cancelled.");
+  }
+  return true;
 }
 
 uint64_t AgentPage::TakeJob(content::WebContents* contents) {
@@ -4213,6 +4244,7 @@ void AgentPage::SubmitSignIn(uint64_t request, int64_t password) {
                page->FailSignIn();
                return;
              }
+             page->job_->sign_in->submitted = true;
              page->PressKey("Enter", base::BindOnce(&AgentPage::Settle, page));
            },
            weak_factory_.GetWeakPtr(), request));
