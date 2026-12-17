@@ -245,7 +245,7 @@ impl Timeline {
                     me.change(Change::Lock,cx);fill(&me.filter,"",window,cx);fill(&me.domain,"",window,cx);me.expanded=None;
                 }))))
             .children(error.map(|e|note(t,e)))
-            .child(note(t,"Saves the domain of the foreground page when it loads. Skips private windows, agent tabs, protected sites and active forms. Stored on this device. Sharing visits with a model requires your review each time."))
+            .child(note(t,"Saves the domain of the foreground page when it loads. Skips private windows, agent tabs and protected sites. Stored on this device. Sharing visits with a model requires your review each time."))
             .child(pause)
             .child(ruled(t).child(title("Readable page text"))
                 .child(button("history-save",t,"Save current page",Weight::Quiet).disabled(paused||error.is_some()).on_press(cx.listener(|me,_,_,cx|me.change(Change::SavePage,cx))))

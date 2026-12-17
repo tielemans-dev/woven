@@ -98,6 +98,14 @@ impl Sessions {
     pub(super) fn showing(&self) -> bool {
         self.open.is_some() || self.control.is_some()
     }
+    #[cfg(test)]
+    pub(super) fn show_at(&mut self, width: f32) {
+        self.open = Some(Scope {
+            profile: 1,
+            origin: Origin::Shared,
+        });
+        self.width = Some(width);
+    }
     pub(super) fn forget(&mut self, tab: u64) {
         self.drafts.retain(|key, _| key.origin != Origin::Tab(tab));
     }
@@ -579,6 +587,20 @@ impl Shell {
         f32::from(self.viewport.width) - self.card_left() - self.card_rim()
     }
 
+    pub(super) fn ask_frame(&self) -> Option<gpui::Bounds<gpui::Pixels>> {
+        let rim = self.card_rim();
+        let width = self.ask_width(self.ask_room());
+        (width > rim).then(|| {
+            gpui::Bounds::from_corners(
+                gpui::point(self.viewport.width - px(width), px(self.toolbar_height())),
+                gpui::point(
+                    self.viewport.width - px(rim),
+                    self.viewport.height - px(rim),
+                ),
+            )
+        })
+    }
+
     pub(super) fn ask_width(&self, available: f32) -> f32 {
         if !self.desktop.ask.showing() || !self.has_toolbar() || self.side_panel.is_some() {
             return 0.;
@@ -603,12 +625,8 @@ impl Shell {
                 .clone()
                 .into_any_element()
         };
-        let rim = self.card_rim();
-        let width = self.ask_width(self.ask_room());
-        if width <= rim {
-            return None;
-        }
-        let left = f32::from(self.viewport.width) - width;
+        let frame = self.ask_frame()?;
+        let left = f32::from(frame.left());
         let edge = div()
             .id("ask-resize")
             .absolute()
@@ -665,10 +683,10 @@ impl Shell {
         Some(
             div()
                 .absolute()
-                .right(px(rim))
-                .top(px(self.toolbar_height()))
-                .bottom(px(rim))
-                .w(px(width - rim))
+                .left(frame.left())
+                .top(frame.top())
+                .w(frame.size.width)
+                .h(frame.size.height)
                 .rounded(px(self.card_radius()))
                 .overflow_hidden()
                 .occlude()

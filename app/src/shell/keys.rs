@@ -102,6 +102,7 @@ pub fn rebindable(command: Command) -> bool {
         Command::Quit
             | Command::Undo
             | Command::Redo
+            | Command::MoveSidebar
             | Command::RecentTab
             | Command::RecentTabBack
             | Command::MoveToSpace(_)

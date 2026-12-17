@@ -316,19 +316,48 @@ fn a_woven_rail_floats_the_page_card_beside_it_and_owns_the_window_buttons(
 }
 
 #[gpui::test]
-fn the_page_and_the_ask_panel_measure_the_same_room_beside_a_rail(cx: &mut TestAppContext) {
+fn the_ask_panel_sits_one_rim_from_the_page_at_its_widest_and_follows_a_moving_rail(
+    cx: &mut TestAppContext,
+) {
     let shell = shell(cx);
-    for width in [48., 260., 360.] {
-        shell.update(cx, |shell, cx| shell.set_rail_width(width, false, cx));
+    let told = Rc::new(std::cell::Cell::new(0));
+    cx.update(|cx| {
+        let told = told.clone();
+        cx.observe(&shell, move |_, _| told.set(told.get() + 1))
+            .detach();
+    });
+    shell.update(cx, |shell, cx| {
+        shell.desktop_layout(false, false, false, true, cx);
+        shell.set_rail_width(260., false, cx);
+        shell.desktop.ask.show_at(690.);
+    });
+    for (width, moving) in [(260., false), (300., true), (360., true), (48., false)] {
+        shell.update(cx, |shell, cx| shell.set_rail_width(width, moving, cx));
         shell.read_with(cx, |shell, _| {
             let (page, _) = shell.page_frame(VIEWPORT);
-            assert_eq!(page.size.width, px(shell.ask_room()));
-            assert_eq!(
-                shell.ask_room(),
-                f32::from(VIEWPORT.width) - width - CARD_INSET
-            );
+            let ask = shell.ask_frame().expect("the panel is showing");
+            assert_eq!(ask.left() - page.right(), px(CARD_INSET), "at rail {width}");
+            assert_eq!(VIEWPORT.width - ask.right(), px(CARD_INSET));
+            assert_eq!(ask.top(), page.top());
+            assert_eq!(ask.bottom(), page.bottom());
         });
     }
+    shell.update(cx, |shell, _| shell.desktop.ask.show_at(300.));
+    cx.run_until_parked();
+    told.set(0);
+    shell.update(cx, |shell, cx| shell.set_rail_width(200., true, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        told.get(),
+        0,
+        "a narrow panel keeps its place as the rail moves"
+    );
+    shell.update(cx, |shell, cx| {
+        shell.desktop.ask.show_at(690.);
+        shell.set_rail_width(240., true, cx)
+    });
+    cx.run_until_parked();
+    assert!(told.get() > 0, "a panel the rail squeezes is drawn again");
 }
 
 #[gpui::test]
@@ -338,11 +367,19 @@ fn the_desktop_keeps_its_rail_on_the_left_whatever_was_saved(cx: &mut TestAppCon
     shell.update(cx, |shell, cx| {
         shell.set_sidebar_right(true, cx);
         assert!(shell.right, "the older layout still moves its sidebar");
+        assert!(shell.offers(super::Command::MoveSidebar));
         shell.desktop_layout(false, false, false, true, cx);
         assert!(!shell.right);
         shell.set_sidebar_right(true, cx);
         assert!(!shell.right);
+    });
+    cx.update(|cx| cx.set_global(super::SidebarRight(false)));
+    shell.update(cx, |shell, cx| {
+        assert!(!shell.offers(super::Command::MoveSidebar));
         shell.run(super::Command::MoveSidebar, "test", cx);
-        assert!(!shell.right);
+        assert!(
+            !super::sidebar_right(cx),
+            "the command leaves the side alone"
+        );
     });
 }

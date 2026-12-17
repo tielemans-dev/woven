@@ -1850,6 +1850,7 @@ impl Shell {
         if self.rail_width == Some(width) && self.rail_moving == moving {
             return;
         }
+        let asked = self.ask_width(self.ask_room());
         self.rail_width = Some(width);
         let was_moving = std::mem::replace(&mut self.rail_moving, moving);
         if moving || was_moving {
@@ -1860,7 +1861,7 @@ impl Shell {
             || self.adding_pane.is_some()
             || self.split(self.selected).is_some()
             || self.side_panel.is_some()
-            || self.desktop.ask.showing()
+            || asked != self.ask_width(self.ask_room())
             || self.crash_cards.contains_key(&self.selected)
         {
             cx.notify();
