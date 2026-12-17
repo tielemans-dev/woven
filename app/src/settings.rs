@@ -34,12 +34,20 @@ const ARCHIVE_AFTER: [(&str, f64); 5] = [
 
 const ARCHIVE_NEVER: f64 = -1.;
 
-pub(crate) fn archive_after_words() -> String {
-    let after = bc_safe::archive_after();
-    match ARCHIVE_AFTER.iter().find(|&&(_, seconds)| seconds == after) {
-        Some((label, _)) => label.trim_end_matches(" (default)").to_owned(),
-        None => format!("{:.0} hours", after / 3600.),
+pub(crate) fn archive_note_text() -> String {
+    if let [profile] = bc_safe::profiles().as_slice() {
+        let after = bc_safe::profile_archive_after(*profile);
+        if let Some((label, _)) = ARCHIVE_AFTER
+            .iter()
+            .find(|&&(_, seconds)| seconds > 0. && seconds == after)
+        {
+            return format!(
+                "Tabs unseen for {} went to the archive.",
+                label.trim_end_matches(" (default)")
+            );
+        }
     }
+    "Inactive tabs went to the archive.".to_owned()
 }
 
 struct CoreAccount;
@@ -276,15 +284,60 @@ struct ImportPage {
 
 impl Render for ImportPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let look = RowLook::settings(dark(window, cx));
+        let dark = dark(window, cx);
+        let theme = if dark {
+            &woven_ui::tokens::DARK
+        } else {
+            &woven_ui::tokens::LIGHT
+        };
+        let look = RowLook::on(
+            gpui::rgba(theme.page),
+            gpui::rgba(theme.ink),
+            gpui::rgba(theme.signal),
+        );
         self.import
             .update(cx, |import, cx| import.set_look(look, cx));
-        div()
+        let bar = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .h(px(48.))
+            .border_b_1()
+            .border_color(gpui::rgba(theme.hair))
+            .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
+                window.start_window_move()
+            })
+            .text_size(px(browser::tokens::desktop::LABEL))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .child("Import from Other Browsers");
+        let body = div()
             .id("import-page")
-            .size_full()
+            .flex_1()
+            .min_h_0()
             .overflow_y_scroll()
+            .px(px(26.))
+            .py(px(20.))
+            .child(
+                div()
+                    .mb(px(16.))
+                    .text_size(px(browser::tokens::desktop::DETAIL))
+                    .text_color(gpui::rgba(theme.ink2))
+                    .child(concat!(
+                        "Copy selected data into ",
+                        env!("PRODUCT_TITLE"),
+                        " once. Changes in the other browser stay there."
+                    )),
+            )
+            .child(self.import.clone());
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
             .bg(look.surface)
-            .child(self.import.clone())
+            .text_color(look.ink)
+            .child(bar)
+            .child(body)
     }
 }
 
@@ -311,13 +364,11 @@ pub fn show_import(cx: &mut App) {
             }
             cx.remove_global::<ImportWindow>();
         }
-        let size = size(
-            px(woven_ui::settings::WIDTH),
-            px(woven_ui::settings::HEIGHT),
-        );
+        let size = size(px(780.), px(570.));
         let bounds = Bounds::centered(None, size, cx);
         let options = woven2_settings::window_options(bounds, "Import".into());
         let window = cx.open_window(options, |window, cx| {
+            woven_ui::probe::register(window, "import", cx);
             window.on_window_should_close(cx, |_, cx| {
                 cx.remove_global::<ImportWindow>();
                 true
@@ -411,7 +462,7 @@ fn set_off(name: &str, is_off: bool) {
 
 pub fn read_switches(cx: &mut App) {
     cx.set_global(shell::SidebarEdge(!off(NO_EDGE_REVEAL)));
-    cx.set_global(shell::SidebarRight(off(SIDEBAR_RIGHT)));
+    cx.set_global(shell::SidebarRight(false));
     browser::recent::set_switches(!off(NO_RECENT), recent_sites_off(), cx);
 }
 
@@ -438,10 +489,6 @@ pub fn set_recent_site(site: &str, on: bool, cx: &mut App) {
         true => std::fs::remove_file(path),
         false => std::fs::write(path, sites.join("\n") + "\n"),
     };
-}
-
-pub fn sidebar_right_kept() -> bool {
-    off(SIDEBAR_RIGHT)
 }
 
 pub fn set_sidebar_right(right: bool, cx: &mut App) {
@@ -571,6 +618,7 @@ pub fn look_followed(cx: &mut App) {
     if appearance != shell::app_appearance(cx) {
         log!("browser: appearance followed {}", appearance.name());
         crate::menu_bar::give_host_appearance(appearance);
+        cx.refresh_windows();
     }
     let header = lone_header_kept();
     cx.set_global(shell::AppAppearance(appearance));

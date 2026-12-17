@@ -1,7 +1,7 @@
 use std::cell::Cell;
 
 use crate::tokens::shell::FORM_PLACEHOLDER;
-use gpui::{App, Context, Global, Rgba, canvas, div, point, prelude::*, px, size};
+use gpui::{App, Context, Rgba, canvas, div, point, prelude::*, px, size};
 
 use super::Shell;
 use crate::{
@@ -16,15 +16,7 @@ thread_local! {
     static RECKONED: Cell<Option<Reckoned>> = const { Cell::new(None) };
 }
 
-#[derive(Clone, Copy, Default)]
-pub struct AppAppearance(pub Appearance);
-
-impl Global for AppAppearance {}
-
-pub fn app_appearance(cx: &App) -> Appearance {
-    cx.try_global::<AppAppearance>()
-        .map_or(Appearance::Automatic, |chosen| chosen.0)
-}
+pub use woven_ui::appearance::{AppAppearance, app_appearance};
 
 const PALETTES: usize = 64;
 
@@ -65,17 +57,11 @@ impl Shell {
     }
 
     pub(super) fn watch_appearance(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
-        let system = match window.appearance() {
-            gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight => Tone::Light,
-            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark => Tone::Dark,
-        };
         self.app_appearance = app_appearance(cx);
-        let chosen = match self.app_appearance {
-            Appearance::Light => Some(Tone::Light),
-            Appearance::Dark => Some(Tone::Dark),
-            Appearance::Automatic => None,
-        };
-        self.system_tone = self.forced_tone.or(chosen).unwrap_or(system);
+        let dark = self.app_appearance.is_dark(window.appearance());
+        self.system_tone = self
+            .forced_tone
+            .unwrap_or(if dark { Tone::Dark } else { Tone::Light });
         let active = window.is_window_active();
         if active && !self.window_active {
             cx.defer_in(window, |shell, _, cx| shell.live_window_active(cx));

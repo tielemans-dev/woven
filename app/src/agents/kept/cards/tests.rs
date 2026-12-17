@@ -248,3 +248,34 @@ fn a_cards_log_is_a_file_of_its_own_read_back_whole_or_not_at_all() {
     assert!(remove(&root, &id));
     assert!(!folder.exists());
 }
+
+#[test]
+fn a_reply_to_stopped_work_uses_only_conversation_text() {
+    use crate::agents::kept::log::Record;
+    use crate::agents::model::{Item, Part};
+    let prior = stopped_messages(vec![
+        Record::You("Compare the routes.".into()),
+        Record::Chip("The private tab".into()),
+        Record::Said("Checking times.".into()),
+        Record::Page("Not part of the chat".into()),
+        Record::Aside("An intermediate action".into()),
+        Record::Step {
+            glyph: "icons/search.svg",
+            words: "Step".into(),
+            came: "Content outside the conversation".into(),
+            failed: false,
+        },
+        Record::Answer {
+            text: "Two hours by train.".into(),
+            at: "12:04".into(),
+        },
+    ]);
+    assert_eq!(
+        prior,
+        vec![
+            Item::User(vec![Part::Text("Compare the routes.".into())]),
+            Item::Said("Checking times.".into()),
+            Item::Said("Two hours by train.".into()),
+        ]
+    );
+}

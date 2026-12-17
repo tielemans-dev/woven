@@ -15,7 +15,7 @@ use gpui::{
 };
 use image::{Frame, RgbaImage};
 
-use super::{Shell, new_space::ease_out, pane_frames};
+use super::{Shell, new_space::ease_out};
 use crate::elevation::Level;
 
 use crate::tokens::shell::picture::REST;
@@ -291,8 +291,7 @@ impl Shell {
             .iter()
             .position(|&pane| pane == self.selected)
             .unwrap_or(0);
-        let (stacked, shares) = (self.stacked(self.selected), self.shares(self.selected));
-        pane_frames(frame, panes.len(), stacked, &shares)[focused]
+        self.current_frames(frame)[focused]
     }
 
     pub(super) fn picture_bounds(&self, now: Instant) -> Option<Bounds<Pixels>> {

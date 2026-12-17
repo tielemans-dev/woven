@@ -82,13 +82,24 @@ fn mute_all_tabs_mutes_them_and_unmute_all_is_its_way_back(cx: &mut TestAppConte
 fn enter_full_screen_reads_exit_in_full_screen(cx: &mut TestAppContext) {
     let (shell, host) = window(cx, &[1]);
     let full = [Command::ToggleFullScreen];
-    assert_eq!(listed(cx, "toggle", &full), ["Enter Full Screen"]);
+    let shortcut = if super::keys::OFF_THE_MAC {
+        String::new()
+    } else {
+        format!(" {}", crate::shell::keystroke_label("ctrl-cmd-f"))
+    };
+    assert_eq!(
+        listed(cx, "toggle", &full),
+        [format!("Enter Full Screen{shortcut}")]
+    );
     shell.update(cx, |shell, cx| {
         shell.run(Command::ToggleFullScreen, "command bar", cx)
     });
     assert!(host.take().contains(&"toggle full screen".to_owned()));
     shell.update(cx, |shell, _| shell.full_screen = true);
-    assert_eq!(listed(cx, "full screen", &full), ["Exit Full Screen"]);
+    assert_eq!(
+        listed(cx, "full screen", &full),
+        [format!("Exit Full Screen{shortcut}")]
+    );
 }
 
 #[gpui::test]
@@ -130,7 +141,7 @@ fn new_profile_asks_its_name_in_any_space(cx: &mut TestAppContext) {
 
 fn reopen_dimmed(host: &Recorder) -> bool {
     let bar = host.menu_bar.borrow().clone();
-    let file = crate::menu_bar_items::menus(&bar, None, None, false, true)
+    let file = crate::menu_bar_items::menus(&bar, None, None, false, true, true)
         .into_iter()
         .find(|menu| menu.name == "File")
         .expect("no File menu");

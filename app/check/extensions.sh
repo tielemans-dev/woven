@@ -141,10 +141,10 @@ grep -q '^browser: title [0-9]* clicked popup-1$' "$log" ||
   fail "Check Clicked's pop-up window wasn't a window with its one tab: $(grep 'title [0-9]* clicked ' "$log")"
 grep -q "chrome-extension://$clicked/made.html" "$log" &&
   fail "Check Clicked's pop-up window opened as a tab"
-send menu "Pin to URL Field › Check Popup"
-expect "^browser: pin extension $popup\$" "Pin to URL Field › Check Popup didn't reach the UI"
+send menu "Pin to Toolbar › Check Popup"
+expect "^browser: pin extension $popup\$" "Pin to Toolbar › Check Popup didn't reach the UI"
 expect "^browser: extension actions $popup\$" "the pinned Check Popup didn't show in the URL field"
-send menu "Pin to URL Field › Check Clicked"
+send menu "Pin to Toolbar › Check Clicked"
 expect "^browser: extension actions $popup $clicked\$" \
   "the pinned Check Clicked didn't show after Check Popup"
 index=$(today | tr ' ' '\n' | grep -n "^$first\$" | cut -d: -f1)
@@ -281,7 +281,7 @@ expect "^browser: menu shown $(cased 'Unpin, Remove, Manage Extension')\$" \
 send choose "$(cased 'Manage Extension')"
 expect "^browser: loaded [0-9]* chrome://extensions/?id=$clicked\$" \
   "Manage Extension didn't open Check Clicked's details"
-send menu "Pin to URL Field › Check Third"
+send menu "Pin to Toolbar › Check Third"
 expect "^browser: extension actions $popup:1 $clicked $third\$" \
   "the pinned Check Third didn't show after Check Clicked"
 ../tools/window-screenshot.sh "$pid" "$out/extension-overflow.png" || fail "no window to capture"
@@ -294,8 +294,8 @@ expect "^browser: extension popup $third\$" "Check Third's popup didn't show"
 ../tools/window-screenshot.sh "$pid" "$out/extension-overflow-popup.png" ||
   fail "no window to capture"
 close_popup "$page_point"
-send menu "Pin to URL Field › Check Clicked"
-expect "^browser: unpin extension $clicked\$" "Pin to URL Field › Check Clicked didn't unpin it"
+send menu "Pin to Toolbar › Check Clicked"
+expect "^browser: unpin extension $clicked\$" "Pin to Toolbar › Check Clicked didn't unpin it"
 expect "^browser: extension actions $popup:1 $third\$" \
   "unpinning Check Clicked didn't give Check Third its place"
 post rightclick $second_place
@@ -310,8 +310,8 @@ expect "^browser: menu shown $(cased 'Unpin, Options, Remove, Manage Extension')
 send choose Unpin
 expect "^browser: unpin extension $third\$" "Unpin didn't reach the UI"
 expect "^browser: extension actions $popup:1\$" "Unpin didn't take Check Third's action away"
-send menu "Pin to URL Field › Check Popup"
-expect "^browser: unpin extension $popup\$" "Pin to URL Field › Check Popup didn't unpin it"
+send menu "Pin to Toolbar › Check Popup"
+expect "^browser: unpin extension $popup\$" "Pin to Toolbar › Check Popup didn't unpin it"
 expect '^browser: extension actions $' "unpinning the last action left it in the URL field"
 if [ "$(uname)" = Darwin ]; then
   popup_key="p alt shift" popup_named=alt-shift-p popup_said=⌥⇧P third_named=cmd-j
@@ -373,7 +373,7 @@ expect '^browser: command jump-to-selection via page$' \
   "⌘J with the page focused didn't reach the UI"
 none_since "^browser: extension command $third " ||
   fail "⌘J with the page focused ran Check Third's command, which suggested it"
-send menu "Pin to URL Field › Check Third"
+send menu "Pin to Toolbar › Check Third"
 expect "^browser: extension actions $third\$" "the pinned Check Third didn't show again"
 post rightclick $second_place
 expect "^browser: menu shown $(cased 'Unpin, Options, Remove, Manage Extension')\$" \
@@ -536,7 +536,7 @@ expect '^browser: title [0-9]* clicked kept closed$' "Check Clicked's kept pop-u
 quit_by_key
 await '^browser: command quit via ' || fail "⌘Q didn't quit"
 exited
-echo "ok: the Extensions menu lists the profile's extensions by name, and choosing one runs its action on the tab shown: one without a popup hears the click, and opens a pop-up window of its own, not a tab ($out/extension-popup-window.png), and one with a popup shows it with the keyboard, which escape closes, giving the browser window the keyboard back. Pin to URL Field pins and unpins them, and the pinned actions show at the URL field's end in the order pinned, with their badges for the tab shown as they change. A click on one runs it, with its popup hanging from it, and its right-click menu unpins it, opens its options and its details, and removes it after asking. The ones that don't fit are behind the overflow button, whose menu runs them. Manage Extensions… opens Chrome's extensions page. The Site Controls list the unpinned extensions by name, and a click on one's tile runs it, its popup hanging from the tile, and its right-click menu moves it to the top, pinning it, unpins it, and asks before removing it. Their keyboard commands and their actions' keys run from the page and the UI, but one they suggest that's the browser's stays the browser's. An extension's side panel opens from its action as a card right of the page with its page loaded, its page takes the keyboard, its edge drags it narrower, its header's ✕ and ⋯ menu close it, and a tab's own panel goes on a switch to a tab without one and comes back with it at the width given. Windows: $out/extension-actions.png, $out/extension-popup.png, $out/extension-overflow.png, $out/extension-overflow-popup.png, $out/extension-key-popup.png, $out/extensions.png, $out/extension-remove.png, $out/site-controls-extensions.png, $out/site-controls-extension-popup.png, $out/site-controls-move-to-top.png, $out/site-controls-remove.png, $out/side-panel.png, $out/side-panel-resized.png"
+echo "ok: the Extensions menu lists the profile's extensions by name, and choosing one runs its action on the tab shown: one without a popup hears the click, and opens a pop-up window of its own, not a tab ($out/extension-popup-window.png), and one with a popup shows it with the keyboard, which escape closes, giving the browser window the keyboard back. Pin to Toolbar pins and unpins them, and the pinned actions show at the URL field's end in the order pinned, with their badges for the tab shown as they change. A click on one runs it, with its popup hanging from it, and its right-click menu unpins it, opens its options and its details, and removes it after asking. The ones that don't fit are behind the overflow button, whose menu runs them. Manage Extensions… opens Chrome's extensions page. The Site Controls list the unpinned extensions by name, and a click on one's tile runs it, its popup hanging from the tile, and its right-click menu moves it to the top, pinning it, unpins it, and asks before removing it. Their keyboard commands and their actions' keys run from the page and the UI, but one they suggest that's the browser's stays the browser's. An extension's side panel opens from its action as a card right of the page with its page loaded, its page takes the keyboard, its edge drags it narrower, its header's ✕ and ⋯ menu close it, and a tab's own panel goes on a switch to a tab without one and comes back with it at the width given. Windows: $out/extension-actions.png, $out/extension-popup.png, $out/extension-overflow.png, $out/extension-overflow-popup.png, $out/extension-key-popup.png, $out/extensions.png, $out/extension-remove.png, $out/site-controls-extensions.png, $out/site-controls-extension-popup.png, $out/site-controls-move-to-top.png, $out/site-controls-remove.png, $out/side-panel.png, $out/side-panel-resized.png"
 
 home="$PWD/$out/native-home"
 rm -rf "$home"

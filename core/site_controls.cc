@@ -186,11 +186,15 @@ int PictureInPictureOf(content::WebContents* contents) {
     return BC_PICTURE_IN_PICTURE_NONE;
   }
   const std::vector<MediaSessionAction> actions = session->GetMediaSessionActionsSync();
-  if (std::ranges::contains(actions, MediaSessionAction::kExitPictureInPicture)) {
-    return BC_PICTURE_IN_PICTURE_EXIT;
+  const auto info = session->GetMediaSessionInfoSync();
+  if (info->picture_in_picture_state ==
+      media_session::mojom::MediaPictureInPictureState::kInPictureInPicture) {
+    return std::ranges::contains(actions, MediaSessionAction::kExitPictureInPicture)
+               ? BC_PICTURE_IN_PICTURE_EXIT
+               : BC_PICTURE_IN_PICTURE_NONE;
   }
-  const bool playing = session->GetMediaSessionInfoSync()->playback_state ==
-                       media_session::mojom::MediaPlaybackState::kPlaying;
+  const bool playing =
+      info->playback_state == media_session::mojom::MediaPlaybackState::kPlaying;
   return playing && std::ranges::contains(actions, MediaSessionAction::kEnterPictureInPicture)
              ? BC_PICTURE_IN_PICTURE_ENTER
              : BC_PICTURE_IN_PICTURE_NONE;

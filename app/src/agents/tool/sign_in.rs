@@ -3,7 +3,7 @@ use gpui::Context;
 use super::{AgentTool, Called};
 use crate::agents::saved_logins::{LOGGED_NOT, NOT_SIGNED_IN, sign_in_act};
 use crate::agents::tier::Why;
-use crate::agents::{Agents, Refused, site, tools};
+use crate::agents::{Agents, Call, Refused, ToolResult, site, tools};
 
 pub(super) struct SignIn {
     tab: u64,
@@ -63,6 +63,18 @@ impl AgentTool for SignIn {
     }
 
     fn run(self, agents: &mut Agents, called: Called, cx: &mut Context<Agents>) {
+        self.submit(agents, called, None, cx);
+    }
+}
+
+impl SignIn {
+    fn submit(
+        self,
+        agents: &mut Agents,
+        called: Called,
+        chosen: Option<&str>,
+        cx: &mut Context<Agents>,
+    ) {
         let Called {
             id,
             agent,
@@ -71,6 +83,30 @@ impl AgentTool for SignIn {
             ..
         } = called;
         let act = sign_in_act(&agent, connection, id, self.tab, reply);
-        agents.start_sign_in(act, self.field, cx);
+        agents.start_sign_in(act, self.field, chosen, cx);
+    }
+}
+
+impl Agents {
+    pub(in crate::agents) fn submit_chosen_login(
+        &mut self,
+        call: Call,
+        expected: (u64, i64),
+        chosen: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(called) = self.ready_call(call, cx) else {
+            return false;
+        };
+        let Some(login) = SignIn::parse(self, &called, cx).and_then(|s| s.check(self, &called, cx))
+        else {
+            return false;
+        };
+        if (login.tab, login.field) != expected || chosen.is_empty() {
+            _ = called.reply.send(ToolResult::error(NOT_SIGNED_IN));
+            return false;
+        }
+        login.submit(self, called, Some(chosen), cx);
+        true
     }
 }

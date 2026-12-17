@@ -12,8 +12,9 @@ pub const ACCESS_ACTION: &str = "access";
 
 pub(super) const ACTS: [&str; 5] = ["click", "type", "select_option", "press_key", "drag"];
 
-pub(super) const IN_USE_ANSWERS: [&str; 34] = [
+pub(super) const IN_USE_ANSWERS: [&str; 35] = [
     "read_file",
+    "edit_file",
     "list_tabs",
     "your_tabs",
     "open_your_tab",
@@ -138,11 +139,13 @@ impl Agents {
     ) -> Option<Why> {
         match (why, sensitive) {
             (Some(FENCED), _) => Some(Why::Fenced),
+            (Some(page::PERMISSION), _) => Some(Why::Permission),
+            (Some(page::UNVERIFIED_FORM), _) => Some(sensitive.unwrap_or(Why::Act)),
             (Some(page::ORDER), _) => Some(Why::Order),
             (Some(page::SENDS), Some(sensitive)) => Some(sensitive),
             (Some(page::SENDS), None) => Some(Why::Message),
             (Some(DOWNLOADS), _) => Some(Why::Download),
-            (Some(UNSAVED), _) => Some(Why::Discard),
+            (Some(UNSAVED | page::DELETES), _) => Some(Why::Discard),
             (Some(CHANGES_ASK), _) => Some(Why::Request),
             (Some(offered::RUNS_PAGE_CODE), sensitive) => Some(sensitive.unwrap_or(Why::Act)),
             (Some(_), sensitive) => Some(sensitive.unwrap_or(Why::Sensitive)),
@@ -158,15 +161,7 @@ impl Agents {
     }
 
     pub(super) fn said_always(&self, agent: &str, site: &str, why: Why) -> bool {
-        let covered = !matches!(
-            why,
-            Why::Fenced
-                | Why::Never
-                | Why::SignIn
-                | Why::SignInSensitive
-                | Why::InUse
-                | Why::Folder
-        );
+        let covered = why.allows_site_grant();
         let answers = self.grants.get(&self.answers_of(agent));
         covered && answers.and_then(|sites| sites.get(site)) == Some(&true)
     }
@@ -176,31 +171,43 @@ impl Agents {
         if site.is_empty() {
             return;
         }
-        let who = self.task(key).map_or_else(
-            || key.to_string(),
-            |task| {
-                let asked = (task.stops.iter())
-                    .rfind(|stop| !stop.settled && stop.at == site)
-                    .map(|stop| stop.agent.clone());
-                let session = task.session.as_ref().map(|session| session.agent.clone());
-                asked.or(session).unwrap_or_else(|| key.to_string())
-            },
-        );
+        let Some(stop) = self
+            .task(key)
+            .filter(|t| !t.private && !t.labels.restricted && !t.deleted && !t.dismissed)
+            .and_then(|task| task.stops.iter().rfind(|s| !s.settled))
+        else {
+            return;
+        };
+        if stop.site != site
+            || !stop.why.allows_site_grant()
+            || self.said_never(&stop.agent, &site)
+            || (stop.tab != 0
+                && (super::site(&self.browser.tab(stop.tab, cx).url) != site
+                    || self.came_to(stop.tab, cx).is_some()
+                    || self.is_sensitive(&self.profile_of_tab(stop.tab, cx), &site)
+                    || self.held.contains_key(&stop.tab)
+                    || self.in_field.contains(&stop.tab)))
+        {
+            return;
+        }
+        let (who, tab) = (stop.agent.clone(), stop.tab);
         let answers = self.answers_of(&who);
+        self.cancel_grant_reviews(&answers, Some(&site), cx);
         self.grants
             .entry(answers.clone())
             .or_default()
             .insert(site.clone(), true);
         self.save();
         log!("browser: agent {answers} always on {site}");
-        let asked = (self.task(key).map(open_stops).into_iter().flatten())
-            .filter(|(agent, _)| *agent == who)
-            .collect();
-        self.answer_stops(asked, Event::QuestionAnswered, cx);
+        self.answer_stops(vec![(who.clone(), tab)], Event::QuestionAnswered, cx);
         let Some(task) = self.task_mut(key) else {
             return cx.notify();
         };
-        for stop in task.stops.iter_mut().filter(|stop| stop.agent == who) {
+        for stop in task
+            .stops
+            .iter_mut()
+            .filter(|stop| stop.agent == who && stop.site == site && stop.why.allows_site_grant())
+        {
             stop.settled = true;
         }
         let (agent, connection) = match &task.session {
@@ -217,7 +224,9 @@ impl Agents {
             "",
         );
         if runs {
-            let told = format!("The user always allows this on {site} now. Try it again.");
+            let told = format!(
+                "The user allows ordinary clicks, typing and downloads on {site}. Try again within your current permissions."
+            );
             self.tell_task(key, told, true, cx);
         }
         cx.notify();
@@ -324,10 +333,22 @@ impl Agents {
             return;
         }
         let asked = open_stops(task);
+        let principal = task
+            .session
+            .as_ref()
+            .map(|s| s.agent.clone())
+            .unwrap_or_else(|| key.to_string());
+        self.cancel_agent_reviews(&principal, cx);
         let Some(task) = self.task_mut(key) else {
             return;
         };
         task.tier = tier;
+        task.file_version += 1;
+        if tier == Tier::Look
+            && let Some(session) = &mut task.folder_session
+        {
+            session.writable = false;
+        }
         if ended {
             task.picked_from.get_or_insert(from);
         }

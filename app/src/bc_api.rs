@@ -96,6 +96,74 @@ entries! {
     agent_use_page_tool: AgentUsePageTool;
     restore_pinned_urls: RestorePinnedUrls;
     set_restore_pinned_urls: SetRestorePinnedUrls;
+    tab_split_layout: ProfileLines;
+    tab_set_split_layout: unsafe extern "C" fn(bc::bc_id, *const c_char) -> bool;
+    tab_split_beside: unsafe extern "C" fn(bc::bc_id, bc::bc_id, bool, bool) -> bool;
+    tab_menu_selection: ProfileLines;
+    page_protections: unsafe extern "C" fn() -> u32;
+    agent_page_cancel: unsafe extern "C" fn(*const c_char, bc::bc_id, u64) -> bool;
+    archive_clear_profile: unsafe extern "C" fn(bc::bc_id) -> bc::bc_id;
+}
+
+pub fn clear_profile_archive(profile: bc::bc_id) -> Option<bc::bc_id> {
+    let clear = archive_clear_profile()?;
+    Some(unsafe { clear(profile) })
+}
+
+pub fn cancel_agent_page(agent: &str, tab: bc::bc_id, request: u64) -> bool {
+    let (Some(cancel), Ok(agent)) = (agent_page_cancel(), CString::new(agent)) else {
+        return false;
+    };
+    unsafe { cancel(agent.as_ptr(), tab, request) }
+}
+
+pub fn has_page_protection(flag: u32) -> bool {
+    page_protections().is_some_and(|read| unsafe { read() & flag == flag })
+}
+
+pub fn menu_selection(tab: u64) -> Option<String> {
+    let read = tab_menu_selection()?;
+    let mut buffer = vec![0u8; 65537];
+    let count = unsafe { read(tab, buffer.as_mut_ptr().cast(), buffer.len()) };
+    if count == 0 || count >= buffer.len() {
+        return None;
+    }
+    buffer.truncate(count);
+    String::from_utf8(buffer).ok().filter(|s| !s.contains('\0'))
+}
+
+pub fn split_layout(tab: u64) -> String {
+    let Some(read) = tab_split_layout() else {
+        return String::new();
+    };
+    let mut s = [0u8; 8];
+    let n = unsafe { read(tab, s.as_mut_ptr().cast(), s.len()) };
+    s.get(..n)
+        .and_then(|s| std::str::from_utf8(s).ok())
+        .unwrap_or_default()
+        .into()
+}
+
+pub fn apply_split_layout(tab: u64, layout: &str) {
+    if let Some(set) = tab_set_split_layout()
+        && let Ok(s) = CString::new(layout)
+    {
+        unsafe {
+            set(tab, s.as_ptr());
+        }
+    }
+}
+
+pub fn split_beside(tab: u64, with: u64, before: bool, stacked: bool) -> bool {
+    if let Some(join) = tab_split_beside() {
+        return unsafe { join(tab, with, before, stacked) };
+    }
+    use browser::bc_safe;
+    let joined = bc_safe::tab_split_with(tab, with, before);
+    if joined && stacked {
+        bc_safe::tab_set_split_stacked(tab, true);
+    }
+    joined
 }
 
 const KEPT_MOST: usize = 16 * 1024;

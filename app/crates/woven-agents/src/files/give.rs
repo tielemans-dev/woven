@@ -96,6 +96,9 @@ pub fn open(path: &Path, reach: &Reach) -> Result<(OwnedFd, std::ffi::OsString),
         }
         Err(_) => (reach.never.at(path, reach.folders, reach.attached), false),
     };
+    if at == At::Outside {
+        return Err(Refused::Guarded);
+    }
     match decide(reach.tier, at, Op::Read, other_names) {
         Decision::Allow => {}
         Decision::Ask => return Err(Refused::Guarded),
@@ -256,6 +259,7 @@ pub mod words {
             Refused::Gone => "isn't there".into(),
             Refused::Cloud => "isn't downloaded".into(),
             Refused::Attached
+            | Refused::ReadOnly
             | Refused::OtherNames
             | Refused::Changed
             | Refused::TooLarge

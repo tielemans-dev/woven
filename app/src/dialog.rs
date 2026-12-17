@@ -210,6 +210,7 @@ struct Request {
 }
 
 struct Asked {
+    window: Option<u64>,
     question: Question,
     also: Option<SharedString>,
     also_chosen: Option<Box<dyn FnOnce(&mut App)>>,
@@ -354,6 +355,12 @@ pub fn open_at(
 pub const KEY_CONTEXT: &str = "Dialog";
 
 fn bind_keys(cx: &mut App) {
+    struct DialogKeys;
+    impl Global for DialogKeys {}
+    if cx.has_global::<DialogKeys>() {
+        return;
+    }
+    cx.set_global(DialogKeys);
     cx.bind_keys([
         KeyBinding::new("enter", Confirm, Some(KEY_CONTEXT)),
         KeyBinding::new("escape", Cancel, Some(KEY_CONTEXT)),
@@ -857,6 +864,7 @@ impl Dialog {
             None => window.focus(&self.focus, cx),
         }
         self.asked = Some(Asked {
+            window: asker,
             question,
             also,
             also_chosen,
@@ -1107,6 +1115,42 @@ fn field_colors(cx: &App) -> Colors {
     }
 }
 
+pub fn window_closed(id: u64, cx: &mut App) {
+    let Some(window) = cx.try_global::<DialogWindow>().map(|dialog| dialog.0) else {
+        return;
+    };
+    let dismissed = window.update(cx, |dialog, _, cx| {
+        for pending in [
+            &mut dialog.next,
+            &mut dialog.next_account,
+            &mut dialog.next_page,
+        ] {
+            if pending
+                .as_ref()
+                .is_some_and(|request| request.window == Some(id))
+            {
+                *pending = None;
+            }
+        }
+        if dialog
+            .asked
+            .as_ref()
+            .is_some_and(|asked| asked.window == Some(id) && asked.answered_at.is_none())
+        {
+            dialog.asked = None;
+            dialog.returns = None;
+            dialog.host.hide();
+            log!("browser: dialog owner closed");
+            cx.notify();
+            return true;
+        }
+        false
+    });
+    if dismissed.unwrap_or(false) {
+        cx.defer(show_next);
+    }
+}
+
 fn show_next(cx: &mut App) {
     let Some(window) = cx.try_global::<DialogWindow>().map(|dialog| dialog.0) else {
         return;
@@ -1127,6 +1171,8 @@ fn show_next(cx: &mut App) {
 fn button(id: &'static str, label: SharedString, chip: impl IntoElement) -> Stateful<Div> {
     div()
         .id(id)
+        .relative()
+        .children(woven_ui::probe::track(id, label.clone()))
         .h(px(BUTTON_HEIGHT))
         .pl(px(LABEL_X))
         .pr(px(CHIP_END))

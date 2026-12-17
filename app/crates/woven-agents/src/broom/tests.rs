@@ -281,8 +281,14 @@ impl StandIn {
 
     fn program(&self) -> Program {
         let path = format!("{}:/bin:/usr/bin", self.folder.display());
+        let program = self.folder.join("claude");
+        let cli = crate::runner::Cli::Claude;
+        let trust = crate::ready::Candidate::inspect(cli, &program)
+            .unwrap()
+            .approve(cli, &program);
         Program {
-            program: self.folder.join("claude"),
+            trust,
+            program,
             path: Some(path),
             model: None,
             boxed: false,
@@ -318,6 +324,18 @@ fn two_runs_made_back_to_back_have_two_folders() {
         folders.iter().all(|folder| !folder.exists()),
         "each goes with its run"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn revoked_sorter_never_receives_the_tab_list() {
+    let stand_in = StandIn::new("2.1.332", &sorts("{}"));
+    let program = stand_in.program();
+    program.trust.as_ref().unwrap().revoke();
+    let run = Run::new(CAP).unwrap();
+    let answer = run.answer(&program, &handed(&tabs(FEWEST)).unwrap(), FEWEST);
+    assert!(matches!(answer, Err(Failed::Ended)));
+    assert!(!stand_in.at("input").exists());
 }
 
 #[cfg(unix)]

@@ -233,6 +233,17 @@ pub struct Program {
     pub path: Option<String>,
     pub model: Option<String>,
     pub boxed: bool,
+    pub trust: Option<crate::ready::Trust>,
+}
+
+impl Program {
+    fn allowed(&self) -> bool {
+        self.boxed
+            || self
+                .trust
+                .as_ref()
+                .is_some_and(|approval| approval.allows(crate::runner::Cli::Claude, &self.program))
+    }
 }
 
 pub struct Run {
@@ -270,7 +281,7 @@ impl Run {
             &[OsString::from("--version")],
             None,
             deadline,
-            false,
+            program.boxed,
         ))
         .map_err(|failed| match failed {
             Failed::Ended => Failed::Ended,
@@ -283,6 +294,9 @@ impl Run {
         std::fs::write(&instruction, INSTRUCTION).map_err(|_| Failed::NotStarted)?;
         let args = args(&instruction, program.model.as_deref());
         let said = self.run(program, &args, Some(list), deadline, program.boxed)?;
+        if !program.allowed() {
+            return Err(Failed::Ended);
+        }
         parse(&said, handed).ok_or(Failed::Unread)
     }
 
@@ -312,6 +326,10 @@ impl Run {
             program.path.as_deref(),
             wall.as_ref().and_then(Wall::tmp).unwrap_or(&self.folder),
         ));
+        if wall.is_some() {
+            command.envs(wall::claude_sets());
+            command.envs(crate::runner::CLAUDE_WALLED.map(|name| (name, "1")));
+        }
         if let Some(port) = wall.as_ref().and_then(Wall::port) {
             let proxy = format!("http://127.0.0.1:{port}");
             command.envs(crate::runner::PROXY.map(|name| (name, proxy.as_str())));
@@ -325,7 +343,7 @@ impl Run {
         let (said, heard) = mpsc::channel();
         let (stdin, stdout, rising, id) = {
             let mut running = self.running.lock().unwrap();
-            if running.ended {
+            if running.ended || !program.allowed() {
                 return Err(Failed::Ended);
             }
             let (mut child, rising) = match &wall {

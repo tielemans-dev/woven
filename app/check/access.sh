@@ -339,10 +339,9 @@ if ! grep -q '^accessibility: skipped' "$tree"; then
   read_tree "$dialog \"$title\"" > "$intro"
   grep -q " $dialog \"$title\"" "$intro" ||
     fail "the onboarding's Welcome isn't a dialog called by its title, $title: $intro"
-  for name in "Sign in to sync" "Start without an account" "Self-hosted sync"; do
-    grep -q " $button \"$name\"" "$intro" || fail "the Welcome's $name isn't a button: $intro"
-  done
-  heard="its buttons by name"
+  grep -q " $button \"Get started\"" "$intro" || fail "Welcome is missing Get started: $intro"
+  ! grep -q " $button \"Sign in to sync\"" "$intro" || fail "Welcome offered a Woven login: $intro"
+  heard="the Get started button by name"
   if [ "$(uname)" = Linux ]; then
     opened="$out/access-onboarding-focus.txt"
     for _ in $(seq 50); do
@@ -356,14 +355,14 @@ if ! grep -q '^accessibility: skipped' "$tree"; then
     tabbed="$out/access-onboarding-tab.txt"
     for _ in $(seq 50); do
       read_tree "" > "$tabbed"
-      grep -q " $button \"Sign in to sync\" focused" "$tabbed" && break
+      grep -q " $button \"Get started\" focused" "$tabbed" && break
       sleep 0.1
     done
-    grep -q " $button \"Sign in to sync\" focused" "$tabbed" ||
-      fail "⇥ in the onboarding didn't give $screen_reader's focus to its first button, Sign in to sync: $tabbed"
+    grep -q " $button \"Get started\" focused" "$tabbed" ||
+      fail "⇥ in the onboarding didn't give $screen_reader's focus to its first button, Get started: $tabbed"
     [ "$(grep -c ' focused\( \|$\)' "$tabbed")" = 1 ] ||
       fail "after ⇥ in the onboarding, $screen_reader hears more than one node as focused: $tabbed"
-    heard="$heard, focused as it opens, and ⇥ focuses Sign in to sync. Trees: $opened, $tabbed"
+    heard="$heard, focused as it opens, and ⇥ focuses Get started. Trees: $opened, $tabbed"
   fi
   exec 3>&-
   quit

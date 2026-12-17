@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use woven_primitives::foundation::settling::Settling;
 
+use crate::capsule::SpaceStep;
 use crate::layout::{Pt, Rect};
 
 pub fn lerp(from: f32, to: f32, t: f32) -> f32 {
@@ -70,9 +71,9 @@ pub fn head(os: Os, buttons: bool) -> f32 {
 
 pub const TOGGLE: f32 = 28.;
 pub const TOGGLE_X: f32 = 10.;
-pub const HEADER_X: f32 = 44.;
+pub const HEADER_X: f32 = 9.;
 pub const ROW_X: f32 = 7.;
-pub const ROW_GAP: f32 = 4.;
+pub const ROW_GAP: f32 = 2.;
 pub const FOOT_PAD: f32 = 10.;
 pub const UTIL_W: f32 = 28.;
 pub const UTIL_H: f32 = 28.;
@@ -88,6 +89,50 @@ pub fn space_block(t: f32) -> f32 {
 
 pub fn row_width(width: f32) -> f32 {
     (width - 2. * ROW_X).max(0.)
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SpaceSwipe {
+    start: Instant,
+    x: f32,
+    y: f32,
+    across: Option<bool>,
+}
+
+impl SpaceSwipe {
+    pub fn new(now: Instant) -> Self {
+        Self {
+            start: now,
+            x: 0.,
+            y: 0.,
+            across: None,
+        }
+    }
+
+    pub fn moved(&mut self, x: f32, y: f32) {
+        self.x += x;
+        self.y += y;
+        if self.across.is_none() && self.x.abs().max(self.y.abs()) >= 8. {
+            self.across = Some(self.x.abs() > self.y.abs() * 1.25);
+        }
+    }
+
+    pub fn distance(self) -> Option<f32> {
+        (self.across == Some(true)).then_some(self.x)
+    }
+
+    pub fn release(self, now: Instant) -> Option<SpaceStep> {
+        let flick = now.duration_since(self.start) <= Duration::from_millis(120);
+        let threshold = if flick { 40. } else { 112. };
+        if self.across != Some(true) || self.x.abs() < threshold {
+            return None;
+        }
+        Some(if self.x < 0. {
+            SpaceStep::Next
+        } else {
+            SpaceStep::Previous
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -187,40 +232,38 @@ pub struct Grid {
     pub height: f32,
     pub gap: f32,
     pub icon: f32,
-    pub inset: f32,
+    pub columns: usize,
 }
 
 pub const QUADRANT: f32 = 22.;
 
 pub fn grid(width: f32, t: f32) -> Grid {
-    let open_cell = ((width - 28. - 4.) / 2.).max(0.);
+    let columns = if wide(t) { 3 } else { 2 };
+    let x = lerp(2., 9., t);
+    let gap = lerp(0., 5., t);
     Grid {
-        x: lerp(2., 14., t),
-        solo_x: lerp(13., 14., t),
-        cell: lerp(QUADRANT, open_cell, t),
-        height: lerp(QUADRANT, 28., t),
-        gap: lerp(0., 4., t),
+        x,
+        solo_x: lerp(13., 9., t),
+        cell: ((width - 2. * x + gap) / columns as f32 - gap).max(0.),
+        height: lerp(QUADRANT, 38., t),
+        gap,
         icon: lerp(16., 18., t),
-        inset: lerp(3., 8., t),
+        columns,
     }
 }
 
 impl Grid {
-    pub fn rows(count: usize) -> usize {
-        count.div_ceil(2)
-    }
-
     pub fn total(&self, count: usize) -> f32 {
-        let rows = Self::rows(count) as f32;
+        let rows = count.div_ceil(self.columns) as f32;
         (rows * self.height + (rows - 1.).max(0.) * self.gap).max(0.)
     }
 
     pub fn cell_rect(&self, at: usize) -> Rect {
-        self.cell_rect_in(at, 2)
+        self.cell_rect_in(at, self.columns)
     }
 
     pub fn cell_rect_in(&self, at: usize, count: usize) -> Rect {
-        let (row, col) = ((at / 2) as f32, (at % 2) as f32);
+        let (row, col) = ((at / self.columns) as f32, (at % self.columns) as f32);
         let base = if count == 1 { self.solo_x } else { self.x };
         Rect {
             x: base + col * (self.cell + self.gap),
@@ -235,33 +278,30 @@ impl Grid {
 pub enum Util {
     Downloads,
     History,
-    Stage,
     Settings,
 }
 
 impl Util {
-    pub const ALL: [Util; 4] = [Util::Downloads, Util::History, Util::Stage, Util::Settings];
+    pub const ALL: [Util; 3] = [Util::Downloads, Util::History, Util::Settings];
 
     pub fn id(self) -> &'static str {
         match self {
             Util::Downloads => "woven-foot-downloads",
             Util::History => "woven-foot-history",
-            Util::Stage => "woven-foot-stage",
             Util::Settings => "woven-foot-settings",
         }
     }
 }
 
 pub fn utilities(t: f32) -> f32 {
-    lerp(3. * UTIL_PITCH + UTIL_H, UTIL_H, t)
+    lerp(2. * UTIL_PITCH + UTIL_H, UTIL_H, t)
 }
 
 pub fn utility(util: Util, width: f32, t: f32) -> Pt {
     let (stack, open_x) = match util {
         Util::Settings => (0., TOGGLE_X),
-        Util::Stage => (1., TOGGLE_X + 32.),
-        Util::History => (2., width - TOGGLE_X - 60.),
-        Util::Downloads => (3., width - TOGGLE_X - 28.),
+        Util::History => (1., width - TOGGLE_X - 60.),
+        Util::Downloads => (2., width - TOGGLE_X - 28.),
     };
     let above = lerp(stack * UTIL_PITCH, 0., t);
     Pt::new(lerp(TOGGLE_X, open_x, t), utilities(t) - UTIL_H - above)
@@ -333,7 +373,7 @@ mod tests {
     }
 
     #[test]
-    fn the_favorites_are_bare_22_px_quadrants_collapsed_and_titled_cells_open() {
+    fn favorites_fit_two_in_the_narrow_rail_and_three_in_the_wide_rail() {
         let rest = grid(COLLAPSED, 0.);
         let cells: Vec<Rect> = (0..4).map(|at| rest.cell_rect(at)).collect();
         assert_eq!(
@@ -357,23 +397,24 @@ mod tests {
         assert!(cells.iter().all(|cell| cell.right() <= COLLAPSED));
         assert_eq!((rest.icon, rest.total(4), rest.total(5)), (16., 44., 66.));
         let open = grid(EXPANDED, 1.);
-        assert_eq!(open.cell_rect(1).right(), EXPANDED - 14.);
-        assert_eq!((open.icon, open.height, open.total(4)), (18., 28., 60.));
-        assert_eq!(Grid::rows(0), 0);
+        assert!((open.cell_rect(2).right() - (EXPANDED - 9.)).abs() < 0.01);
+        assert_eq!((open.icon, open.height, open.total(4)), (18., 38., 81.));
+        assert_eq!(open.cell_rect(3).x, open.x);
+        assert_eq!(open.cell_rect(6).bottom(), open.total(7));
         assert_eq!(rest.total(0), 0.);
         assert_eq!(
             rest.cell_rect_in(0, 1).x,
             13.,
             "one favorite centers in 48 px"
         );
-        assert_eq!(open.cell_rect_in(0, 1).x, 14.);
+        assert_eq!(open.cell_rect_in(0, 1).x, 9.);
     }
 
     #[test]
     fn the_utilities_unfold_around_settings_into_one_footer_row() {
         let at = |util, t| utility_rect(util, EXPANDED, 900., t);
         let rest: Vec<f32> = Util::ALL.iter().map(|&util| at(util, 0.).y).collect();
-        assert_eq!(rest, [772., 802., 832., 862.], "stacked top to bottom");
+        assert_eq!(rest, [802., 832., 862.], "stacked top to bottom");
         assert!(Util::ALL.iter().all(|&util| at(util, 0.).x == TOGGLE_X));
         for t in [0., 0.5, 1.] {
             assert_eq!(at(Util::Settings, t).x, TOGGLE_X, "settings stays anchored");
@@ -382,7 +423,7 @@ mod tests {
         let open: Vec<(f32, f32)> = (Util::ALL.iter())
             .map(|&util| (at(util, 1.).x, at(util, 1.).y))
             .collect();
-        assert_eq!(open, [(222., 862.), (190., 862.), (42., 862.), (10., 862.)]);
+        assert_eq!(open, [(222., 862.), (190., 862.), (10., 862.)]);
     }
 
     #[test]

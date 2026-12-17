@@ -1,5 +1,6 @@
 use gpui::App;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use super::{Agents, TabInfo, is_web, sensitive, site, tools};
 use crate::broom;
@@ -15,12 +16,14 @@ impl Agents {
         let profile = self.browser.space_profile(task.space);
         (self.browser.user_spaces(&profile).into_iter())
             .flat_map(|space| self.browser.space_tabs(space, cx))
-            .filter(|tab| self.listable(&profile, &tab.url))
+            .filter(|tab| {
+                self.listable(&profile, &tab.url) && !self.said_never(agent, &site(&tab.url))
+            })
             .take(broom::MOST)
             .collect()
     }
 
-    fn listable(&self, profile: &str, url: &str) -> bool {
+    pub(super) fn listable(&self, profile: &str, url: &str) -> bool {
         let host = site(url);
         is_web(url)
             && !host.is_empty()
@@ -37,7 +40,10 @@ impl Agents {
             })
             .collect();
         if let Some(task) = self.task_mut(agent) {
-            task.seen_tabs = tabs.iter().map(|tab| tab.id).collect();
+            task.seen_tabs = tabs
+                .iter()
+                .map(|tab| (tab.id, Sha256::digest(tab.url.as_bytes()).into()))
+                .collect();
         }
         let listed = match rows.is_empty() {
             true => NONE.to_string(),
@@ -66,14 +72,28 @@ impl Agents {
         })
     }
 
-    pub(super) fn your_tab_url(&self, agent: &str, arguments: &Value, cx: &App) -> Option<String> {
+    pub(super) fn copy_target(
+        &self,
+        agent: &str,
+        arguments: &Value,
+        cx: &App,
+    ) -> Option<(u64, u64, String)> {
+        if !self.your_tabs() {
+            return None;
+        }
         let n = arguments.get("n")?.as_u64()?;
         let at = usize::try_from(n).ok()?.checked_sub(1)?;
-        let tab = *self.task(agent)?.seen_tabs.get(at)?;
+        let (tab, address) = *self.task(agent)?.seen_tabs.get(at)?;
         let now = self
             .your_tabs_now(agent, cx)
             .into_iter()
             .find(|seen| seen.id == tab)?;
-        (!self.browser.posted(tab, cx)).then(|| now.url.to_string())
+        let space = self.browser.space_of(tab, cx);
+        let fresh: [u8; 32] = Sha256::digest(now.url.as_bytes()).into();
+        (space != 0
+            && !self.browser.private_space(space)
+            && address == fresh
+            && !self.browser.posted(tab, cx))
+        .then(|| (tab, space, now.url.to_string()))
     }
 }

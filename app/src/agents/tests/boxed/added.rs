@@ -51,7 +51,15 @@ fn told(run: &Run, agent: &str, cx: &mut TestAppContext) -> Option<String> {
 }
 
 fn reads(run: &Run, agent: &str, cx: &mut TestAppContext) -> Vec<PathBuf> {
-    (run.agents).read_with(cx, |agents, _| agents.task(agent).unwrap().reads())
+    run.agents.read_with(cx, |agents, _| {
+        let files = &agents.task(agent).unwrap().files;
+        files
+            .folder
+            .iter()
+            .map(|f| f.root().to_path_buf())
+            .chain(files.attached.clone())
+            .collect()
+    })
 }
 
 fn shown_files(run: &Run, agent: &str, cx: &mut TestAppContext) -> Vec<String> {
@@ -103,7 +111,7 @@ fn the_added_folder_is_told_as_the_right_its_row_and_level_give(cx: &mut TestApp
         ("work", Tier::Work, None, true),
         ("look", Tier::Look, None, false),
         ("view-work", Tier::Work, Some(Row::Read), false),
-        ("view-full", Tier::Full, Some(Row::Read), true),
+        ("view-full", Tier::Full, Some(Row::Read), false),
         ("edit-look", Tier::Look, Some(Row::Change), false),
     ];
     for (name, tier, row, edits) in cases {

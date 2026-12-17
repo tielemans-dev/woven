@@ -7,6 +7,8 @@ use serde_json::{Map, Value, json};
 use super::cli::LINK;
 use crate::PRODUCT;
 
+pub mod captures;
+
 pub const NAME: &str = env!("PRODUCT_AS");
 
 pub const UNNAMED: &str = "Shell agent";
@@ -145,6 +147,11 @@ pub mod exit {
     pub const USAGE: i32 = 2;
     pub const NOT_RUNNING: i32 = 3;
     pub const UNKNOWN: i32 = 4;
+    pub const DISABLED: i32 = 5;
+    pub const FAILED: i32 = 6;
+    pub const CANCELLED: i32 = 7;
+    pub const TIMEOUT: i32 = 8;
+    pub const CONFLICT: i32 = 9;
 }
 
 struct Word {
@@ -578,6 +585,19 @@ fn private(options: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions {
 }
 
 fn save_at(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let format = image::ImageFormat::from_path(path).ok();
+    let mut converted = std::io::Cursor::new(Vec::new());
+    let bytes = if let Some(target @ (image::ImageFormat::Png | image::ImageFormat::Jpeg)) = format
+        && let Ok(source) = image::guess_format(bytes)
+        && target != source
+    {
+        image::load_from_memory_with_format(bytes, source)
+            .and_then(|image| image.write_to(&mut converted, target))
+            .map_err(std::io::Error::other)?;
+        converted.get_ref().as_slice()
+    } else {
+        bytes
+    };
     let mut options = std::fs::OpenOptions::new();
     private(options.write(true).create(true).truncate(true))
         .open(path)?
@@ -590,7 +610,12 @@ fn save_new(dir: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
         let mut random = [0u8; 12];
         getrandom::fill(&mut random).map_err(std::io::Error::other)?;
         let name: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
-        let path = dir.join(format!("{LINK}-shot-{name}.png"));
+        let extension = if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+            "jpg"
+        } else {
+            "png"
+        };
+        let path = dir.join(format!("{LINK}-shot-{name}.{extension}"));
         match write_new(&path, bytes) {
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && tries < 8 => {
                 tries += 1;
@@ -607,15 +632,15 @@ fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         .write_all(bytes)
 }
 
-fn shots() -> PathBuf {
+fn default_capture(bytes: &[u8]) -> std::io::Result<PathBuf> {
     if super::bridge::flatpak_id().is_none() {
-        return std::env::temp_dir();
+        return captures::save(Path::new(&crate::profile_dir()), bytes);
     }
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
     let config = (std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from))
         .unwrap_or_else(|| home.join(".config"));
     let user_dirs = std::fs::read_to_string(config.join("user-dirs.dirs")).ok();
-    downloads(&home, user_dirs.as_deref())
+    save_new(&downloads(&home, user_dirs.as_deref()), bytes)
 }
 
 pub fn downloads(home: &Path, user_dirs: Option<&str>) -> PathBuf {
@@ -632,7 +657,7 @@ pub fn downloads(home: &Path, user_dirs: Option<&str>) -> PathBuf {
 }
 
 pub fn printed(result: &Value, json: bool, output: Option<&Path>) -> Printed {
-    let error = result.get("isError").and_then(Value::as_bool) == Some(true);
+    let mut error = result.get("isError").and_then(Value::as_bool) == Some(true);
     let content = (result.get("content").and_then(Value::as_array))
         .cloned()
         .unwrap_or_default();
@@ -650,13 +675,16 @@ pub fn printed(result: &Value, json: bool, output: Option<&Path>) -> Printed {
                     .and_then(|bytes| {
                         let saved = match output {
                             Some(path) => save_at(path, &bytes).map(|()| path.to_path_buf()),
-                            None => save_new(&shots(), &bytes),
+                            None => default_capture(&bytes),
                         };
                         saved.map_err(|error| error.to_string())
                     });
                 match written {
                     Ok(path) => image = Some(path),
-                    Err(why) => text.push(format!("The screenshot couldn't be saved: {why}")),
+                    Err(why) => {
+                        error = true;
+                        text.push(format!("The screenshot couldn't be saved: {why}"));
+                    }
                 }
             }
             _ => {}
@@ -719,10 +747,22 @@ pub fn renamed(name: &std::ffi::OsStr) -> Option<Printed> {
     Some(Printed {
         out: String::new(),
         err: format!(
-            "This command is now {LINK}. Install it again in {PRODUCT} › Settings › Providers.\n"
+            "This command is now {LINK}. Install it again in {PRODUCT} › Settings › Developers.\n"
         ),
         code: exit::REFUSED,
     })
+}
+
+fn reply(code: i32, text: String, json: bool) -> Printed {
+    let (out, err) = if json {
+        let value = json!({"text": text, "error": code != 0, "image": null});
+        (format!("{value}\n"), String::new())
+    } else if code == 0 {
+        (text, String::new())
+    } else {
+        (String::new(), text + "\n")
+    };
+    Printed { out, err, code }
 }
 
 pub fn run(
@@ -732,20 +772,17 @@ pub fn run(
     agent: Option<Agent>,
     input: impl FnOnce() -> String,
 ) -> Printed {
-    let fail = |code: i32, why: String| Printed {
-        out: String::new(),
-        err: why + "\n",
-        code,
-    };
+    let requested = args.iter().any(|arg| arg == "--json");
     let line = match line(args) {
         Ok(line) => line,
-        Err(why) => return fail(exit::USAGE, why),
+        Err(why) => return reply(exit::USAGE, why, requested),
     };
+    let fail = |code, why| reply(code, why, line.json);
     let Some(agent) = agent else {
         return fail(
             exit::UNKNOWN,
             format!(
-                "The {LINK} command isn't installed. Install it in {PRODUCT} › Settings › Providers."
+                "The {LINK} command isn't installed. Install it in {PRODUCT} › Settings › Developers."
             ),
         );
     };
@@ -766,11 +803,7 @@ pub fn run(
     if line.words.first().map(String::as_str) == Some("help") {
         let about = line.words.get(1).map(String::as_str);
         return match help(about, &session.instructions, &tools) {
-            Ok(text) => Printed {
-                out: text,
-                err: String::new(),
-                code: 0,
-            },
+            Ok(text) => reply(0, text, line.json),
             Err(why) => fail(exit::USAGE, why),
         };
     }
@@ -785,7 +818,7 @@ pub fn run(
     }
 }
 
-struct Session {
+pub(super) struct Session {
     writer: super::server::Stream,
     reader: BufReader<super::server::Stream>,
     next: u64,
@@ -793,7 +826,7 @@ struct Session {
 }
 
 impl Session {
-    fn open(
+    pub(super) fn open(
         agent: &Agent,
         name: &str,
         conversation: Option<String>,
@@ -835,7 +868,7 @@ impl Session {
         Ok(session)
     }
 
-    fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+    pub(super) fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
         let gone = || "The browser closed the connection.".to_string();
         let id = self.next;
         self.next += 1;
@@ -1059,6 +1092,29 @@ mod tests {
     }
 
     #[test]
+    fn jpeg_captures_keep_their_format_unless_a_png_is_requested() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(24, 16)
+            .write_to(&mut bytes, image::ImageFormat::Jpeg)
+            .unwrap();
+        let bytes = bytes.into_inner();
+        let file = captures::save(dir.path(), &bytes).unwrap();
+        assert_eq!(file.extension().unwrap(), "jpg");
+        assert_eq!(std::fs::read(&file).unwrap(), bytes);
+        let picked = dir.path().join("chosen.PNG");
+        save_at(&picked, &bytes).unwrap();
+        let data = std::fs::read(&picked).unwrap();
+        assert_eq!(image::guess_format(&data).unwrap(), image::ImageFormat::Png);
+        assert_eq!(image::load_from_memory(&data).unwrap().width(), 24);
+        captures::sweep(
+            dir.path(),
+            std::time::SystemTime::now() + std::time::Duration::from_secs(8 * 86400),
+        );
+        assert!(picked.exists() && !file.exists());
+    }
+
+    #[test]
     fn a_flatpaks_screenshot_goes_in_downloads() {
         let home = Path::new("/home/someone");
         let named = |text: &str| downloads(home, Some(text));
@@ -1212,7 +1268,7 @@ mod tests {
     #[test]
     fn under_its_old_name_the_command_says_its_new_one() {
         let said = format!(
-            "This command is now {LINK}. Install it again in {PRODUCT} › Settings › Providers.\n"
+            "This command is now {LINK}. Install it again in {PRODUCT} › Settings › Developers.\n"
         );
         let old = "ilo";
         for name in [
@@ -1239,11 +1295,39 @@ mod tests {
     }
 
     #[test]
+    fn json_is_available_even_without_a_running_browser() {
+        for (args, code) in [
+            (vec!["tabs", "--json"], exit::UNKNOWN),
+            (vec!["--json", "--as"], exit::USAGE),
+        ] {
+            let printed = run(
+                args.into_iter().map(String::from).collect(),
+                None,
+                None,
+                None,
+                String::new,
+            );
+            assert_eq!(printed.code, code);
+            assert!(printed.err.is_empty());
+            let response: Value = serde_json::from_str(&printed.out).unwrap();
+            assert_eq!(response["error"], true);
+            assert!(response["image"].is_null());
+            assert!(!response["text"].as_str().unwrap().is_empty());
+        }
+        let help = reply(0, "tab help".to_owned(), true);
+        let response: Value = serde_json::from_str(&help.out).unwrap();
+        assert_eq!(
+            response,
+            json!({"error":false,"image":null,"text":"tab help"})
+        );
+    }
+
+    #[test]
     fn a_run_without_the_agent_file_says_where_to_install_it() {
         let printed = run(vec!["tabs".into()], None, None, None, String::new);
         assert_eq!(printed.code, exit::UNKNOWN);
         let said = format!(
-            "The {LINK} command isn't installed. Install it in {PRODUCT} › Settings › Providers."
+            "The {LINK} command isn't installed. Install it in {PRODUCT} › Settings › Developers."
         );
         assert!(printed.err.contains(&said), "{}", printed.err);
     }

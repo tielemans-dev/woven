@@ -128,6 +128,9 @@ mod reduce_motion;
 #[path = "../platform/linux/reveal_window.rs"]
 mod reveal_window;
 mod safe_start_host;
+#[cfg(target_os = "linux")]
+#[path = "../platform/linux/session_lock.rs"]
+mod session_lock;
 mod settings;
 #[cfg(target_os = "linux")]
 #[path = "../platform/linux/shadows.rs"]
@@ -147,6 +150,8 @@ use engine::*;
 mod tabs;
 use tabs::*;
 mod spaces;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod temporary;
 use spaces::*;
 mod pages;
 use pages::*;
@@ -251,7 +256,13 @@ fn key_before_page(tab: bc::bc_id, key: *const bc::bc_key) -> (bool, &'static st
     if let Some(kept) = link_card_key(tab, unsafe { &*key }) {
         return (kept, "link card");
     }
-    if keystroke(unsafe { &*key }) == "escape"
+    let pressed = keystroke(unsafe { &*key });
+    if (pressed == "escape" || pressed.ends_with("-escape"))
+        && update_tab_window(tab, |shell, cx| shell.cancel_walk(cx)).unwrap_or(false)
+    {
+        return (true, "cancel tab switch");
+    }
+    if pressed == "escape"
         && update_tab_window(tab, |shell, cx| {
             tab == shell.selected() && shell.question_key("escape", cx)
         })
@@ -270,7 +281,7 @@ fn key_before_page(tab: bc::bc_id, key: *const bc::bc_key) -> (bool, &'static st
             },
         );
     }
-    let keystroke = keystroke(unsafe { &*key });
+    let keystroke = pressed;
     if !peeking
         && keystroke == "escape"
         && update_tab_window(tab, |shell, cx| {
@@ -575,13 +586,14 @@ unsafe extern "C" fn started(_: *mut c_void) {
     };
     let app = application.run_embedded(move |cx| {
         browser::face::register(cx);
+        browser::woven2_settings::RuntimeEvent::Started.record(cx);
         settings::read_shortcuts(cx);
         shell::follow_layout(cx);
         settings::read_look(cx);
         settings::read_portrait_background(cx);
         settings::read_new_note(cx);
         settings::read_clean_links(cx);
-        translate_host::read_always(cx);
+        translate_host::initialize(cx);
         give_host_appearance(shell::app_appearance(cx));
         shell::bind_keys(cx);
         browser::key_trace::watch(cx);
@@ -614,22 +626,47 @@ unsafe extern "C" fn started(_: *mut c_void) {
         cx.set_global(menu::field_menu(show_over.clone()));
         cx.set_global(menu::entries_menu(show_over));
         browser::over_host::bridge(hosts::prepare_over, cx);
-        cx.on_action(|run: &shell::Run, cx| match run.0 {
-            shell::Command::NewWindow => {
-                window_opening::reopen_window("the New Window command", cx)
+        cx.on_action(|run: &shell::Run, cx| {
+            if run.0.ignores_key_repeat() && unsafe { platform::host_key_repeated() } {
+                return cx.stop_propagation();
             }
-            shell::Command::Quit
-                if !WINDOWS.with_borrow(|windows| windows.iter().any(|w| w.regular())) =>
+            if WINDOWS.with_borrow(|windows| windows.is_empty())
+                && matches!(run.0, Command::Settings | Command::NewTab)
             {
+                cx.stop_propagation();
+                if run.0 == Command::Settings {
+                    settings::woven2::open(None, cx);
+                } else {
+                    window_opening::reopen_window("the New Tab command", cx);
+                }
+                return;
+            }
+            if !matches!(run.0, Command::NewWindow | Command::Quit)
+                || WINDOWS.with_borrow(|windows| windows.iter().any(BrowserWindow::regular))
+            {
+                return cx.propagate();
+            }
+            cx.stop_propagation();
+            if run.0 == Command::NewWindow {
+                window_opening::reopen_window("the New Window command", cx)
+            } else {
                 quit_because("the user's Quit, with no window to ask in")
             }
-            _ => {}
         });
+        menu_bar::bind_preferences(cx);
         cx.on_action(|_: &Hide, cx| cx.hide());
         cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
         cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
-        cx.on_action(|_: &Minimize, _| unsafe { platform::host_press_window_button(front().1, 1) });
-        cx.on_action(|_: &Zoom, _| unsafe { platform::host_press_window_button(front().1, 3) });
+        let window_button = |button| {
+            let view = if cfg!(target_os = "macos") {
+                std::ptr::null_mut()
+            } else {
+                front().1
+            };
+            unsafe { platform::host_press_window_button(view, button) };
+        };
+        cx.on_action(move |_: &Minimize, _| window_button(1));
+        cx.on_action(move |_: &Zoom, _| window_button(3));
         cx.on_action(|_: &BringAllToFront, _| unsafe {
             platform::host_press_window_button(front().1, 4)
         });
@@ -639,13 +676,17 @@ unsafe extern "C" fn started(_: *mut c_void) {
             KeyBinding::new("alt-cmd-h", HideOthers, Some(shell::KEY_CONTEXT)),
             KeyBinding::new("cmd-m", Minimize, Some(shell::KEY_CONTEXT)),
         ]);
-        cx.set_menus(menus(
-            &shell::MenuBar::default(),
-            None,
-            None,
-            false,
-            updates_available(),
-        ));
+        menu_bar::install_menus(
+            cx,
+            menus(
+                &shell::MenuBar::default(),
+                None,
+                None,
+                false,
+                updates_available(),
+                true,
+            ),
+        );
         log!("browser: started at {:.1} ms", unsafe {
             platform::host_since_launch()
         });
@@ -746,7 +787,7 @@ unsafe extern "C" fn agent_close_answered(_: *mut c_void, tab: u64, answer: c_in
 }
 
 unsafe extern "C" fn tab_page_in_field(_: *mut c_void, tab: u64, in_field: bool) {
-    agents_core::update(move |agents, cx| agents.page_in_field(tab, in_field, cx));
+    agents_core::update(move |agents, cx| agents.page_field(tab, in_field, cx));
 }
 
 unsafe extern "C" fn agent_request_done(
@@ -848,7 +889,7 @@ unsafe extern "C" fn launching(_: *mut c_void) {
             taken.height
         );
     }
-    let right = settings::sidebar_right_kept();
+    let right = false;
     let picture =
         taken.filter(|taken| !maximized && launch_picture::shows(taken, width, height, right));
     let (taken_width, taken_height, foot_top) = picture.map_or((0., 0., 0.), |taken| {
@@ -880,12 +921,20 @@ extern "C" fn resigning_active() {
     update_app_later(|cx| browser::toast::app_away(true, cx));
 }
 
+#[cfg(not(target_os = "linux"))]
+extern "C" fn session_locked() {
+    update_app_later(browser::woven2_settings::lock_private_stores);
+}
+
 extern "C" fn became_active() {
     update_app_later(|cx| {
         browser::toast::app_away(false, cx);
         settings::check_default_browser(cx);
         import_host::became_active(cx);
         daily_count_host::became_active(cx);
+        if let Some(a) = browser::agents::global(cx) {
+            a.update(cx, |agents, cx| agents.check_routines(cx));
+        }
         browser::shell::follow_scroll_bars(cx);
         #[cfg(target_os = "linux")]
         follow_reduce_motion(cx);
@@ -1269,6 +1318,8 @@ fn switches_and_host(given: Vec<String>) -> (Vec<CString>, bc::bc_host) {
         held_files_chosen: Some(held_files_chosen),
         tab_top_bar_changed: Some(tab_top_bar_changed),
         tab_popups_blocked: Some(pages::tab_popups_blocked),
+        tab_has_draft: Some(spaces::tab_has_draft),
+        archive_with_profiles: Some(spaces::archive_with_profiles),
         agent_permission: Some(agents_core::agent_permission),
         product: CString::new(browser::product::PRODUCT)
             .unwrap_or_default()

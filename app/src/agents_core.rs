@@ -20,13 +20,31 @@ pub fn calling() -> bool {
 }
 
 fn call<T>(core: impl FnOnce() -> T) -> T {
-    CALLING.set(true);
+    let before = CALLING.replace(true);
     let answer = core();
-    CALLING.set(false);
+    CALLING.set(before);
     answer
 }
 
 struct Core;
+
+pub fn hold_child(tab: u64, opener: u64) -> Option<String> {
+    if tab == 0 || opener == tab || !bc_safe::tab_held(opener) {
+        return None;
+    }
+    browser::title_log::protect(tab);
+    let owner = bc_safe::spaces().into_iter().find(|&space| {
+        bc_safe::space_today(space).contains(&tab) || bc_safe::space_pinned(space).contains(&tab)
+    })?;
+    let agent = bc_safe::space_agent(owner);
+    if agent.is_empty() {
+        return None;
+    }
+    if !bc_safe::tab_held(tab) {
+        Core.hand_off(&agent, tab);
+    }
+    Some(agent)
+}
 
 fn private_space_for(agent: &str, agent_name: &str, like: u64) -> u64 {
     let Some(space) = bc_safe::space_create_for_agent_private(agent_name, agent, agent_name, like)
@@ -57,6 +75,14 @@ fn profile_search_url() -> Option<crate::bc_api::ProfileSearchUrl> {
 }
 
 impl Browser for Core {
+    fn document_bound_sign_in(&self) -> bool {
+        crate::bc_api::has_page_protection(bc::BC_PAGE_SIGN_IN_DOCUMENT)
+    }
+
+    fn field_focus(&self) -> bool {
+        crate::bc_api::has_page_protection(bc::BC_PAGE_FIELD_FOCUS)
+    }
+
     fn is_default_browser(&self) -> bool {
         unsafe { crate::platform::host_is_default_browser() }
     }
@@ -120,6 +146,11 @@ impl Browser for Core {
     fn space_of(&self, tab: u64, cx: &App) -> u64 {
         let mut spaces = bc_safe::spaces().into_iter();
         (spaces.find(|&space| self.space_tab_ids(space, cx).contains(&tab))).unwrap_or(0)
+    }
+
+    fn in_agent_space(&self, tab: u64, cx: &App) -> Option<bool> {
+        let space = self.space_of(tab, cx);
+        (space != 0).then(|| !bc_safe::space_agent(space).is_empty())
     }
 
     fn may_act(
@@ -187,6 +218,32 @@ impl Browser for Core {
         }
     }
 
+    fn context_tab(&self, automatic: bool) -> Option<u64> {
+        let (id, view) = WINDOWS.with_borrow(|windows| {
+            windows
+                .first()
+                .filter(|w| w.regular())
+                .map(|w| (w.id, w.ui_view))
+        })?;
+        if automatic {
+            #[cfg(target_os = "linux")]
+            let active = crate::active_window::is_key(view);
+            #[cfg(not(target_os = "linux"))]
+            let active = unsafe {
+                crate::platform::host_app_active() && crate::platform::host_window_is_key(view)
+            };
+            if !active {
+                return None;
+            }
+        }
+        let space = bc_safe::window_space(id);
+        if space == 0 || !bc_safe::space_agent(space).is_empty() {
+            return None;
+        }
+        let tab = bc_safe::window_selected(id);
+        (tab != 0).then_some(tab)
+    }
+
     fn front_space(&self) -> u64 {
         bc_safe::window_space(crate::front().0)
     }
@@ -232,6 +289,10 @@ impl Browser for Core {
         bc_safe::agent_page(agent, tab, request, action as i32, element, text);
     }
 
+    fn cancel_page(&self, agent: &str, tab: u64, request: u64) -> bool {
+        crate::bc_api::cancel_agent_page(agent, tab, request)
+    }
+
     fn url_for(&self, text: &str) -> Option<String> {
         bc_safe::typed_url(0, text)
     }
@@ -254,6 +315,17 @@ impl Browser for Core {
 
     fn hand_off(&self, agent: &str, tab: u64) -> bool {
         call(|| bc_safe::agent_hand_off(agent, tab)).unwrap_or(false)
+    }
+
+    fn tab_held(&self, tab: u64) -> bool {
+        bc_safe::tab_held(tab)
+    }
+
+    fn tab_loading(&self, tab: u64, cx: &App) -> bool {
+        let shell = WINDOWS.with_borrow(|windows| windows.first().map(|w| w.shell.clone()));
+        shell
+            .and_then(|s| s.upgrade())
+            .is_some_and(|s| s.read(cx).page(tab).loading)
     }
 
     fn hand_back(&self, tab: u64) -> bool {
@@ -330,6 +402,11 @@ impl Browser for Core {
 
     fn set_muted(&self, tab: u64, muted: bool) {
         bc_safe::tab_set_muted(tab, muted);
+    }
+
+    fn set_working(&self, agent: &str, working: bool) {
+        _ = bc_safe::agent_set_working(agent, working);
+        browser::log!("browser: agent {agent} working {}", u8::from(working));
     }
 
     fn pause_media(&self, agent: &str) {
@@ -658,7 +735,16 @@ fn start_reading(now: bool, cx: &mut App) {
     if agents::global(cx).is_some() {
         return;
     }
-    let socket = agents::address(std::path::Path::new(&crate::profile_dir()));
+    let root = std::path::PathBuf::from(crate::profile_dir());
+    let socket = agents::address(&root);
+    let sweep_socket = socket.clone();
+    let began = std::time::SystemTime::now();
+    cx.background_executor()
+        .spawn(async move {
+            woven_agents::local::sweep(&root, &sweep_socket, began);
+            woven_agents::command::captures::sweep(&root, began);
+        })
+        .detach();
     #[allow(unused_mut)]
     let mut bridge = std::env::current_exe()
         .unwrap_or_default()
@@ -690,7 +776,10 @@ fn start_reading(now: bool, cx: &mut App) {
         let when = agents.read(cx).notify();
         browser::needs_you::follow(&cards, when, cx);
         browser::awake::follow(cards.iter().map(|card| card.dot), cx);
-        let ended = agents.update(cx, |agents, cx| agents.take_ended(cx));
+        let ended = agents.update(cx, |agents, cx| {
+            agents.sync_tab_cleanup();
+            agents.take_ended(cx)
+        });
         for (home, past) in ended {
             let profile = bc_safe::space_profile(home);
             if profile == 0 {
@@ -759,6 +848,7 @@ pub(crate) fn failure_of(code: std::ffi::c_int) -> Failure {
         bc::bc_agent_failure_BC_AGENT_FAILURE_NO_OPTION => Failure::NoOption,
         bc::bc_agent_failure_BC_AGENT_FAILURE_NOT_SECURE => Failure::NotSecure,
         bc::bc_agent_failure_BC_AGENT_FAILURE_WENT_ON_NOT_SECURE => Failure::WentOnNotSecure,
+        bc::bc_agent_failure_BC_AGENT_FAILURE_NOT_SIGNED_IN => Failure::NotSignedIn,
         bc::bc_agent_failure_BC_AGENT_FAILURE_NO_SAVED_LOGIN => Failure::NoSavedLogin,
         _ => Failure::Other,
     }

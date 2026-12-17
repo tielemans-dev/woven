@@ -103,10 +103,33 @@ void host_watch_option_taps(void (*tapped)(void* ui_view));
 void host_watch_ui_keyboard(void (*left)(void* ui_view));
 
 bool host_after_menus(void (*apply)(void));
+#if defined(__APPLE__)
+void host_attach_system_menus(bool (*find_selection)(void* ui_view, bool perform),
+                              bool (*edit_field)(void* view, const char* action, bool perform));
+#endif
 
 void host_watch_resigning_active(void (*resigning)(void));
 
 void host_watch_active(void (*became_active)(void));
+#if defined(__APPLE__) || defined(_WIN32)
+void host_watch_session_lock(void (*locked)(void));
+#endif
+#ifdef __APPLE__
+void host_selection_actions(bool enabled, uint8_t modifier,
+                            void (*selected)(void*,double,double),void (*region)(void*));
+size_t host_selected_text(void* ui_view,uint8_t* out,size_t len);
+size_t host_recognize_text(const uint8_t* png,size_t length,bool code,uint8_t* out,size_t len);
+typedef void (*WovenDictationEvent)(uint64_t session, uint8_t event, const char* text);
+bool host_dictation_start(uint64_t session, WovenDictationEvent callback);
+void host_dictation_end(uint64_t session, bool commit);
+typedef void (*WovenWindowImage)(uint64_t request, uint8_t status,
+                                 const uint8_t* png, size_t length);
+bool host_window_picker_start(uint64_t request, WovenWindowImage callback);
+void host_window_picker_cancel(uint64_t request);
+bool host_mini_key(uint8_t kind, void (*show)(void));
+void host_mini_return(void);
+void host_mini_show(void* view);
+#endif
 
 bool host_reduce_motion(void);
 
@@ -122,6 +145,10 @@ void host_make_default_browser(void (*answered)(void));
 
 double host_since_launch(void);
 
+#if defined(__APPLE__)
+bool host_begin_temporary_session(void* ui_view);
+double host_temporary_idle_seconds(void* ui_view);
+#endif
 void host_forget_window(void* ui_view);
 
 #define HOST_COMMAND_BAR 0
@@ -146,6 +173,9 @@ void host_add_overlay(int overlay, void* overlay_view, double radius, void (*dis
 void host_set_overlay_shape(int overlay, const double* corners, size_t count);
 
 void host_set_overlay_radius(int overlay, double radius);
+#ifdef __APPLE__
+void host_set_overlay_page(int overlay, bool page);
+#endif
 
 void host_set_overlay_growth(int overlay, double x, double y);
 
@@ -370,7 +400,10 @@ bool host_app_active(void);
 
 void host_needs_you_badge(int count);
 
-void host_needs_you_notify(uint64_t id, const char* title, const char* body);
+void host_needs_you_notify(uint64_t id, const char* title, const char* body, const char* tone);
+#if defined(__APPLE__)
+bool host_preview_task_sound(const char* tone);
+#endif
 void host_watch_needs_you(void (*clicked)(uint64_t id));
 
 void host_keep_awake(bool on, const char* reason);
@@ -516,6 +549,7 @@ typedef struct {
 
 void host_set_scripting(const host_scripting* scripting);
 #ifdef __APPLE__
+void host_show_settings(void* ui_view);
 void host_raise_window(void* ui_view);
 void host_press_page(void* ui_view, double x, double y);
 #endif

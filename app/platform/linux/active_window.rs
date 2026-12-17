@@ -102,13 +102,29 @@ fn is_active(watch: &Watch, ui_view: *mut c_void, active: Option<u32>) -> bool {
         return false;
     };
     let transient_for = window_in(watch, active, AtomEnum::WM_TRANSIENT_FOR.into());
-    let parent = watch
+    parent_of(watch, ui_view)
+        .is_some_and(|parent| parent == active || Some(parent) == transient_for)
+}
+
+fn parent_of(watch: &Watch, ui_view: *mut c_void) -> Option<u32> {
+    watch
         .connection
         .query_tree(ui_view as usize as u32)
         .ok()
         .and_then(|cookie| cookie.reply().ok())
-        .map(|tree| tree.parent);
-    parent.is_some_and(|parent| parent == active || Some(parent) == transient_for)
+        .map(|tree| tree.parent)
+}
+
+pub(crate) fn is_key(ui_view: *mut c_void) -> bool {
+    if frames::on_x11() == Some(true) {
+        return WATCH.with_borrow(|watch| {
+            watch.as_ref().is_some_and(|watch| {
+                window_in(watch, watch.root, watch.active)
+                    .is_some_and(|id| parent_of(watch, ui_view) == Some(id))
+            })
+        });
+    }
+    TOLD.with_borrow(|known| known.contains(&(ui_view, true))) && crate::needs_you::app_active()
 }
 
 fn popup_has_focus(watch: &Watch) -> bool {

@@ -53,9 +53,32 @@ impl Agents {
                             Paged::Item(TraceItem::Said(text)) => {
                                 records.push(Record::Aside(text.to_string()))
                             }
-                            Paged::Item(TraceItem::Step(step))
-                            | Paged::Item(TraceItem::Helper { step, .. }) => {
+                            Paged::Item(TraceItem::Step(step)) => {
                                 records.push(self.on_its_page(task, step, cx))
+                            }
+                            Paged::Item(TraceItem::Helper {
+                                number,
+                                status,
+                                step,
+                                steps,
+                                ..
+                            }) => {
+                                let label = format!("Strand {number}");
+                                if steps.is_empty() {
+                                    records.push(Record::Step {
+                                        glyph: step.glyph,
+                                        words: format!("{label} · {}", status.label()),
+                                        came: String::new(),
+                                        failed: *status == super::HelperStatus::Failed,
+                                    });
+                                }
+                                for action in steps {
+                                    let mut record = self.on_its_page(task, action, cx);
+                                    if let Record::Step { words, .. } = &mut record {
+                                        *words = format!("{label} · {words}");
+                                    }
+                                    records.push(record);
+                                }
                             }
                             Paged::Item(TraceItem::Thinking) => {}
                         }

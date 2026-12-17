@@ -938,6 +938,13 @@ typedef struct bc_host {
                             const char* password);
   // |blocked| is how many pop-ups the page's blocker holds; 0 once they're opened or gone.
   void (*tab_popups_blocked)(void* context, bc_id tab, size_t blocked);
+  // Called on the main thread only for tabs due to expire. Never calls back into the core.
+  bool (*tab_has_draft)(void* context, bc_id tab);
+  // The profile that owned each entry at close time, even if its Space has since moved.
+  void (*archive_with_profiles)(void* context,
+                                const bc_archived_tab* tabs,
+                                const bc_id* profiles,
+                                size_t count);
 } bc_host;
 
 // Call it once, on the main thread; it runs the main run loop.
@@ -950,6 +957,12 @@ BC_EXPORT int bc_main(int argc, const char** argv, const bc_host* host);
 #endif
 #define BC_APP_ENTRY "bc_app_host"
 typedef const bc_host* (*bc_app_entry)(int* argc, const char*** argv);
+
+#define BC_PAGE_SIGN_IN_DOCUMENT 1u
+#define BC_PAGE_ARCHIVE_KEEPS_EDITS 2u
+// tab_page_in_field reports every tab, not only Agent Space tabs, and reports a held field again
+// when its tab moves in or out of an Agent Space.
+#define BC_PAGE_FIELD_FOCUS 4u
 
 typedef struct bc_api {
   size_t (*profile_search_url)(bc_id profile, const char* text, char* url, size_t capacity);
@@ -997,6 +1010,21 @@ typedef struct bc_api {
   // Off by default; set_restore_pinned_urls changes it for the next launch.
   bool (*restore_pinned_urls)(void);
   void (*set_restore_pinned_urls)(bool restore);
+  // An empty string for a straight row or column. Mixed splits in prefix order use H for
+  // left/right, V for top/bottom and a dot per pane. The weights are fractions of total area.
+  size_t (*tab_split_layout)(bc_id tab, char* out, size_t capacity);
+  bool (*tab_set_split_layout)(bc_id tab, const char* layout);
+  bool (*tab_split_beside)(bc_id tab, bc_id with, bool before, bool stacked);
+  size_t (*tab_menu_selection)(bc_id tab, char* out, size_t capacity);
+  // BC_PAGE_* flags. Older engines can have the same Chromium version without these checks.
+  uint32_t (*page_protections)(void);
+  // Stops |agent|'s bc_agent_page |request| on |tab|, queued or running, and never answers it. A
+  // sign-in stops before its next step and empties what it filled. False, and the request goes on
+  // and answers as usual, when there is no such request or a sign-in already pressed Enter.
+  bool (*agent_page_cancel)(const char* agent, bc_id tab, uint64_t request);
+  // Removes every archived tab of |profile| as one removal, which bc_archive_undo_remove puts back
+  // whole; 0 when it had none. Other profiles' archived tabs stay.
+  bc_id (*archive_clear_profile)(bc_id profile);
 } bc_api;
 
 BC_EXPORT const bc_api* bc_get_api(uint32_t* size);

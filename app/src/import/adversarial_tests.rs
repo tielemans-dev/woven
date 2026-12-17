@@ -1018,8 +1018,8 @@ fn read_profiles_of(file: &[u8], tag: &str) {
             let kinds: Vec<Kind> = all_kinds();
             if let Ok(found) = read::read(source, &kinds, now) {
                 web_found(&found);
+                let _ = read::folders(&found, source);
             }
-            let _ = read::folders(source, now);
             let _ = read::has_any(source);
             let _ = super::sidebar::note(source);
         }
@@ -1079,8 +1079,8 @@ fn readers_leave_valid_profiles_untouched() {
                     let kinds = read::kinds(source);
                     if let Ok(found) = read::read(source, kinds, now) {
                         web_found(&found);
+                        let _ = read::folders(&found, source);
                     }
-                    let _ = read::folders(source, now);
                 }
             });
             assert_eq!(snapshot(&scratch.0), before, "{home} changed");

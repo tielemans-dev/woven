@@ -75,6 +75,31 @@ fn continue_opens_the_new_issue_with_the_words_and_the_edited_details(cx: &mut T
 }
 
 #[gpui::test]
+fn a_report_filters_private_lines_in_both_editable_fields_before_opening_a_draft(
+    cx: &mut TestAppContext,
+) {
+    let (shell, host) = window(cx);
+    open_sheet(&shell, cx);
+    let told = host.told_action.take().expect("its action");
+    cx.update(|cx| {
+        told(
+            vec![
+                "Tabs jump\nhttps://garden.example.test/letters".into(),
+                "OS: Linux\n/home/synthetic/project\nuser@garden.example.test".into(),
+            ],
+            cx,
+        )
+    });
+    let pages = host.opened_pages.take();
+    assert_eq!(pages.len(), 1);
+    let url = &pages[0];
+    assert!(url.contains("Tabs%20jump") && url.contains("Linux"));
+    for private in ["garden.example.test", "synthetic"] {
+        assert!(!url.contains(private));
+    }
+}
+
+#[gpui::test]
 fn cancel_opens_nothing_and_keeps_no_draft(cx: &mut TestAppContext) {
     let (shell, host) = window(cx);
     open_sheet(&shell, cx);

@@ -10,6 +10,10 @@ use std::time::Instant;
 use serde_json::Value;
 
 use super::runner::Cli;
+use super::wall::{self, Runs};
+
+mod trust;
+pub use trust::{Candidate, Trust};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Ready {
@@ -120,67 +124,100 @@ impl Models {
 }
 
 pub fn look(cli: Cli) -> Found {
+    look_with_consent(cli, None)
+}
+
+pub fn look_with_consent(cli: Cli, trust: Option<&Trust>) -> Found {
     let (found, path) = locate(cli);
     let Some(program) = found else {
-        log!("browser: task agent {} is NotFound", cli.id());
         return Found {
             ready: Ready::NotFound,
-            program: None,
             path,
-            ..Default::default()
+            ..Found::default()
         };
     };
+    probe(
+        cli,
+        program,
+        path,
+        wall::runs(cli, wall::available()),
+        trust,
+    )
+}
+
+fn probe(
+    cli: Cli,
+    program: PathBuf,
+    path: Option<String>,
+    runs: Runs,
+    trust: Option<&Trust>,
+) -> Found {
+    let mut found = Found {
+        program: Some(program.clone()),
+        path,
+        ..Found::default()
+    };
+    let allowed = || match runs {
+        Runs::Not => false,
+        Runs::Boxed => cli == Cli::Claude,
+        Runs::Unboxed => trust.is_some_and(|trust| trust.allows(cli, &program)),
+    };
+    if !allowed() {
+        return found;
+    }
+    let path = found.path.as_deref();
     let (ready, models) = match cli {
         Cli::Claude => {
-            let kept = super::sign_in::box_file(Cli::Claude);
-            match claude_status(
-                &program,
-                path.as_deref(),
-                kept.as_deref(),
-                std::env::vars_os(),
-            ) {
-                Err(error) => {
-                    log!("browser: {} couldn't run: {error}", cli.id());
-                    (Ready::NotFound, None)
-                }
-                Ok(ready) => (ready, None),
+            let ready = match runs {
+                Runs::Boxed => in_box(&program, |wall, folder| {
+                    check_status(
+                        &program,
+                        path,
+                        super::sign_in::box_file(cli).as_deref(),
+                        std::env::vars_os(),
+                        Some((wall, folder)),
+                    )
+                    .map_err(|_| "status unavailable")
+                }),
+                Runs::Unboxed => check_status(&program, path, None, std::env::vars_os(), None)
+                    .map_err(|_| "status unavailable"),
+                Runs::Not => unreachable!(),
             }
-        }
-        Cli::Agy => agy_look(&program, path.as_deref()),
-    };
-    log!(
-        "browser: task agent {} is {ready:?} at {}",
-        cli.id(),
-        program.display()
-    );
-    let models = match (cli, ready) {
-        (Cli::Claude, Ready::SignedIn) => match boxed_models(&program, path.as_deref()) {
-            Ok(models) => Some(models),
-            Err(why) => {
-                log!("browser: task agent {} lists no models: {why}", cli.id());
+            .unwrap_or(Ready::Unknown);
+            let models = if ready != Ready::SignedIn || !allowed() {
                 None
-            }
-        },
-        (Cli::Agy, _) => models,
-        _ => None,
+            } else {
+                match runs {
+                    Runs::Boxed => in_box(&program, |wall, folder| {
+                        claude_models(&program, path, Some((wall, folder)))
+                    })
+                    .ok(),
+                    Runs::Unboxed => claude_models(&program, path, None).ok(),
+                    Runs::Not => None,
+                }
+            };
+            (ready, models)
+        }
+        Cli::Agy => agy_look(&program, path),
     };
-    if let Some(models) = &models {
-        log!(
-            "browser: task agent {} lists {} models",
-            cli.id(),
-            models.listed.len()
-        );
+    if allowed() {
+        found.ready = ready;
+        found.models = models;
+        log!("browser: task agent {} is {ready:?}", cli.id());
     }
-    Found {
-        ready,
-        program: Some(program),
-        path,
-        models,
-    }
+    found
 }
 
 #[cfg(not(windows))]
 fn locate(cli: Cli) -> (Option<PathBuf>, Option<String>) {
+    #[cfg(not(feature = "prod"))]
+    if ["BROWSER_DRIVE", "BROWSER_CHECK", "HEADLESS_STAGE_DISPLAY"]
+        .iter()
+        .any(|key| std::env::var_os(key).is_some())
+    {
+        let path = std::env::var("PATH").unwrap_or_default();
+        return (find(cli.program(), &path), Some(path));
+    }
     let path = login_path().clone();
     let search = path
         .clone()
@@ -222,29 +259,24 @@ const CLAUDE_ASK: [&str; 13] = [
     "--no-session-persistence",
 ];
 
-fn boxed_models(program: &Path, path: Option<&str>) -> Result<Models, &'static str> {
-    use super::wall::{self, Runs};
-    match wall::runs(Cli::Claude, wall::available()) {
-        Runs::Unboxed => claude_models(program, path, None),
-        Runs::Not => Err("it doesn't run here"),
-        Runs::Boxed => {
-            static ASKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let at = ASKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let name = format!("ilo-models-{}-{at}", std::process::id());
-            let folder = std::env::temp_dir().join(name);
-            let mut builder = std::fs::DirBuilder::new();
-            #[cfg(unix)]
-            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-            builder
-                .create(&folder)
-                .map_err(|_| "its folder wasn't made")?;
-            let models = (wall::without_tools(Cli::Claude, program, &folder))
-                .map_err(|_| "its box was refused")
-                .and_then(|wall| claude_models(program, path, Some((&wall, &folder))));
-            _ = std::fs::remove_dir_all(&folder);
-            models
-        }
-    }
+fn in_box<T>(
+    program: &Path,
+    run: impl FnOnce(&wall::Wall, &Path) -> Result<T, &'static str>,
+) -> Result<T, &'static str> {
+    static ASKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let at = ASKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let folder = std::env::temp_dir().join(format!("ilo-models-{}-{at}", std::process::id()));
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder
+        .create(&folder)
+        .map_err(|_| "its folder wasn't made")?;
+    let result = wall::without_tools(Cli::Claude, program, &folder)
+        .map_err(|_| "its box was refused")
+        .and_then(|wall| run(&wall, &folder));
+    _ = std::fs::remove_dir_all(&folder);
+    result
 }
 
 fn claude_models(
@@ -468,31 +500,96 @@ pub fn agy_listed(said: &str) -> Models {
 
 const AGY_DEFAULT: &str = "gemini-4-neon";
 
+#[cfg(test)]
 pub fn claude_status(
     program: &Path,
     path: Option<&str>,
     kept: Option<&Path>,
     inherited: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
 ) -> std::io::Result<Ready> {
-    let mut command = command(program);
+    check_status(program, path, kept, inherited, None)
+}
+
+fn check_status(
+    program: &Path,
+    path: Option<&str>,
+    kept: Option<&Path>,
+    inherited: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+    boxed: Option<(&wall::Wall, &Path)>,
+) -> std::io::Result<Ready> {
+    let mut command = match boxed {
+        Some((wall, folder)) => {
+            let mut command = wall.command(program);
+            command.current_dir(folder);
+            command
+        }
+        None => command(program),
+    };
     command.args(["auth", "status", "--json"]);
-    if kept.is_some() {
+    if kept.is_some() || boxed.is_some() {
         command
             .env_clear()
             .envs(boxed_env(Cli::Claude, inherited))
-            .envs(super::wall::claude_sets());
+            .envs(wall::claude_sets());
     }
     if let Some(path) = path {
         command.env("PATH", path);
     }
-    let output = command
-        .stdin(Stdio::null())
+    if let Some((wall, _)) = boxed {
+        if let Some(tmp) = wall.tmp() {
+            command.env(super::runner::CLAUDE_TMP, tmp);
+        }
+        if let Some(port) = wall.port() {
+            let proxy = format!("http://127.0.0.1:{port}");
+            command.envs(super::runner::PROXY.map(|name| (name, proxy.as_str())));
+        }
+        command.envs(super::runner::CLAUDE_WALLED.map(|name| (name, "1")));
+    }
+    command
+        .stdin(if boxed.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stderr(Stdio::null())
-        .output()?;
+        .stdout(Stdio::piped());
+    let mut child = if let Some((wall, _)) = boxed {
+        let (mut child, rising) = wall.start(&mut command)?;
+        if let Some(rising) = rising
+            && rising
+                .risen()
+                .and_then(|()| wall.control(child.id()))
+                .is_err()
+        {
+            _ = child.kill();
+            _ = child.wait();
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        child
+    } else {
+        command.spawn()?
+    };
+    drop(child.stdin.take());
+    let out = child.stdout.take().expect("piped");
+    let (send, received) = mpsc::channel();
+    std::thread::spawn(move || {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        let _ = send.send(out.take(64 * 1024).read_to_end(&mut bytes).map(|_| bytes));
+    });
+    let answer = received.recv_timeout(LIST_WAIT);
+    _ = child.kill();
+    _ = child.wait();
+    let bytes = answer.map_err(|_| std::io::ErrorKind::TimedOut)??;
+    let status = serde_json::from_slice::<Value>(&bytes).ok();
     Ok(
-        match claude_signed_in(&String::from_utf8_lossy(&output.stdout)) {
-            true => claude_signed_in_here(kept),
-            false => Ready::SignedOut,
+        match status
+            .as_ref()
+            .and_then(|value| value.get("loggedIn")?.as_bool())
+        {
+            Some(true) => claude_signed_in_here(kept),
+            Some(false) => Ready::SignedOut,
+            None => Ready::Unknown,
         },
     )
 }

@@ -240,11 +240,19 @@ impl Reader for Chunks {
             }
         }
         if let Some(usage) = chunk.get("usageMetadata") {
-            let count = |key| usage.get(key).and_then(Value::as_u64).unwrap_or(0) as u32;
-            self.usage = Some(Delta::Usage {
-                input: count("promptTokenCount"),
-                output: count("candidatesTokenCount") + count("thoughtsTokenCount"),
-            });
+            let count = |key: &str| {
+                usage
+                    .get(key)
+                    .and_then(Value::as_u64)
+                    .and_then(|n| u32::try_from(n).ok())
+            };
+            let thoughts = usage
+                .get("thoughtsTokenCount")
+                .map_or(Some(0), |_| count("thoughtsTokenCount"));
+            let output = count("candidatesTokenCount").and_then(|n| n.checked_add(thoughts?));
+            self.usage = count("promptTokenCount")
+                .zip(output)
+                .map(|(input, output)| Delta::Usage { input, output });
         }
         if let Some(reason) = chunk
             .pointer("/candidates/0/finishReason")

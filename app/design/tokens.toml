@@ -206,6 +206,24 @@ chip = 0.08
 arrow-tile = 0.04
 chip-radius = 6.0
 
+[desktop]
+caption = 11.5
+detail = 12.0
+action = 12.5
+label = 13.5
+prose = 14.0
+prompt = 14.5
+subheading = 17.0
+heading = 19.0
+caption-line = 16.0
+detail-line = 17.0
+label-line = 18.0
+body-line = 19.0
+summary-line = 20.0
+prose-line = 21.0
+heading-line = 24.0
+selection = 0x5195ec4d
+
 [dialog]
 width = 450.0
 radius = 16.0

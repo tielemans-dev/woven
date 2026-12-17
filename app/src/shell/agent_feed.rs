@@ -11,7 +11,11 @@ pub fn send_agents(
 ) {
     let shells: Vec<Entity<Shell>> = shells.iter().filter_map(WeakEntity::upgrade).collect();
     for shell in shells {
+        let expired = shell.read(cx).expired_pointer(cx);
         shell.update(cx, |shell, cx| {
+            if let Some(tab) = expired {
+                shell.clear_agent_pointer(tab, cx);
+            }
             shell.set_archived_tasks(archived.clone(), cx);
             shell.set_waiting_homes(waiting.clone(), cx);
         });

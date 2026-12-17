@@ -26,15 +26,29 @@ impl browser::needs_you::Host for NeedsYou {
     }
 
     fn notify(&self, id: u64, title: &str, body: &str) {
+        self.alert(id, title, body, None);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn preview(&self, tone: &str) -> bool {
+        let tone = c_string(tone);
+        unsafe { platform::host_preview_task_sound(tone.as_ptr()) }
+    }
+
+    fn alert(&self, id: u64, title: &str, body: &str, sound: Option<&str>) {
         #[cfg(not(target_os = "linux"))]
         {
             let (title, body) = (c_string(title), c_string(body));
-            unsafe { platform::host_needs_you_notify(id, title.as_ptr(), body.as_ptr()) };
+            let tone = c_string(sound.unwrap_or_default());
+            unsafe {
+                platform::host_needs_you_notify(id, title.as_ptr(), body.as_ptr(), tone.as_ptr())
+            };
         }
         #[cfg(target_os = "linux")]
         {
             let (title, body) = (title.to_string(), body.to_string());
-            update_app_later(move |cx| desktop::notify(id, title, body, cx));
+            let enabled = sound.is_some();
+            update_app_later(move |cx| desktop::notify(id, title, body, enabled, cx));
         }
     }
 }
@@ -63,12 +77,40 @@ fn open_clicked(id: u64, cx: &mut App) {
     let Some(agent) = browser::needs_you::clicked(id, cx) else {
         return;
     };
-    let Some(window) = WINDOWS.with_borrow(|windows| windows.iter().find(|w| w.regular()).cloned())
-    else {
+    let Some(window) = owner(&agent, cx) else {
         return;
     };
     unsafe { platform::host_activate(window.ui_view) };
     show_needed(window, agent, cx);
+}
+
+fn owner(agent: &str, cx: &App) -> Option<BrowserWindow> {
+    let agents = browser::agents::global(cx)?;
+    let agents = agents.read(cx);
+    let task = agents.task(agent)?;
+    if task.private() || task.deleted || task.dismissed {
+        return None;
+    }
+    let windows = WINDOWS.with_borrow(|windows| windows.clone());
+    windows
+        .into_iter()
+        .filter(BrowserWindow::regular)
+        .filter_map(|window| {
+            let space = window.shell.upgrade()?.read(cx).space();
+            if !agents.task_in_profile(agent, space) {
+                return None;
+            }
+            let rank = if task.home == space {
+                0
+            } else if task.space == space {
+                1
+            } else {
+                2
+            };
+            Some((rank, window))
+        })
+        .min_by_key(|(rank, _)| *rank)
+        .map(|(_, window)| window)
 }
 
 fn show_needed(window: BrowserWindow, agent: SharedString, cx: &mut App) {
@@ -84,8 +126,19 @@ pub extern "C" fn browser_drive_needs_you_clicked(agent: *const c_char) {
             .into_owned(),
     );
     update_app_later(move |cx| {
-        let window = WINDOWS.with_borrow(|windows| windows.iter().find(|w| w.regular()).cloned());
-        if let Some(window) = window {
+        let agent = if let Some(num) = agent.strip_prefix("notification-") {
+            let Some(name) = num
+                .parse()
+                .ok()
+                .and_then(|id| browser::needs_you::clicked(id, cx))
+            else {
+                return;
+            };
+            name
+        } else {
+            agent
+        };
+        if let Some(window) = owner(&agent, cx) {
             show_needed(window, agent, cx);
         }
     });
@@ -122,12 +175,12 @@ mod desktop {
         .detach();
     }
 
-    pub(super) fn notify(id: u64, title: String, body: String, cx: &mut App) {
+    pub(super) fn notify(id: u64, title: String, body: String, sound: bool, cx: &mut App) {
         let Some(desktop) = DESKTOP.with_borrow(Clone::clone) else {
             return;
         };
         cx.spawn(async move |_| {
-            let posted = desktop.notify(id, &title, &body).await;
+            let posted = desktop.alert(id, &title, &body, sound).await;
             match posted {
                 Ok(()) => log!("browser: needs you posted {id}"),
                 Err(error) => log!("browser: needs you posted {id}: {error}"),

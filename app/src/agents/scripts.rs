@@ -83,6 +83,7 @@ impl Agents {
             tier: SharedString::default(),
             strand: SharedString::default(),
             opened_in: None,
+            command_profile: None,
             call: 0,
             failed: None,
         };

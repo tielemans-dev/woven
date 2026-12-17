@@ -365,7 +365,7 @@ fn opened(
     let remote = surface.window().filter(|each| *each != owner);
     let offset = surface.offset();
     let mut activation = Vec::new();
-    if cfg.dismiss_on.window_blur {
+    if cfg.dismiss_on.window_blur && !surface.handles_window_blur() {
         activation.push(state.update(cx, |_, cx| {
             cx.observe_window_activation(window, LayerState::window_activation)
         }));
@@ -449,7 +449,7 @@ fn closed(
         }
         None => scope.contains_focused(window, cx),
     };
-    let still = motion::still(cx);
+    let still = remote.is_some() || motion::still(cx);
     let (wait, focus_return, close) = state.update(cx, |s, _| {
         s.token = None;
         s.activation = Vec::new();

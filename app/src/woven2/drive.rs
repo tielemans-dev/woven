@@ -3,7 +3,7 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 use browser::log;
 use browser::shell::Command;
 use browser::theme::Appearance;
-use gpui::{AnyWindowHandle, App, WindowAppearance};
+use gpui::{AnyWindowHandle, App};
 use serde_json::json;
 use woven_ui::Mode;
 use woven_ui::probe::{self, Mark};
@@ -16,6 +16,37 @@ pub(crate) fn run(line: &str) -> Option<bool> {
     match verb {
         "state" => Some(try_update_app(state).unwrap_or(true)),
         "elements" => Some(elements()),
+        #[cfg(not(feature = "prod"))]
+        "lock-private-stores" if rest.is_empty() => {
+            update_app_later(browser::woven2_settings::lock_private_stores);
+            Some(true)
+        }
+        #[cfg(all(target_os = "macos", not(feature = "prod")))]
+        "stage-page-fullscreen" if std::env::var_os("HEADLESS_STAGE_DISPLAY").is_some() => {
+            use gpui::AppContext;
+            let enter = match rest {
+                "enter" => true,
+                "exit" => false,
+                _ => return Some(false),
+            };
+            let window = driven()?;
+            update_app_later(move |cx| {
+                _ = cx.update_window(window.handle, |_, win, cx| {
+                    _ = window.shell.update(cx, |shell, cx| {
+                        if shell.selected() == 0 || shell.page_fullscreen() == enter {
+                            return;
+                        }
+                        shell.set_page_fullscreen(enter, win, cx);
+                        shell.set_full_screen(enter, cx);
+                        let viewport = win.viewport_size();
+                        if let Some(frame) = shell.window_page_frame(viewport) {
+                            crate::set_frames(window.id, shell, frame, viewport);
+                        }
+                    });
+                });
+            });
+            Some(true)
+        }
         "theme" => Some(theme_now(rest)),
         "run" => Some(run_command_now(rest)),
         _ => None,
@@ -23,7 +54,11 @@ pub(crate) fn run(line: &str) -> Option<bool> {
 }
 
 pub(crate) fn find(id: &str) -> Option<Mark> {
-    probe::find(id).filter(|mark| mark.view != 0 && shown(mark.view))
+    let current = driven().map(|w| w.handle.window_id());
+    probe::marks()
+        .into_iter()
+        .filter(|m| m.id == id && m.view != 0 && shown(m.view))
+        .min_by_key(|m| Some(m.window) != current)
 }
 
 #[unsafe(no_mangle)]
@@ -103,9 +138,10 @@ fn shown(view: usize) -> bool {
 }
 
 fn appearance(cx: &App) -> &'static str {
-    match cx.window_appearance() {
-        WindowAppearance::Light | WindowAppearance::VibrantLight => "light",
-        WindowAppearance::Dark | WindowAppearance::VibrantDark => "dark",
+    if browser::shell::app_appearance(cx).is_dark(cx.window_appearance()) {
+        "dark"
+    } else {
+        "light"
     }
 }
 
@@ -174,17 +210,32 @@ fn state(cx: &mut App) -> bool {
             })
         })
         .collect();
+    let panes: Vec<_> = shell
+        .shown_pages()
+        .into_iter()
+        .map(|(tab, frame)| {
+            json!({
+                "id": tab,
+                "x": f32::from(frame.left()),
+                "y": f32::from(frame.top()),
+                "width": f32::from(frame.size.width),
+                "height": f32::from(frame.size.height),
+            })
+        })
+        .collect();
     let state = json!({
         "appearance": appearance(cx),
         "surface": format!("{:?}", snapshot.surface).to_lowercase(),
         "rail_mode": rail_mode,
         "rail_width": rail_width,
+        "page_fullscreen": shell.page_fullscreen(),
         "space_id": shell.space(),
         "space": snapshot.space.as_ref(),
         "selected": shell.selected(),
         "favorites": shell.favorites(),
         "pinned": shell.pinned(),
         "tabs": tabs,
+        "shown_panes": panes,
         "favicons_loaded": snapshot.favicons.len(),
         "empty_field_hidden": shell.empty_field_hidden(),
         "modal": modal,
@@ -231,6 +282,7 @@ fn parse_theme(word: &str) -> Option<Appearance> {
 fn apply_theme(appearance: Appearance, word: &str, cx: &mut App) -> bool {
     cx.set_global(browser::shell::AppAppearance(appearance));
     crate::menu_bar::give_host_appearance(appearance);
+    cx.refresh_windows();
     log!("browser: ui2 theme {word}");
     true
 }

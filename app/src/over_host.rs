@@ -160,6 +160,10 @@ impl OverlaySurface for AddOverSurface {
         Some(self.menu.into())
     }
 
+    fn handles_window_blur(&self) -> bool {
+        cfg!(any(target_os = "macos", target_os = "linux"))
+    }
+
     fn offset(&self) -> Point<Pixels> {
         self.offset
     }

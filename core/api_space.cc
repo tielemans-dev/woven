@@ -346,15 +346,45 @@ bc_id bc_tab_split_focused(bc_id id) {
   return browser_core::Space::Holding(id) ? id : 0;
 }
 
-bool bc_tab_split_with(bc_id id, bc_id with, bool left) {
+static bool JoinPanes(bc_id id, bc_id with, bool left, std::optional<bool> stacked) {
   browser_core::Space* space = browser_core::Space::Holding(id);
   if (!space || browser_core::Space::Holding(with) != space ||
-      !space->Split(id, with, PageUrlOf(id), left)) {
+      !space->Split(id, with, PageUrlOf(id), left, stacked)) {
     return false;
   }
   SplitMoved(*space, id);
   browser_core::Window::PanesChanged();
   return true;
+}
+
+bool bc_tab_split_with(bc_id id, bc_id with, bool left) {
+  return JoinPanes(id, with, left, std::nullopt);
+}
+
+namespace browser_core::api {
+
+bool TabSplitBeside(bc_id id, bc_id with, bool before, bool stacked) {
+  return JoinPanes(id, with, before, stacked);
+}
+
+size_t TabSplitLayout(bc_id tab, char* out, size_t capacity) {
+  if (Space* space = Space::Holding(tab)) {
+    return CopyString(space->SplitLayout(tab), out, capacity);
+  }
+  const SplitView* split = Favorites::SplitOf(tab);
+  return CopyString(split ? split->layout : std::string(), out, capacity);
+}
+
+bool TabSetSplitLayout(bc_id tab, const char* layout) {
+  Space* space = Space::Holding(tab);
+  if (!layout ||
+      !(space ? space->SetSplitLayout(tab, layout) : Favorites::SetSplitLayout(tab, layout))) {
+    return false;
+  }
+  Window::PanesChanged();
+  return true;
+}
+
 }
 
 void bc_tab_separate(bc_id id) {

@@ -209,15 +209,26 @@ impl ContextMenu {
             return Some(false);
         }
         let (owner, frame, closer) = (guest.owner, guest.frame, guest.closer());
-        if let Some(closer) = closer {
-            close_in(
-                owner,
-                closer,
-                Close::new(Why::PressOutside, By::Pointer),
-                cx,
-            );
-        }
         let at = frame.origin + at;
+        if let Some(closer) = closer {
+            let trigger = event == Pointer::Pressed
+                && guest.layer().is_some_and(|layer| {
+                    guest.ui.update(cx, |ui, _| {
+                        ui.layers().options(layer).is_some_and(|options| {
+                            options
+                                .also_inside
+                                .iter()
+                                .any(|anchor| anchor.bounds().is_some_and(|b| b.contains(&at)))
+                        })
+                    })
+                });
+            let why = if trigger {
+                Why::Toggled
+            } else {
+                Why::PressOutside
+            };
+            close_in(owner, closer, Close::new(why, By::Pointer), cx);
+        }
         Some(
             event == Pointer::Pressed
                 || (frame.contains(&at) && self.host.clone().press_under(at, cx)),

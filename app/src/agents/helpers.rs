@@ -1,4 +1,3 @@
-use std::collections::VecDeque;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -7,7 +6,7 @@ use serde_json::Value;
 
 use super::runner::{self, Failure, Out, Running};
 use super::task::ilo::{HelpersLimit as Limit, IloKind, IloLine};
-use super::task::{Line, State, Task, Who};
+use super::task::{HelperStatus, Line, State, Task, Who};
 use super::{Agents, Call, ToolResult, tier, tools};
 use crate::product::PRODUCT;
 use crate::tokens::agents::helpers::MOST;
@@ -18,8 +17,7 @@ const KIND: &str = "page-helper";
 pub struct Helpers {
     pub on: bool,
     seen: Vec<Seen>,
-    opens: Vec<Open>,
-    opening: VecDeque<usize>,
+    opens: Vec<(usize, u64)>,
     started: u32,
     stopping: Option<After>,
     pub(super) over: Vec<Over>,
@@ -55,25 +53,17 @@ struct Seen {
     name: SharedString,
     after: usize,
     from: usize,
-    until: Option<usize>,
-    tabs: Vec<u64>,
+    tab: Option<u64>,
     started: Option<Instant>,
-    ended: Option<usize>,
+    status: HelperStatus,
     ended_at: Option<Instant>,
 }
 
 impl Seen {
-    fn end(&mut self, trace: usize) {
-        self.ended.get_or_insert(trace);
+    fn end(&mut self, status: HelperStatus) {
+        self.status = status;
         self.ended_at.get_or_insert_with(Instant::now);
     }
-}
-
-struct Open {
-    key: usize,
-    helper: Option<usize>,
-    tab: Option<u64>,
-    said: bool,
 }
 
 pub struct Began {
@@ -108,12 +98,7 @@ impl Helpers {
             .min()
     }
 
-    pub(super) fn end_unheard(
-        &mut self,
-        (now, most): (Instant, Duration),
-        why: &str,
-        trace: usize,
-    ) -> bool {
+    pub(super) fn end_unheard(&mut self, (now, most): (Instant, Duration), why: &str) -> bool {
         let due = |each: &Strand| !each.heard && now.duration_since(each.since) >= most;
         let (due, going): (Vec<Strand>, Vec<Strand>) =
             std::mem::take(&mut self.strands).into_iter().partition(due);
@@ -125,7 +110,7 @@ impl Helpers {
                 strand.agent,
                 most.as_secs()
             );
-            self.seen[strand.helper].end(trace);
+            self.seen[strand.helper].end(HelperStatus::Failed);
             if let Some(reply) = strand.reply.take() {
                 _ = reply.send(ended_badly(why));
             }
@@ -133,19 +118,21 @@ impl Helpers {
         ended
     }
 
-    pub fn of(&self, key: usize, tab: Option<u64>) -> Option<usize> {
-        let within = |seen: &Seen| {
-            seen.from <= key
-                && seen.until.is_none_or(|until| key < until)
-                && seen.ended.is_none_or(|ended| key < ended)
-        };
-        let opened =
-            |open: &&Open| open.key == key || (tab.is_some() && open.tab == tab && open.key < key);
-        if let Some(open) = self.opens.iter().rev().find(opened) {
-            return open.helper.filter(|&helper| within(&self.seen[helper]));
+    pub fn of(&self, agent: &str) -> Option<usize> {
+        if self.seen.is_empty() {
+            return None;
         }
-        let tab = tab?;
-        (self.seen.iter()).rposition(|seen| within(seen) && seen.tabs.contains(&tab))
+        let index = agent
+            .rsplit_once('-')?
+            .1
+            .parse::<usize>()
+            .ok()?
+            .checked_sub(1)?;
+        (self.seen.get(index)?.id == agent).then_some(index)
+    }
+
+    pub fn status(&self, helper: usize) -> HelperStatus {
+        self.seen[helper].status
     }
 
     pub fn name(&self, helper: usize) -> SharedString {
@@ -167,78 +154,25 @@ impl Helpers {
         (self.seen.get(helper)).map_or((None, None), |seen| (seen.started, seen.ended_at))
     }
 
-    pub fn ended(&self, helper: usize) -> bool {
-        (self.seen.get(helper)).is_some_and(|seen| seen.ended.is_some())
-    }
-
     pub fn opened_at(&self, key: usize) -> Option<u64> {
-        let open = self.opens.iter().find(|open| open.key == key)?;
-        open.tab
+        self.opens
+            .iter()
+            .find(|(at, _)| *at == key)
+            .map(|(_, tab)| *tab)
     }
 
     pub fn page(&self, helper: usize) -> Option<u64> {
-        let opened = (self.opens.iter().rev())
-            .filter(|open| open.helper == Some(helper))
-            .find_map(|open| open.tab);
-        opened.or_else(|| self.seen.get(helper)?.tabs.last().copied())
+        self.seen.get(helper)?.tab
     }
 
-    pub(super) fn opens_at(&mut self, key: usize) {
-        let helper = self.opening.pop_front();
-        let at_work =
-            |seen: &Seen| seen.started.is_some() && seen.ended.is_none() && seen.until.is_none();
-        if helper.is_some() || self.seen.iter().any(at_work) {
-            self.opens.push(Open {
-                key,
-                helper,
-                tab: None,
-                said: false,
-            });
+    pub(super) fn opened(&mut self, key: usize, agent: &str, tab: u64) {
+        self.opens.push((key, tab));
+        if let Some(helper) = self.of(agent) {
+            self.seen[helper].tab = Some(tab);
         }
     }
 
-    pub(super) fn opened(&mut self, key: usize, tab: u64) {
-        if let Some(open) = self.opens.iter_mut().find(|open| open.key == key) {
-            open.tab = Some(tab);
-        }
-    }
-
-    fn opens(&mut self, helper: usize) {
-        let from = self.seen[helper].from;
-        let waits = |open: &&mut Open| open.helper.is_none() && open.key >= from;
-        match self.opens.iter_mut().find(waits) {
-            Some(open) => open.helper = Some(helper),
-            None => self.opening.push_back(helper),
-        }
-    }
-
-    fn on(&mut self, helper: usize, tab: u64) {
-        let Some(at) = (self.opens.iter()).rposition(|open| open.tab == Some(tab)) else {
-            let taken = |seen: &Seen| seen.until.is_none() && seen.tabs.contains(&tab);
-            if !self.seen.iter().any(taken) {
-                self.seen[helper].tabs.push(tab);
-            }
-            return;
-        };
-        let had = self.opens[at].helper;
-        if had != Some(helper) {
-            if self.opens[at].said {
-                return;
-            }
-            let own = |open: &Open| open.helper == Some(helper) && !open.said;
-            if let Some(other) = self.opens.iter().rposition(own) {
-                self.opens[other].helper = had;
-            }
-            self.opens[at].helper = Some(helper);
-        }
-        self.opens[at].said = true;
-    }
-
-    pub(super) fn turned(&mut self, trace: usize) {
-        for seen in &mut self.seen {
-            seen.until.get_or_insert(trace);
-        }
-        self.opening.clear();
+    pub(super) fn turned(&mut self) {
         self.started = 0;
         self.stopping = None;
         for over in &mut self.over {
@@ -263,11 +197,10 @@ impl Helpers {
         (self.strands.iter()).map(|strand| (strand.token.clone(), strand.agent.clone()))
     }
 
-    pub(super) fn end_strands(&mut self, trace: usize) {
+    pub(super) fn end_strands(&mut self) {
         for strand in std::mem::take(&mut self.strands) {
-            self.seen[strand.helper].end(trace);
+            self.seen[strand.helper].end(HelperStatus::Stopped);
         }
-        self.opening.clear();
     }
 
     pub(super) fn takes_end(&mut self) -> Option<After> {
@@ -375,13 +308,16 @@ impl Agents {
         let strand = format!("{agent}-{}", helper + 1);
         task.helpers.seen.push(Seen {
             id: strand.clone(),
-            name: tier::plain(goal).into(),
+            name: if super::local_access::safe(goal) {
+                tier::plain(goal).into()
+            } else {
+                SharedString::default()
+            },
             after: task.messages.len(),
             from: task.trace.len(),
-            until: None,
-            tabs: tab.into_iter().collect(),
+            tab,
             started: Some(Instant::now()),
-            ended: None,
+            status: HelperStatus::Working,
             ended_at: None,
         });
         task.helpers.strands.push(Strand {
@@ -408,7 +344,6 @@ impl Agents {
         let Some(task) = self.task_mut(&agent) else {
             return;
         };
-        let trace = task.trace.len();
         let Some(at) = (task.helpers.strands.iter()).position(|each| each.agent == strand) else {
             return;
         };
@@ -416,7 +351,7 @@ impl Agents {
             Ok(process) => task.helpers.strands[at].process = Some(process),
             Err(why) => {
                 let mut strand = task.helpers.strands.remove(at);
-                task.helpers.seen[helper].end(trace);
+                task.helpers.seen[helper].end(HelperStatus::Failed);
                 if let Some(reply) = strand.reply.take() {
                     _ = reply.send(ended_badly(&why));
                 }
@@ -464,25 +399,24 @@ impl Agents {
             return;
         };
         let space = task.space;
-        let Some(helper) = (task.helpers.strands.iter())
-            .find(|each| each.agent == strand)
-            .map(|each| each.helper)
-        else {
-            return;
-        };
-        let tab = call.arguments.get("tab").and_then(tools::tab_id);
-        let own =
-            tab.is_some_and(|tab| (self.tabs_seen(space, cx).iter()).any(|each| each.id == tab));
+        let tab = call
+            .arguments
+            .get("tab")
+            .and_then(tools::tab_id)
+            .filter(|tab| self.tabs_seen(space, cx).iter().any(|each| each.id == *tab));
         let Some(task) = self.task_mut(thread) else {
             return;
         };
-        if let Some(each) = (task.helpers.strands.iter_mut()).find(|each| each.agent == strand) {
+        if let Some(each) = task
+            .helpers
+            .strands
+            .iter_mut()
+            .find(|each| each.agent == strand)
+        {
             each.heard = true;
-        }
-        match (tab, call.tool.as_str()) {
-            (Some(tab), _) if own => task.helpers.on(helper, tab),
-            (None, "open_tab" | tools::SEARCHED) => task.helpers.opens(helper),
-            _ => {}
+            if tab.is_some() {
+                task.helpers.seen[each.helper].tab = tab;
+            }
         }
     }
 
@@ -506,7 +440,7 @@ impl Agents {
         let Some(task) = self.task_mut(thread) else {
             return;
         };
-        let (trace, name, cli) = (task.trace.len(), task.name.clone(), task.cli());
+        let (name, cli) = (task.name.clone(), task.cli());
         let ours = |each: &Strand| {
             let run_of = each.process.as_ref().map(Running::run);
             each.agent == strand && run_of == Some(run)
@@ -539,12 +473,17 @@ impl Agents {
             _ => return,
         };
         let mut ended = task.helpers.strands.remove(at);
-        task.helpers.seen[ended.helper].end(trace);
+        task.helpers.seen[ended.helper].end(if answer.error {
+            HelperStatus::Failed
+        } else {
+            HelperStatus::Done
+        });
         if let Some(reply) = ended.reply.take() {
             _ = reply.send(answer);
         }
         drop(ended);
         self.tokens_changed();
+        self.cancel_ended_strand_reviews(cx);
         cx.notify();
     }
 

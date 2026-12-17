@@ -25,6 +25,7 @@
 #include "browser_core/public/browser_core.h"
 #include "browser_core/secure_connections_rule.h"
 #include "browser_core/withheld_fields.h"
+#include "content/public/browser/weak_document_ptr.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "content/public/browser/web_contents_user_data.h"
 #include "third_party/skia/include/core/SkBitmap.h"
@@ -65,6 +66,8 @@ class AgentPage : public content::WebContentsObserver,
   static void ClosingNotSecure(bc_id tab, bool closing);
 
   static void SessionEnded(bc_id tab);
+  // Never answers a request it stops; a sign-in it stops empties what it filled.
+  static bool Cancel(bc_id tab, const std::string& agent, uint64_t request);
 
   static void AppRefused(content::WebContents* contents, const GURL& url);
   static uint64_t TakeJob(content::WebContents* contents);
@@ -79,6 +82,15 @@ class AgentPage : public content::WebContentsObserver,
 
  private:
   friend class content::WebContentsUserData<AgentPage>;
+
+  struct SignInTarget {
+    content::WeakDocumentPtr document;
+    GURL url;
+    std::vector<int64_t> fields;
+    bool submitted = false;
+
+    bool Current() const;
+  };
 
   struct Job {
     uint64_t request;
@@ -96,7 +108,7 @@ class AgentPage : public content::WebContentsObserver,
     secure_connections_rule::Asked asked;
     bool sent = false;
     std::string agent;
-    std::vector<int64_t> filled;
+    std::unique_ptr<SignInTarget> sign_in;
   };
   using Reply = base::OnceCallback<void(const base::DictValue* result)>;
   using Then = base::OnceCallback<void(std::optional<gfx::RectF>)>;
@@ -268,7 +280,7 @@ class AgentPage : public content::WebContentsObserver,
   void FileField();
   void FillField();
   void SignIn();
-  void SubmitSignIn(int64_t password);
+  void SubmitSignIn(uint64_t request, int64_t password);
   void FailSignIn();
   using FieldRead = base::OnceCallback<void(std::optional<FileFieldNow> now, std::string label)>;
   void ReadField(int slot, int node, FieldRead then);

@@ -1044,7 +1044,14 @@ fn a_handed_tab_that_asks_or_is_pinned_stays_and_full_access_discards(cx: &mut T
         let arguments = json!({ "tab": TRAINS.0, "discard": true });
         let answer = call(&run.agents, agent, "close_tab", arguments, cx);
         cx.run_until_parked();
-        answer.try_recv().expect("answered at once")
+        if run
+            .agents
+            .read_with(cx, |v, _| v.task(agent).unwrap().tier == Tier::Full)
+        {
+            assert!(answer.try_recv().is_err());
+            review(&run.agents, "Discard changes", true, cx);
+        }
+        answer.try_recv().expect("answered after review")
     };
     assert!(discard(&agent, cx).error);
     let stops = (run.agents).read_with(cx, |agents, _| agents.stops(&agent));
@@ -1453,6 +1460,47 @@ fn a_reply_without_a_chip_hands_nothing(cx: &mut TestAppContext) {
     reply(&run, &agent, "And this", &[TRAINS.0], cx);
     assert!(given(&run).is_empty());
     assert_eq!(replies(&run, &agent, cx), [words]);
+}
+
+#[gpui::test]
+fn private_questions_and_replies_cannot_share_a_tab_or_reach_the_task(cx: &mut TestAppContext) {
+    let run = run("question-privacy", cx);
+    let agent = send(&run, ASKED, USERS, &[], cx).expect("started");
+    run.ran(1);
+    for ask in [
+        json!({"question":"Choose a train", "context":"Enter your PIN"}),
+        json!({"question":"Which?", "answers":["Use my SMS code","Skip"]}),
+        json!({"question":"Which?", "answers":["１８４２３０"]}),
+    ] {
+        let denied = call(&run.agents, &agent, "ask", ask, cx)
+            .try_recv()
+            .unwrap();
+        assert!(denied.error && denied.text.contains("hand_off"));
+    }
+    let asked = call(
+        &run.agents,
+        &agent,
+        "ask",
+        json!({"question":"Which train?"}),
+        cx,
+    );
+    for private in [
+        "184 230",
+        "password: sample-only",
+        "use 4111 1111 1111 1111 here",
+    ] {
+        reply(&run, &agent, private, &[TRAINS.0], cx);
+        assert!(asked.try_recv().is_err());
+        assert!(replies(&run, &agent, cx).is_empty());
+        assert!(!is_handed(&run, &agent, TRAINS.0, cx));
+        assert_eq!(space_of(&run, TRAINS.0), USERS);
+    }
+    reply(&run, &agent, "The 9:05", &[], cx);
+    assert_eq!(
+        asked.try_recv().unwrap().text,
+        "The user answered: The 9:05"
+    );
+    assert_eq!(replies(&run, &agent, cx), ["The 9:05"]);
 }
 
 #[gpui::test]

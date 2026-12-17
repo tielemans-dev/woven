@@ -19,7 +19,7 @@ namespace browser_core {
 
 class Space {
  public:
-  static constexpr size_t kMaxPanes = 3;
+  static constexpr size_t kMaxPanes = kMaxSplitPanes;
 
   struct Node {
     base::Uuid id;
@@ -134,11 +134,17 @@ class Space {
   // row's place, folder, node, opener and split.
   void Retab(const std::map<bc_id, bc_id>& copies);
 
-  bool Split(bc_id tab, bc_id with, GURL url, bool left = false);
+  bool Split(bc_id tab,
+             bc_id with,
+             GURL url,
+             bool left = false,
+             std::optional<bool> stacked = std::nullopt);
   void Separate(bc_id tab);
   bool MoveInSplit(bc_id tab, size_t index);
   bool Stacked(bc_id tab) const;
   bool SetStacked(bc_id tab, bool stacked);
+  std::string SplitLayout(bc_id tab) const;
+  bool SetSplitLayout(bc_id tab, std::string layout);
   std::vector<double> Shares(bc_id tab) const;
   bool SetShares(bc_id tab, std::vector<double> shares);
   bc_id Expanded(bc_id tab) const;

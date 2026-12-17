@@ -4,7 +4,8 @@ use super::Shell;
 
 impl Shell {
     fn page_moving(&self) -> bool {
-        self.sidebar_motion.is_some()
+        self.rail_moving
+            || self.sidebar_motion.is_some()
             || (!self.sidebar_hidden && (self.width_motion.is_some() || self.resize.is_some()))
             || self.pane_resize.is_some()
             || self.side_panel_resize.is_some()
@@ -102,6 +103,29 @@ mod tests {
     }
 
     #[gpui::test]
+    fn rail_frames_move_the_page_once_even_when_the_rail_turns_around(cx: &mut TestAppContext) {
+        let (shell, host, cx) = drawn(cx, false);
+        shell.update(cx, |shell, cx| shell.set_rail_width(48., false, cx));
+        draw(&shell, cx);
+        host.page_events.borrow_mut().clear();
+        for width in [72., 120., 120., 95., 48.] {
+            shell.update(cx, |shell, cx| shell.set_rail_width(width, true, cx));
+            assert_eq!(
+                shell.read_with(cx, |shell, _| shell.page_laid().unwrap().0.left()),
+                px(width)
+            );
+        }
+        assert_eq!(
+            *host.page_events.borrow(),
+            ["moving", "layout", "layout", "layout", "layout"]
+        );
+        shell.update(cx, |shell, cx| shell.set_rail_width(48., false, cx));
+        draw(&shell, cx);
+        assert_eq!(told(&host), ["moving", "still"]);
+        assert_eq!(host.page_events.borrow().last(), Some(&"still"));
+    }
+
+    #[gpui::test]
     fn hiding_the_sidebar_moves_the_page_from_its_first_step_to_its_last(cx: &mut TestAppContext) {
         let (shell, host, cx) = drawn(cx, false);
         shell.update(cx, |shell, cx| shell.toggle_sidebar(cx));
@@ -144,7 +168,7 @@ mod tests {
         shell.update(cx, |shell, cx| {
             let gap = shell.shown_pane_edges()[1];
             shell.press_gap(1, &press_at(gap - 3.), cx);
-            shell.drag_gap(gap + 60., cx);
+            shell.drag_gap(point(px(gap + 60.), px(300.)), cx);
         });
         assert_eq!(told(&host), ["moving", "shares"]);
         shell.update(cx, |shell, cx| shell.let_go_gap(cx));

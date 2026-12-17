@@ -15,6 +15,8 @@ pub mod found;
 pub mod html;
 pub mod ilo;
 pub mod plan;
+#[cfg(test)]
+mod profiles_tests;
 pub mod read;
 pub mod safari;
 pub mod session;
@@ -38,7 +40,7 @@ use gpui::{
 
 pub use crate::settings_rows::Look;
 use crate::settings_rows::{
-    SLIDE, button, checked_row, detailed_row, drawn, end, frame, glyph_plate, group, named_button,
+    SLIDE, button, checked_row, detailed_row, end, frame, glyph_plate, group, named_button,
     named_check, named_dimmed, named_switch, primary, row, switch, text as words,
 };
 use crate::theme::Theme;
@@ -73,10 +75,13 @@ pub trait Host {
     fn set_space_profile(&self, space: u64, profile: u64);
     fn space_profile(&self, space: u64) -> u64;
     fn create_folder(&self, space: u64, folder: u64, name: &str) -> u64;
-    fn add_pinned(&self, space: u64, folder: u64, tab: &Tab);
-    fn add_split(&self, space: u64, folder: u64, split: &Split);
-    fn add_favorite(&self, space: u64, tab: &Tab);
-    fn add_today(&self, space: u64, tab: &Tab);
+    fn can_place(&self) -> bool {
+        true
+    }
+    fn add_pinned(&self, space: u64, folder: u64, tab: &Tab) -> bool;
+    fn add_split(&self, space: u64, folder: u64, split: &Split) -> usize;
+    fn add_favorite(&self, space: u64, tab: &Tab) -> bool;
+    fn add_today(&self, space: u64, tab: &Tab) -> bool;
     fn add_link_rules(&self, rules: &[crate::link_rules::Rule], otherwise: Option<u64>);
     fn profile_loaded(&self, profile: u64) -> bool;
     fn add_history(
@@ -148,10 +153,18 @@ impl Host for Detached {
     fn create_folder(&self, _: u64, _: u64, _: &str) -> u64 {
         0
     }
-    fn add_pinned(&self, _: u64, _: u64, _: &Tab) {}
-    fn add_split(&self, _: u64, _: u64, _: &Split) {}
-    fn add_favorite(&self, _: u64, _: &Tab) {}
-    fn add_today(&self, _: u64, _: &Tab) {}
+    fn add_pinned(&self, _: u64, _: u64, _: &Tab) -> bool {
+        true
+    }
+    fn add_split(&self, _: u64, _: u64, split: &Split) -> usize {
+        split.tabs.len()
+    }
+    fn add_favorite(&self, _: u64, _: &Tab) -> bool {
+        true
+    }
+    fn add_today(&self, _: u64, _: &Tab) -> bool {
+        true
+    }
     fn add_link_rules(&self, _: &[crate::link_rules::Rule], _: Option<u64>) {}
     fn profile_loaded(&self, _: u64) -> bool {
         true
@@ -188,6 +201,10 @@ pub struct Job {
 
 impl Job {
     pub fn start(plan: Plan, host: &dyn Host) -> Job {
+        Job::start_after(plan, host, &[])
+    }
+
+    fn start_after(plan: Plan, host: &dyn Host, pending: &[(u64, u64)]) -> Job {
         let profiles: Vec<u64> = plan
             .new_profiles
             .iter()
@@ -199,7 +216,16 @@ impl Job {
         };
         let spaces = (plan.spaces.iter())
             .map(|space| match &space.into {
-                Target::Existing(id) => (*id, host.space_profile(*id)),
+                Target::Existing(id) => {
+                    let now = host.space_profile(*id);
+                    let profile = (pending.iter())
+                        .find(|(each, _)| each == id)
+                        .map_or(now, |&(_, profile)| profile);
+                    if profile != now {
+                        host.set_space_profile(*id, profile);
+                    }
+                    (*id, profile)
+                }
                 Target::New {
                     name,
                     profile,
@@ -268,6 +294,10 @@ impl Job {
             .collect()
     }
 
+    fn pending(&self) -> Vec<(u64, u64)> {
+        self.spaces.clone()
+    }
+
     fn retry(&self, host: &dyn Host) {
         for &(space, profile) in &self.spaces {
             if host.space_profile(space) != profile {
@@ -277,11 +307,15 @@ impl Job {
     }
 
     pub fn finish(mut self, host: &dyn Host, cx: &App) -> Later {
-        fn add(host: &dyn Host, space: u64, folder: u64, adds: &[Add]) {
+        fn add(host: &dyn Host, space: u64, folder: u64, adds: &[Add]) -> usize {
+            let mut missed = 0;
             for each in adds {
-                match each {
-                    Add::Tab(tab) => host.add_pinned(space, folder, tab),
-                    Add::Split(split) => host.add_split(space, folder, split),
+                missed += match each {
+                    Add::Tab(tab) => usize::from(!host.add_pinned(space, folder, tab)),
+                    Add::Split(split) => {
+                        let placed = host.add_split(space, folder, split);
+                        split.tabs.len().saturating_sub(placed)
+                    }
                     Add::Folder {
                         existing,
                         name,
@@ -289,15 +323,17 @@ impl Job {
                     } => {
                         let inner =
                             existing.unwrap_or_else(|| host.create_folder(space, folder, name));
-                        add(host, space, inner, adds);
+                        add(host, space, inner, adds)
                     }
-                }
+                };
             }
+            missed
         }
+        let mut missed = 0;
         for (space, &(id, _)) in self.plan.spaces.iter().zip(&self.spaces) {
-            add(host, id, 0, &space.pinned);
+            missed += add(host, id, 0, &space.pinned);
             for tab in space.today.iter().rev() {
-                host.add_today(id, tab);
+                missed += usize::from(!host.add_today(id, tab));
             }
         }
         let id = |space: SpaceRef| match space {
@@ -333,8 +369,9 @@ impl Job {
                 .iter()
                 .find(|space| space.profile == profile)
                 .map(|space| space.id);
-            if let Some(space) = imported.or(any) {
-                host.add_favorite(space, tab);
+            match imported.or(any) {
+                Some(space) => missed += usize::from(!host.add_favorite(space, tab)),
+                None => missed += 1,
             }
         }
         let history = std::mem::take(&mut self.plan.history);
@@ -346,6 +383,7 @@ impl Job {
             addresses: (addresses.into_iter())
                 .map(|(profile, addresses)| (self.profile(profile), addresses))
                 .collect(),
+            missed,
         }
     }
 }
@@ -353,6 +391,7 @@ impl Job {
 pub struct Later {
     pub history: Vec<(u64, Vec<Page>)>,
     pub addresses: Vec<(u64, Vec<Address>)>,
+    pub missed: usize,
 }
 
 pub fn place(host: Rc<dyn Host>, from: &Source, found: Found, cx: &mut App) -> Option<u64> {
@@ -380,12 +419,15 @@ pub fn place(host: Rc<dyn Host>, from: &Source, found: Found, cx: &mut App) -> O
 }
 
 fn place_when_ready(host: Rc<dyn Host>, job: Job, cx: &mut App) {
-    if !job.ready(&*host) {
+    if !job.ready(&*host) || !host.can_place() {
         let again = host.clone();
         host.when_spaces_change(Box::new(move |cx| place_when_ready(again, job, cx)));
         return;
     }
     let later = job.finish(&*host, cx);
+    if later.missed > 0 {
+        log!("browser: placing missed {} tabs", later.missed);
+    }
     for (profile, pages) in later.history {
         let then = Box::new(|added, _: &mut App| log!("browser: placed {added} history pages"));
         host.add_history(profile, &pages, then);
@@ -457,9 +499,8 @@ pub(crate) struct Picked {
 #[derive(Default)]
 struct Folders {
     open: bool,
-    names: Option<Vec<String>>,
-    reading: bool,
-    left_out: Vec<String>,
+    names: Option<Vec<read::Choice>>,
+    left_out: std::collections::HashSet<read::Folder>,
 }
 
 pub(crate) const STALL: Duration = Duration::from_secs(20);
@@ -485,6 +526,8 @@ struct Run {
     unopened: (Vec<String>, usize),
     cards: Vec<arrival::Card>,
     placed_at: Option<Instant>,
+    failed: Vec<found::Failed>,
+    missed: usize,
 }
 
 impl Run {
@@ -525,6 +568,8 @@ pub struct ImportView {
     came: Option<Came>,
     left_out: Vec<Kind>,
     list_passwords: Option<PathBuf>,
+    again: Option<(usize, Vec<Kind>)>,
+    pending: Vec<(u64, u64)>,
 }
 
 const KIND_CHIPS: [(&str, &[Kind]); 5] = [
@@ -595,6 +640,8 @@ impl ImportView {
             came: None,
             left_out: Vec::new(),
             list_passwords: None,
+            again: None,
+            pending: Vec::new(),
         }
     }
 
@@ -671,9 +718,29 @@ impl ImportView {
         };
         let (source, picked) = (*source, picked.clone());
         log!("browser: import again");
+        self.import_once_more(source, picked, cx);
+    }
+
+    fn import_once_more(&mut self, source: usize, picked: Vec<Kind>, cx: &mut Context<Self>) {
         self.kept = Some((source, picked));
+        let left_out = std::mem::take(&mut self.folders.left_out);
         self.pick(source, cx);
+        self.folders.left_out = left_out;
         self.import_when_read = true;
+    }
+
+    fn retry(&mut self, cx: &mut Context<Self>) {
+        let Some((source, picked)) = self.again.take() else {
+            return;
+        };
+        log!("browser: import retry");
+        self.came = None;
+        self.import_once_more(source, picked, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn can_retry(&self) -> bool {
+        self.again.is_some() && matches!(self.step, Step::Done(_))
     }
 
     #[cfg(test)]
@@ -970,6 +1037,7 @@ impl ImportView {
             _ => read::kinds(&self.sources[source]).to_vec(),
         };
         self.crumb = Some(self.sources[source].name());
+        self.again = None;
         self.step = Step::Pick {
             source,
             picked,
@@ -1037,11 +1105,16 @@ impl ImportView {
             }
             Err(error) => {
                 log!("browser: import from {name} failed: {error}");
+                self.again = Some((source, picked));
                 return self.finish(format!("Couldn't read {name}'s data: {error}."), cx);
             }
         };
         let tally = read::tally(&found, &self.sources[source]);
+        if self.folders.open {
+            self.folders.names = Some(read::folders(&found, &self.sources[source]));
+        }
         log!("browser: import read {name}: {tally:?}");
+        log_failed(&name, &found.failed);
         let into = self.profiles_into(&found, source, cx);
         let passwords = match &mut self.step {
             Step::Pick { passwords, .. } => passwords.take(),
@@ -1154,36 +1227,44 @@ impl ImportView {
         };
         self.folders.open = !self.folders.open;
         cx.notify();
-        if self.folders.names.is_some() || self.folders.reading {
-            return;
+        if self.folders.names.is_none()
+            && let Step::Pick {
+                read: Some(read), ..
+            } = &self.step
+        {
+            let choices = read::folders(&read.found, &self.sources[source]);
+            log!(
+                "browser: import folders {}",
+                choices
+                    .iter()
+                    .map(|choice| choice.label.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            self.folders.names = Some(choices);
         }
-        self.folders.reading = true;
-        let from = self.sources[source].clone();
-        let read = cx.background_spawn(async move { read::folders(&from, SystemTime::now()) });
-        cx.spawn(async move |view, cx| {
-            let names = read.await.unwrap_or_default();
-            view.update(cx, |view, cx| {
-                if matches!(view.step, Step::Pick { source: now, .. } if now == source) {
-                    log!("browser: import folders {}", names.join(", "));
-                    view.folders.names = Some(names);
-                    view.folders.reading = false;
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
     }
 
-    fn toggle_folder(&mut self, name: &str, cx: &mut Context<Self>) {
+    fn toggle_folder(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(choices) = self.folders.names.as_ref() else {
+            return;
+        };
+        let Some(choice) = choices.get(index) else {
+            return;
+        };
         let left_out = &mut self.folders.left_out;
-        match left_out.iter().position(|each| each == name) {
-            Some(at) => {
-                left_out.remove(at);
-            }
-            None => left_out.push(name.into()),
+        if !left_out.remove(&choice.folder) {
+            left_out.insert(choice.folder.clone());
         }
-        log!("browser: import leaves out {}", left_out.join(", "));
+        log!(
+            "browser: import leaves out {}",
+            choices
+                .iter()
+                .filter(|c| left_out.contains(&c.folder))
+                .map(|c| c.label.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
         cx.notify();
     }
 
@@ -1362,13 +1443,13 @@ impl ImportView {
         self.suggested = None;
         cx.notify();
         if let Some(mut found) = kept {
-            read::leave_out(&mut found, &left_out, from.browser.family);
+            read::leave_out(&mut found, &left_out);
             return self.read(from, picked, Ok(found), cx);
         }
         let read = cx.background_spawn(async move {
             let mut found = read::read(&from, &picked, SystemTime::now());
             if let Ok(found) = &mut found {
-                read::leave_out(found, &left_out, from.browser.family);
+                read::leave_out(found, &left_out);
             }
             (from, picked, found)
         });
@@ -1407,6 +1488,7 @@ impl ImportView {
             }
             Err(error) => {
                 log!("browser: import from {name} failed: {error}");
+                self.again = Some((source, picked));
                 return self.finish(format!("Couldn't read {name}'s data: {error}."), cx);
             }
         };
@@ -1421,7 +1503,13 @@ impl ImportView {
             return;
         };
         let name = name.clone();
-        let existing = self.host.existing(cx);
+        let mut existing = self.host.existing(cx);
+        let pending = std::mem::take(&mut self.pending);
+        for space in &mut existing.spaces {
+            if let Some(&(_, profile)) = pending.iter().find(|(each, _)| *each == space.id) {
+                space.profile = profile;
+            }
+        }
         let plan = plan::plan(&found, names, &existing);
         let counts = plan.counts();
         let start = existing.profiles.first().map(|(id, _)| *id);
@@ -1472,16 +1560,24 @@ impl ImportView {
             return;
         };
         run.listed = listed;
+        run.failed = found.failed;
         if plan.is_empty() {
             run.placed = true;
             cx.emit(ImportEvent::Placed);
             return self.import_run_passwords(cx);
         }
+        if !self.host.can_place() {
+            self.pending = pending;
+            return self.no_window(cx);
+        }
+        let Step::Running { run, .. } = &mut self.step else {
+            return;
+        };
         run.counts = counts;
         run.cards = arrival::cards(&plan, &existing, Instant::now());
         let names: Vec<&str> = run.cards.iter().map(|card| card.name.as_str()).collect();
         log!("browser: import cards {}", names.join(", "));
-        run.job = Some(Job::start(plan, &*self.host));
+        run.job = Some(Job::start_after(plan, &*self.host, &pending));
         self.advance(cx);
     }
 
@@ -1517,9 +1613,14 @@ impl ImportView {
             }
             return;
         };
+        if !self.host.can_place() {
+            run.job = Some(job);
+            return self.no_window(cx);
+        }
         (run.stall, run.stalled, run.placed) = (None, None, true);
         cx.emit(ImportEvent::Placed);
         let later = job.finish(&*self.host, cx);
+        run.missed = later.missed;
         let now = Instant::now();
         run.placed_at = Some(now);
         for card in &mut run.cards {
@@ -1665,6 +1766,7 @@ impl ImportView {
             return;
         }
         let made = run.job.as_ref().map_or(0, Job::made);
+        let pending = run.job.as_ref().map_or_else(Vec::new, Job::pending);
         log!("browser: import stopped");
         let said = stopped(made);
         let Step::Running {
@@ -1678,6 +1780,7 @@ impl ImportView {
         };
         let (source, picked) = (*source, run.picked.clone());
         let cards = run.cards.iter().filter(|card| card.made).cloned().collect();
+        self.pending = pending;
         cx.emit(ImportEvent::Finished(said.clone()));
         self.step = Step::Cancelled {
             source,
@@ -1706,10 +1809,41 @@ impl ImportView {
         }
     }
 
+    fn no_window(&mut self, cx: &mut Context<Self>) {
+        let Step::Running { run, source, .. } = &self.step else {
+            return;
+        };
+        let made = run.job.as_ref().map_or(0, Job::made);
+        if let Some(job) = &run.job {
+            self.pending = job.pending();
+        }
+        self.again = source.map(|source| (source, run.picked.clone()));
+        log!("browser: import found no window to place into");
+        let app = env!("PRODUCT_NAME");
+        let filled = match made {
+            0 => String::new(),
+            1 => " The Space it made is empty, and trying again fills it.".into(),
+            made => format!(
+                " The {} it made are empty, and trying again fills them.",
+                spaces(made)
+            ),
+        };
+        let said = format!(
+            "Nothing came in: {app} imports only into a regular window, never a private one. \
+             Open one, then try again.{filled}"
+        );
+        self.finish(said, cx);
+    }
+
     fn complete(&mut self, cx: &mut Context<Self>) {
         let Step::Running { name, run, source } = &self.step else {
             return;
         };
+        let from = source.and_then(|source| self.sources.get(source));
+        let trouble = trouble(&run.failed, run.missed, from);
+        if trouble.is_some() {
+            self.again = source.map(|source| (source, run.picked.clone()));
+        }
         if let Some(source) = source.and_then(|source| self.sources.get(source)) {
             let (name, now) = (source.name(), SystemTime::now());
             log!("browser: import kept {name}");
@@ -1722,14 +1856,22 @@ impl ImportView {
             addresses: run.addresses,
             ..run.counts
         };
-        let said = summary(name, counts, run.listed);
+        let said = match (&trouble, came(counts)) {
+            (Some(_), None) if run.listed == 0 => format!("Nothing came in from {name}.").into(),
+            _ => summary(name, counts, run.listed),
+        };
+        let more: Vec<&str> = [trouble.as_deref(), run.passwords_said.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect();
+        let more = (!more.is_empty()).then(|| SharedString::from(more.join(" ")));
         let came = (!counted_parts(counts).is_empty()).then(|| Came {
             title: format!("{name} came in").into(),
             counts: counted_parts(counts).join(" · ").into(),
-            more: run.passwords_said.clone(),
+            more: more.clone(),
         });
-        let said = match &run.passwords_said {
-            Some(passwords) => format!("{said} {passwords}").into(),
+        let said = match &more {
+            Some(more) => format!("{said} {more}").into(),
             None => said,
         };
         self.finish_with(said, came, cx);
@@ -1890,6 +2032,8 @@ impl ImportView {
     pub(crate) fn done(&mut self, cx: &mut Context<Self>) {
         self.passwords_file = None;
         self.came = None;
+        self.again = None;
+        self.pending.clear();
         self.step = Step::List;
         self.crumb = None;
         cx.emit(ImportEvent::Done);
@@ -2311,9 +2455,9 @@ impl ImportView {
             Some(None) => Some(line("Reading the folders…").text_color(look.detail)),
             Some(Some([])) => Some(line("No folders to choose from.").text_color(look.detail)),
             Some(Some(names)) => {
-                let rows = names.iter().enumerate().map(|(index, name)| {
-                    let on = !folders.left_out.contains(name);
-                    let toggled = name.clone();
+                let rows = names.iter().enumerate().map(|(index, choice)| {
+                    let on = !folders.left_out.contains(&choice.folder);
+                    let name = &choice.label;
                     div()
                         .id(("import-folder", index))
                         .when(self.a11y, |folder| named_check(folder, name.clone(), on))
@@ -2322,9 +2466,7 @@ impl ImportView {
                             format!("import-folder {name}"),
                             self.drawn_at.clone(),
                         ))
-                        .on_click(
-                            cx.listener(move |view, _, _, cx| view.toggle_folder(&toggled, cx)),
-                        )
+                        .on_click(cx.listener(move |view, _, _, cx| view.toggle_folder(index, cx)))
                         .child(checked_row(look, on, name.clone(), look.on, look.knob_on))
                 });
                 Some(group(look, rows.map(|row| div().child(row))))
@@ -2470,7 +2612,7 @@ impl ImportView {
         index: usize,
         source: &Source,
         line: String,
-        at: gpui::Canvas<()>,
+        at: gpui::Div,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let look = &self.look;
@@ -2614,6 +2756,23 @@ impl ImportView {
         let kinds = read::kinds(&self.sources[*source]).iter();
         kinds
             .filter_map(|&kind| match read {
+                Some(read) if kind == Kind::Bookmarks && !self.folders.left_out.is_empty() => {
+                    let mut tally = read.tally;
+                    for choice in self
+                        .folders
+                        .names
+                        .iter()
+                        .flatten()
+                        .filter(|c| self.folders.left_out.contains(&c.folder))
+                    {
+                        tally.bookmarks -= choice.counts.0;
+                        tally.bookmark_folders -= choice.counts.1;
+                    }
+                    Some((
+                        kind,
+                        kind_count(kind, &tally).unwrap_or_else(|| "None selected".into()),
+                    ))
+                }
                 Some(read) => kind_count(kind, &read.tally).map(|count| (kind, count)),
                 None => Some((kind, "Counting…".to_string())),
             })
@@ -2668,6 +2827,37 @@ impl ImportView {
         Some(into_note(&read.into))
     }
 
+    pub(crate) fn failed(&self) -> Option<String> {
+        let Step::Pick {
+            source,
+            picked,
+            read: Some(read),
+            ..
+        } = &self.step
+        else {
+            return None;
+        };
+        let failed: Vec<found::Failed> = (read.found.failed.iter())
+            .filter(|failed| picked.contains(&failed.kind))
+            .cloned()
+            .collect();
+        let line = failed_line(&failed, &self.sources[*source])?;
+        Some(format!("{line} The rest still comes in."))
+    }
+
+    pub(crate) fn bookmarks_into(&self) -> Vec<String> {
+        let Step::Pick {
+            read: Some(read), ..
+        } = &self.step
+        else {
+            return Vec::new();
+        };
+        let spaces = (read.found.spaces.iter())
+            .filter(|space| space.from == found::SpaceFrom::Bookmarks && !space.pinned.is_empty());
+        let names: Vec<String> = spaces.map(|space| space.name.clone()).collect();
+        if names.len() > 1 { names } else { Vec::new() }
+    }
+
     pub(crate) fn spaces_note(&self) -> Option<&'static str> {
         let Step::Pick {
             read: Some(read), ..
@@ -2690,6 +2880,7 @@ impl ImportView {
             return div().into_any_element();
         };
         let from = &self.sources[source];
+        let into = self.bookmarks_into();
         let rows = self.choices().into_iter().map(|(kind, said)| {
             let slid = match self.switched {
                 Some((switched, at)) if switched == kind => {
@@ -2703,9 +2894,15 @@ impl ImportView {
                 .when(self.a11y, |toggle| named_switch(toggle, kind.label(), on))
                 .on_click(cx.listener(move |view, _, _, cx| view.toggle(kind, cx)))
                 .child(switch(look, on, slid, look.on));
-            let chips = (read.as_ref())
-                .filter(|_| kind == Kind::Spaces)
-                .map(|read| chips(look, &read.found.spaces));
+            let chips = match (read.as_ref(), kind) {
+                (Some(read), Kind::Spaces) => Some(chips(look, &read.found.spaces)),
+                (Some(read), Kind::Bookmarks) if !into.is_empty() => {
+                    let spaces =
+                        (read.found.spaces.iter()).filter(|space| into.contains(&space.name));
+                    Some(chips(look, spaces))
+                }
+                _ => None,
+            };
             let count = div()
                 .flex_none()
                 .text_color(look.detail)
@@ -2739,7 +2936,9 @@ impl ImportView {
         let back = self
             .control("import-back", "Back")
             .on_click(cx.listener(|view, _, _, cx| view.back(cx)));
-        let bookmarks = read.as_ref().is_some_and(|read| read.tally.bookmarks > 0);
+        let bookmarks = read
+            .as_ref()
+            .is_some_and(|read| read.tally.bookmarks > 0 || read.tally.bookmark_folders > 0);
         let chooser =
             (bookmarks && picked.contains(&Kind::Bookmarks)).then(|| self.folder_chooser(cx));
         let spaces_note = self
@@ -2748,6 +2947,12 @@ impl ImportView {
         let nothing = self
             .nothing()
             .map(|nothing| marked(look, &nothing).mt_0().px(px(ROW_X)));
+        let failed = self.failed().map(|failed| {
+            div()
+                .relative()
+                .child(marked(look, &failed).mt_0().px(px(ROW_X)))
+                .child(drawn("import-failed".into(), self.drawn_at.clone()))
+        });
         let left_out = self
             .left_out()
             .map(|left_out| marked(look, &left_out).mt_0().px(px(ROW_X)));
@@ -2756,6 +2961,7 @@ impl ImportView {
             .map(|note| marked(look, &note).mt_0().px(px(ROW_X)));
         let lines = (div().flex().flex_col())
             .children(spaces_note)
+            .children(failed)
             .children(nothing)
             .children(left_out)
             .children(note);
@@ -2938,6 +3144,10 @@ pub(crate) fn kind_count(kind: Kind, tally: &read::Tally) -> Option<String> {
         Kind::History => some(tally.pages, counted(tally.pages, "page", "pages")),
         Kind::Addresses => some(tally.addresses, grouped(tally.addresses)),
         Kind::Extensions => some(tally.extensions, grouped(tally.extensions)),
+        Kind::Bookmarks if tally.bookmarks == 0 => some(
+            tally.bookmark_folders,
+            counted(tally.bookmark_folders, "empty folder", "empty folders"),
+        ),
         Kind::Bookmarks => {
             let mut said = grouped(tally.bookmarks);
             if tally.bookmark_folders > 0 {
@@ -3075,8 +3285,8 @@ fn marked(look: &Look, said: &str) -> gpui::Div {
         .child(gpui::StyledText::new(plain).with_highlights(runs))
 }
 
-fn chips(look: &Look, spaces: &[found::Space]) -> gpui::Div {
-    let chips = spaces.iter().map(|space| {
+fn chips<'a>(look: &Look, spaces: impl IntoIterator<Item = &'a found::Space>) -> gpui::Div {
+    let chips = spaces.into_iter().map(|space| {
         let color = (space.theme.as_ref()).map_or(look.detail, |theme| rgb(theme.main_color()));
         div()
             .h(px(CHIP_HEIGHT))
@@ -3216,6 +3426,15 @@ fn counted_parts(counts: Counts) -> Vec<String> {
     [
         count(counts.spaces, "Space", "Spaces"),
         count(counts.pinned, "pinned tab", "pinned tabs"),
+        count(
+            if counts.pinned == 0 {
+                counts.folders
+            } else {
+                0
+            },
+            "empty folder",
+            "empty folders",
+        ),
         count(counts.today, "open tab", "open tabs"),
         count(counts.favorites, "favorite", "favorites"),
         count(counts.link_rules, "link rule", "link rules"),
@@ -3236,6 +3455,55 @@ fn came(counts: Counts) -> Option<String> {
     }
 }
 
+fn log_failed(name: &str, failed: &[found::Failed]) {
+    for each in failed {
+        let profile = each.profile.as_deref().unwrap_or("its sidebar");
+        let kind = each.kind.label();
+        log!(
+            "browser: import couldn't read {name} {profile} {kind}: {}",
+            each.error
+        );
+    }
+}
+
+fn kind_word(kind: Kind) -> String {
+    match kind {
+        Kind::Spaces | Kind::ReadingList => kind.label().into(),
+        kind => kind.label().to_lowercase(),
+    }
+}
+
+pub(crate) fn failed_line(failed: &[found::Failed], source: &Source) -> Option<String> {
+    let mut owners: Vec<(String, Vec<String>)> = Vec::new();
+    for each in failed {
+        let whose = match &each.profile {
+            Some(profile) if source.profiles.len() > 1 => profile.clone(),
+            _ => source.name(),
+        };
+        let kind = kind_word(each.kind);
+        match owners.iter_mut().find(|(owner, _)| *owner == whose) {
+            Some((_, kinds)) if kinds.contains(&kind) => {}
+            Some((_, kinds)) => kinds.push(kind),
+            None => owners.push((whose, vec![kind])),
+        }
+    }
+    let parts: Vec<String> = (owners.iter())
+        .map(|(whose, kinds)| format!("{whose}'s {}", listed(kinds)))
+        .collect();
+    (!parts.is_empty()).then(|| format!("Couldn't read {}.", listed(&parts)))
+}
+
+fn trouble(failed: &[found::Failed], missed: usize, from: Option<&Source>) -> Option<String> {
+    let failed = from.and_then(|from| failed_line(failed, from));
+    let missed = (missed > 0).then(|| match missed {
+        1 => "1 tab couldn't be added.".to_string(),
+        missed => format!("{} tabs couldn't be added.", grouped(missed)),
+    });
+    let said: Vec<String> = [failed, missed].into_iter().flatten().collect();
+    (!said.is_empty())
+        .then(|| format!("{} Try again to bring only what's missing.", said.join(" ")))
+}
+
 fn summary(name: &str, counts: Counts, listed: usize) -> SharedString {
     let extensions = match listed {
         0 => None,
@@ -3251,6 +3519,15 @@ fn summary(name: &str, counts: Counts, listed: usize) -> SharedString {
     };
     let with = extensions.map(|them| format!(", with {them} to add from the Chrome Web Store"));
     format!("{what} came in from {name}{}.", with.unwrap_or_default()).into()
+}
+
+fn drawn(what: String, logged: crate::settings_rows::Drawn) -> gpui::Div {
+    let probe = woven_ui::probe::track_with(|| (what.replace(' ', "-"), what.clone()));
+    div()
+        .absolute()
+        .inset_0()
+        .child(crate::settings_rows::drawn(what, logged))
+        .children(probe)
 }
 
 impl Render for ImportView {
@@ -3271,6 +3548,7 @@ impl Render for ImportView {
             Step::NoAccess { .. } => "no access",
             Step::Cancelled { .. } => "cancelled",
             Step::Done(_) if self.passwords_file.is_some() => "done with file",
+            Step::Done(_) if self.again.is_some() => "done with retry",
             Step::Done(_) => "done",
         };
         if self.drawn != Some(step) {
@@ -3293,11 +3571,15 @@ impl Render for ImportView {
             Step::Running { name, run, .. } => {
                 let cancel = (!run.placed).then(|| {
                     self.control_said("import-cancel", "Cancel", "Cancel Import")
+                        .relative()
+                        .child(drawn("import-cancel".into(), self.drawn_at.clone()))
                         .on_click(cx.listener(|view, _, _, cx| view.cancel(cx)))
                         .into_any_element()
                 });
                 let again = run.stalled.is_some().then(|| {
                     self.control_said("import-try-again", "Try Again", "Try the Import Again")
+                        .relative()
+                        .child(drawn("import-try-again".into(), self.drawn_at.clone()))
                         .on_click(cx.listener(|view, _, _, cx| view.try_again(cx)))
                         .into_any_element()
                 });
@@ -3438,6 +3720,13 @@ impl Render for ImportView {
                     .child(done.on_click(cx.listener(|view, _, _, cx| view.done(cx))))
                     .child(drawn("import-done".into(), self.drawn_at.clone()))
                     .into_any_element();
+                let retry = self.again.is_some().then(|| {
+                    self.control_said("import-retry", "Try Again", "Try the Import Again")
+                        .relative()
+                        .child(drawn("import-retry".into(), self.drawn_at.clone()))
+                        .on_click(cx.listener(|view, _, _, cx| view.retry(cx)))
+                        .into_any_element()
+                });
                 let extensions = self.extensions_box(cx);
                 div()
                     .flex()
@@ -3446,7 +3735,7 @@ impl Render for ImportView {
                     .child(group(&look, came.into_iter().flatten().chain(file)))
                     .children(favorites)
                     .children(extensions)
-                    .child(buttons([done].into_iter().chain(add)))
+                    .child(buttons(retry.into_iter().chain([done]).chain(add)))
                     .into_any_element()
             }
         };
@@ -3458,6 +3747,8 @@ impl Render for ImportView {
         .then(|| {
             button(&look, "import-skip", "Skip")
                 .when(self.a11y, |skip| named_button(skip, "Skip Import"))
+                .relative()
+                .child(drawn("import-skip".into(), self.drawn_at.clone()))
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(ImportEvent::Skipped)))
         });
         let escape = cx.listener(|view, event: &KeyDownEvent, _, cx| {

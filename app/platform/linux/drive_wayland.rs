@@ -28,7 +28,7 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::{
 };
 use xkbcommon::xkb;
 
-use crate::{CX, WINDOWS, bc, drive, floats, overlays, panels, reveal_window};
+use crate::{CX, WINDOWS, bc, drive, floats, overlays};
 
 const SHIFT: u16 = 1;
 const CONTROL: u16 = 4;
@@ -571,10 +571,7 @@ fn frame(at: Option<(f64, f64)>, width: f64, height: f64) -> Option<()> {
 }
 
 fn overlay_frame(view: *mut c_void) -> Option<(bc::bc_id, gpui::Bounds<gpui::Pixels>)> {
-    let (ui_view, bounds) = (overlays::placed(view))
-        .or_else(|| panels::placed(view))
-        .or_else(|| floats::placed(view))
-        .or_else(|| reveal_window::placed(view))?;
+    let (ui_view, bounds) = overlays::placed(view).or_else(|| floats::placed(view))?;
     let id = WINDOWS
         .with_borrow(|windows| windows.iter().find(|w| w.ui_view == ui_view).map(|w| w.id))?;
     Some((id, bounds))
@@ -582,6 +579,11 @@ fn overlay_frame(view: *mut c_void) -> Option<(bc::bc_id, gpui::Bounds<gpui::Pix
 
 fn key_origin() -> Option<(f64, f64)> {
     let nodes = ours();
+    // Settings is a separate GPUI window. Its coordinates are relative to its
+    // own surface, even when the last driven browser is still underneath.
+    if let Some(node) = nodes.iter().find(|node| node.focused && node.is_settings()) {
+        return Some((node.x, node.y));
+    }
     if let Some((id, bounds)) = gpui_linux::shown_keyboard_overlay().and_then(overlay_frame)
         && let Some((_, node)) = browsers(&nodes).into_iter().find(|&(each, _)| each == id)
     {

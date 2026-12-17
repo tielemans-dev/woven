@@ -354,6 +354,19 @@ pub fn sweep(root: &Path, kept: &[CardId]) {
     _ = std::fs::remove_dir(root);
 }
 
+fn stopped_messages(records: Vec<super::log::Record>) -> Vec<crate::agents::model::Item> {
+    use super::log::Record;
+    use crate::agents::model::{Item, Part};
+    records
+        .into_iter()
+        .filter_map(|record| match record {
+            Record::You(text) => Some(Item::User(vec![Part::Text(text)])),
+            Record::Said(text) | Record::Answer { text, .. } => Some(Item::Said(text)),
+            _ => None,
+        })
+        .collect()
+}
+
 #[derive(Debug)]
 pub enum Job {
     Write {
@@ -372,6 +385,11 @@ pub enum Job {
         futures::channel::oneshot::Sender<Vec<(CardId, Back)>>,
     ),
     Transcript(PathBuf, CardId, Vec<crate::agents::model::Item>),
+    ReadStopped(
+        PathBuf,
+        CardId,
+        futures::channel::oneshot::Sender<Option<Vec<crate::agents::model::Item>>>,
+    ),
     ReadTranscript(
         PathBuf,
         CardId,
@@ -426,13 +444,19 @@ impl Job {
             }
             Job::ReadLog(root, id, answer) => _ = answer.send(read_log(&root, &id)),
             Job::Transcript(root, id, items) => _ = write_transcript(&root, &id, &items),
+            Job::ReadStopped(root, id, answer) => {
+                _ = answer.send(read_log(&root, &id).map(stopped_messages));
+            }
             Job::ReadTranscript(root, id, answer) => _ = answer.send(read_transcript(&root, &id)),
         }
     }
 }
 
 #[derive(Clone, Default)]
-pub struct Queue(Arc<Mutex<Waiting>>);
+pub struct Queue {
+    waiting: Arc<Mutex<Waiting>>,
+    writer: Arc<Mutex<()>>,
+}
 
 #[derive(Default)]
 struct Waiting {
@@ -444,7 +468,7 @@ impl Queue {
     pub fn ask(&self, job: Job, executor: &BackgroundExecutor) {
         {
             let mut waiting = self
-                .0
+                .waiting
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             waiting.jobs.push_back(job);
@@ -453,14 +477,18 @@ impl Queue {
             }
         }
         let queue = self.clone();
-        executor.spawn(async move { queue.run() }).detach();
+        executor.spawn(async move { queue.finish() }).detach();
     }
 
-    fn run(&self) {
+    pub fn finish(&self) {
+        let _writer = self
+            .writer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         loop {
             let job = {
                 let mut waiting = self
-                    .0
+                    .waiting
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
                 match waiting.jobs.pop_front() {

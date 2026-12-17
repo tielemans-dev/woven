@@ -2,12 +2,24 @@
 
 #include <limits>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "testing/gtest/include/gtest/gtest.h"
 
 namespace browser_core::archive_rule {
 namespace {
+
+TEST(ArchiveRule, NeverCloseLiveMediaOrUserWorkOnATimer) {
+  EXPECT_TRUE(CanArchive({}));
+  for (bool Activity::* held :
+       {&Activity::edited, &Activity::asks_before_leaving, &Activity::in_call, &Activity::recording,
+        &Activity::audible, &Activity::picture_in_picture, &Activity::held}) {
+    Activity activity;
+    activity.*held = true;
+    EXPECT_FALSE(CanArchive(activity));
+  }
+}
 
 TEST(ArchiveRule, AProfilesOwnTimeElseTheDefault) {
   EXPECT_EQ(FromPref(3600, base::Hours(12)), base::Hours(1));
@@ -196,6 +208,19 @@ TEST(ArchiveRule, BeingShownElsewhereOnlyEverHoldsATabLongerAndForThirtyDaysAtMo
       }
     }
   }
+}
+
+TEST(ArchiveRule, TakingOutOneProfilesTabsPutsThemBackInOneStep) {
+  std::vector<int> items = {1, 2, 3, 4, 5, 6};
+  std::vector<std::pair<size_t, int>> taken =
+      TakeOut(items, [](int item) { return item % 2 == 0; });
+  EXPECT_EQ(items, (std::vector<int>{1, 3, 5}));
+  EXPECT_EQ(taken, (std::vector<std::pair<size_t, int>>{{1, 2}, {3, 4}, {5, 6}}));
+  PutBack(items, std::move(taken));
+  EXPECT_EQ(items, (std::vector<int>{1, 2, 3, 4, 5, 6}));
+
+  EXPECT_TRUE(TakeOut(items, [](int) { return false; }).empty());
+  EXPECT_EQ(items, (std::vector<int>{1, 2, 3, 4, 5, 6}));
 }
 
 }

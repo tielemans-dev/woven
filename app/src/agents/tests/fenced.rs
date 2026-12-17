@@ -127,6 +127,7 @@ fn a_tab_on_a_fenced_site_it_came_to_gives_nothing(cx: &mut TestAppContext) {
         ("screenshot", json!({ "tab": 20 })),
         ("click", json!({ "tab": 20, "ref": "e1" })),
         ("upload", json!({ "tab": 20, "ref": "e1" })),
+        (tools::SIGN_IN, json!({ "tab": 20 })),
         ("type", json!({ "tab": 20, "ref": "e1", "text": "x" })),
         ("press_key", json!({ "tab": 20, "key": "Enter" })),
         ("scroll", json!({ "tab": 20, "direction": "down" })),

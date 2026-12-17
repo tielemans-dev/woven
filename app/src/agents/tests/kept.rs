@@ -33,6 +33,7 @@ pub(super) struct Run {
     pub(super) browser: Rc<Made>,
     pub(super) profile: PathBuf,
     pub(super) program: PathBuf,
+    pub(super) configs: Arc<Configs>,
 }
 
 #[cfg(unix)]
@@ -97,6 +98,7 @@ impl Run {
             browser,
             profile,
             program,
+            configs,
         }
     }
 
@@ -789,4 +791,65 @@ fn an_assistants_words_never_make_a_line_of_ilos(cx: &mut TestAppContext) {
         agents.reply(&agent, "Resume at Full access", cx)
     });
     assert_eq!(run.ilo_lines(&agent, cx), []);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn signing_out_a_command_stops_its_tasks_before_the_client_replies(cx: &mut TestAppContext) {
+    let run = Run::new("sign-out", cx);
+    let id = run.start(Cli::Claude, cx);
+    run.agents.update(cx, |a, cx| {
+        let token = a.task(&id).unwrap().token().to_owned();
+        assert_ne!(a.run_of(&id), 0);
+        a.sign_out(Cli::Claude, cx);
+        assert_eq!(
+            a.sign_in_row(Cli::Claude),
+            crate::agents::sign_in::Row::SigningOut
+        );
+        assert_eq!(a.found(Cli::Claude), Ready::SignedOut);
+        assert_eq!(a.run_of(&id), 0);
+        assert_ne!(a.task(&id).unwrap().token(), token);
+        assert!(
+            a.send_from_composer(&id, "one more", "", vec![], false, cx)
+                .is_err()
+        );
+        assert_eq!(a.found(Cli::Agy), Ready::SignedIn);
+    });
+    cx.run_until_parked();
+    assert_eq!(*run.configs.signed_out.lock().unwrap(), [Cli::Claude]);
+    assert!(matches!(run.state(&id, cx), State::Stopped));
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_link_needs_the_original_saved_task_and_refuses_private_or_restricted_contexts(
+    cx: &mut TestAppContext,
+) {
+    use crate::agents::snapshots::Approval;
+    let run = Run::new("share-recheck", cx);
+    let id = run.start(Cli::Claude, cx);
+    run.browser.profiles.borrow_mut().push((912, "Another"));
+    run.agents.update(cx, |a, cx| {
+        let stamp = a.snapshot_origin(1, &id, cx).unwrap();
+        let checked = Approval::new(stamp, "http://127.0.0.1:9/snap/", "", "Reviewed.").unwrap();
+        let secret = || zeroize::Zeroizing::new("not-a-real-credential".to_string());
+        assert!(a.publish_snapshot(912, &checked, secret(), cx).is_err());
+        run.browser.private.borrow_mut().push(1);
+        assert!(a.publish_snapshot(1, &checked, secret(), cx).is_err());
+        assert!(a.shared_links(1).is_err());
+        run.browser.private.borrow_mut().clear();
+        a.task_mut(&id).unwrap().private = true;
+        assert!(a.publish_snapshot(1, &checked, secret(), cx).is_err());
+        a.task_mut(&id).unwrap().private = false;
+        a.task_mut(&id).unwrap().temporary = true;
+        assert!(a.publish_snapshot(1, &checked, secret(), cx).is_err());
+        a.task_mut(&id).unwrap().temporary = false;
+        a.task_mut(&id).unwrap().labels.restricted = true;
+        assert!(a.publish_snapshot(1, &checked, secret(), cx).is_err());
+        a.task_mut(&id).unwrap().labels.restricted = false;
+        a.dismiss_task(&id, cx);
+        assert!(a.publish_snapshot(1, &checked, secret(), cx).is_err());
+        assert!(a.shared_links(1).unwrap().is_empty());
+        assert!(a.shared_links(912).unwrap().is_empty());
+    });
 }

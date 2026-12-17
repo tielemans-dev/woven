@@ -72,7 +72,7 @@ pub const TILE_WIDTH: f32 = (LIST_WIDTH - space::GRID_GAP) / 2.;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Look {
     Plain,
-    Lifted,
+    Lifted(bool),
     Well,
     Quiet,
 }
@@ -89,6 +89,7 @@ pub struct Cell {
     label: SharedString,
     cue: Option<(SharedString, u32)>,
     look: Look,
+    disclosure: Option<bool>,
     keyed: bool,
     reveal: f32,
     on_click: Option<OnClick>,
@@ -112,6 +113,7 @@ impl Cell {
             label: label.into(),
             cue: None,
             look: Look::Plain,
+            disclosure: None,
             keyed: false,
             reveal: 1.,
             on_click: None,
@@ -122,6 +124,11 @@ impl Cell {
 
     pub fn cue(mut self, cue: impl Into<SharedString>, color: u32) -> Self {
         self.cue = Some((cue.into(), color));
+        self
+    }
+
+    pub fn disclosure(mut self, open: bool) -> Self {
+        self.disclosure = Some(open);
         self
     }
 
@@ -193,7 +200,7 @@ impl RenderOnce for Cell {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let theme = self.theme;
         let (label_color, weight) = match self.look {
-            Look::Lifted | Look::Well => (theme.ink, FontWeight::MEDIUM),
+            Look::Lifted(_) | Look::Well => (theme.ink, FontWeight::MEDIUM),
             Look::Plain | Look::Quiet => (theme.ink2, FontWeight::NORMAL),
         };
         let reveal = self.reveal;
@@ -240,6 +247,17 @@ impl RenderOnce for Cell {
                         .child(cue),
                 )
             })
+            .when_some(self.disclosure.filter(|_| shown), |cell, open| {
+                cell.child(div().flex_none().opacity(reveal).child(icon(
+                    if open {
+                        Icon::ChevronDown
+                    } else {
+                        Icon::ChevronRight
+                    },
+                    12.,
+                    theme.ink3,
+                )))
+            })
             .when_some(self.on_close.filter(|_| closes), |cell, on_close| {
                 cell.child(
                     div()
@@ -264,7 +282,10 @@ impl RenderOnce for Cell {
                 )
             });
         let (cell, mut shadows) = match self.look {
-            Look::Lifted => (cell.bg(rgba(theme.lift)), crate::glass::lifted(theme)),
+            Look::Lifted(colored) => (
+                cell.bg(rgba(crate::glass::selected(theme, colored))),
+                Vec::new(),
+            ),
             Look::Well => (cell.bg(rgba(theme.well)), crate::glass::recessed(theme)),
             Look::Plain | Look::Quiet => (cell, Vec::new()),
         };

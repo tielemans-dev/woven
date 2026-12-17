@@ -201,11 +201,9 @@ fn a_read_is_judged_by_where_it_is_before_whether_its_there() {
         not(Tier::Work, "home/Elsewhere/gone.txt"),
         refused(Refused::Guarded)
     );
-    assert_eq!(not(Tier::Full, "home/Elsewhere/receipt.txt"), None);
-    assert_eq!(
-        not(Tier::Full, "home/Elsewhere/gone.txt"),
-        refused(Refused::Gone)
-    );
+    for path in ["home/Elsewhere/receipt.txt", "home/Elsewhere/gone.txt"] {
+        assert_eq!(not(Tier::Full, path), refused(Refused::Guarded));
+    }
     assert_eq!(
         not(Tier::Look, "home/Taxes/gone.txt"),
         refused(Refused::Gone)

@@ -1,3 +1,4 @@
+mod mixed;
 use gpui::{
     AnyElement, Bounds, Context, CursorStyle, DispatchPhase, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, Point, Size, canvas, div, point, prelude::*, px, size,
@@ -14,27 +15,90 @@ const FULL_SPLIT: &str = "Cannot Add New Pane";
 pub(super) use woven_state::panes::PaneList;
 
 impl Shell {
+    pub(super) fn pane_limit(&self) -> usize {
+        woven_state::panes::capacity(self.browser.supports_mixed_splits())
+    }
+
+    fn normalized_shares(&self, tab: u64) -> PaneList<f64> {
+        let shares = self.shares(tab);
+        let count = self.panes(tab).len();
+        if shares.len() == count {
+            shares
+        } else {
+            PaneList::filled(1. / count as f64, count)
+        }
+    }
+
+    fn mixed_grid(&self, frame: Bounds<Pixels>) -> Option<mixed::Grid> {
+        let tab = self.selected;
+        let split = self.favorite_split(tab).or_else(|| self.split(tab))?;
+        if split.layout.is_empty() {
+            return None;
+        }
+        mixed::Grid::new(&split.layout, frame, &self.normalized_shares(tab))
+    }
+
+    pub(super) fn current_frames(&self, frame: Bounds<Pixels>) -> Vec<Bounds<Pixels>> {
+        if let Some(grid) = self.mixed_grid(frame) {
+            return grid.frames;
+        }
+        pane_frames(
+            frame,
+            self.panes(self.selected).len(),
+            self.stacked(self.selected),
+            &self.shares(self.selected),
+        )
+    }
+
+    fn divider(&self, pane: usize) -> Option<mixed::Divider> {
+        let (frame, _) = self.page_frame(self.viewport);
+        self.mixed_grid(frame)?
+            .gaps
+            .into_iter()
+            .find(|d| d.middle == pane)
+    }
+
     pub(super) fn pane_gaps(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let panes = self.panes(self.selected);
         if panes.len() < 2 || self.adding_pane.is_some() || self.page_fullscreen {
             return Vec::new();
         }
         let (frame, _) = self.page_frame(self.viewport);
-        let stacked = self.stacked(self.selected);
-        let frames = pane_frames(frame, panes.len(), stacked, &self.shares(self.selected));
-        let cursor = if stacked {
-            CursorStyle::ResizeUpDown
+        let root = self.stacked(self.selected);
+        let bars: Vec<_> = if let Some(grid) = self.mixed_grid(frame) {
+            grid.gaps.into_iter().map(|d| (d.stacked, d.bar)).collect()
         } else {
-            CursorStyle::ResizeLeftRight
+            pane_frames(frame, panes.len(), root, &self.shares(self.selected))
+                .windows(2)
+                .map(|pair| {
+                    (
+                        root,
+                        if root {
+                            Bounds::from_corners(pair[0].bottom_left(), pair[1].top_right())
+                        } else {
+                            Bounds::from_corners(pair[0].top_right(), pair[1].bottom_left())
+                        },
+                    )
+                })
+                .collect()
         };
-        let mut gaps: Vec<AnyElement> = frames
-            .windows(2)
+        let direction = |stacked| {
+            if stacked {
+                CursorStyle::ResizeUpDown
+            } else {
+                CursorStyle::ResizeLeftRight
+            }
+        };
+        let stacked = self
+            .pane_resize
+            .and_then(|(pane, _)| bars.get(pane.checked_sub(1)?))
+            .is_some_and(|b| b.0);
+        let cursor = direction(stacked);
+        let mut gaps: Vec<AnyElement> = bars
+            .into_iter()
             .enumerate()
-            .map(|(index, pair)| {
-                let gap = match stacked {
-                    true => Bounds::from_corners(pair[0].bottom_left(), pair[1].top_right()),
-                    false => Bounds::from_corners(pair[0].top_right(), pair[1].bottom_left()),
-                };
+            .map(|(index, (vertical, gap))| {
+                let cursor = direction(vertical);
                 div()
                     .id(("pane-gap", index))
                     .absolute()
@@ -64,13 +128,8 @@ impl Shell {
                 let moved = shell.clone();
                 window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
                     if phase == DispatchPhase::Capture {
-                        let at = if stacked {
-                            event.position.y
-                        } else {
-                            event.position.x
-                        };
                         moved
-                            .update(cx, |shell, cx| shell.drag_gap(at.into(), cx))
+                            .update(cx, |shell, cx| shell.drag_gap(event.position, cx))
                             .ok();
                     }
                 });
@@ -91,17 +150,17 @@ impl Shell {
             || self.adding_pane.is_some()
             || self.page_fullscreen
             || self.card_rim() == 0.
+            || self.rail_width.is_some()
         {
             return Vec::new();
         }
         let (frame, _) = self.page_frame(self.viewport);
-        let stacked = self.stacked(self.selected);
-        let frames = pane_frames(frame, panes.len(), stacked, &self.shares(self.selected));
+        let frames = self.current_frames(frame);
         let (rest, hovered) = (self.palette.faint(DOTS), self.palette.faint(DOTS_HOVERED));
         let plate = self.palette.plate(crate::palette::HOVERED_PLATE);
         let mut handles = Vec::new();
         for (index, (tab, pane)) in panes.into_iter().zip(frames).enumerate() {
-            let strip = if stacked && index > 0 {
+            let strip = if pane.top() > frame.top() {
                 SPLIT_GAP
             } else {
                 f32::from(frame.top())
@@ -211,6 +270,16 @@ impl Shell {
             self.pane_resize = None;
             return self.browser.set_split_shares(self.selected, None, cx);
         }
+        if let Some(divider) = self.divider(pane) {
+            let at = if divider.stacked {
+                event.position.y
+            } else {
+                event.position.x
+            };
+            self.pane_resize = Some((pane, f32::from(at) - divider.edge()));
+            cx.notify();
+            return;
+        }
         let at = match self.stacked(self.selected) {
             true => event.position.y,
             false => event.position.x,
@@ -225,10 +294,21 @@ impl Shell {
         self.stop_page_motion(cx);
     }
 
-    pub(super) fn drag_gap(&mut self, at: f32, cx: &mut Context<Self>) {
+    pub(super) fn drag_gap(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let Some((pane, grab)) = self.pane_resize else {
             return;
         };
+        let axis = |stacked: bool| f32::from(if stacked { position.y } else { position.x });
+        if let Some(divider) = self.divider(pane) {
+            let at = axis(divider.stacked);
+            if let Some(shares) = divider.resize(&self.normalized_shares(self.selected), at - grab)
+            {
+                self.start_page_motion(cx);
+                self.browser
+                    .set_split_shares(self.selected, Some(&shares), cx);
+            }
+            return;
+        }
         let mut edges = self.shown_pane_edges();
         let count = edges.len() - 1;
         if pane == 0 || pane >= count {
@@ -244,7 +324,9 @@ impl Shell {
             return;
         }
         let even = |index: usize| start + (span * index as f32 / count as f32).floor();
-        let mut edge = (at - grab).round().clamp(low, high);
+        let mut edge = (axis(self.stacked(self.selected)) - grab)
+            .round()
+            .clamp(low, high);
         if (edge - even(pane)).abs() < PANE_SNAP {
             edge = even(pane);
         }
@@ -259,16 +341,170 @@ impl Shell {
             .set_split_shares(self.selected, (!evened).then_some(shares.as_slice()), cx);
     }
 
-    pub(super) fn add_pane(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn can_add_pane(&self, below: bool) -> bool {
         let with = self.selected;
-        let count = self.panes(with).len();
-        if with == 0 || self.split_full(with, cx) {
+        with != 0
+            && !self.page_fullscreen
+            && !self.is_sign_in()
+            && self.little.is_none()
+            && !self.favorites.contains(&with)
+            && self.panes(with).len() < self.pane_limit()
+            && (self.browser.supports_mixed_splits()
+                || !below
+                || self.panes(with).len() == 1
+                || self.stacked(with))
+    }
+
+    pub(super) fn can_join_pane(&self, tab: u64) -> bool {
+        self.can_add_pane(false)
+            && self.panes(tab).len() == 1
+            && tab != self.selected
+            && !self.is_folder(tab)
+            && (self.today().contains(&tab) || self.pinned().contains(&tab))
+    }
+
+    pub fn join_pane(&mut self, tab: u64, side: woven_ui::drag::Side, cx: &mut Context<Self>) {
+        use woven_ui::drag::Side;
+        let with = self.selected;
+        if !self.can_join_pane(tab) || self.in_agent_use(tab, cx) || self.in_agent_use(with, cx) {
             return;
         }
+        let stacked = matches!(side, Side::Top | Side::Bottom);
+        let before = matches!(side, Side::Top | Side::Left);
+        self.keep_split(tab, with, cx);
+        self.browser.split_beside(tab, with, before, stacked, cx);
+        self.browser.select(tab, cx);
+        self.browser.focus_ui(cx);
+    }
+
+    pub(super) fn split_picker(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        use super::Command::*;
+        let tab = self.selected;
+        let panes = self.panes(tab);
+        let mut items: Vec<(MenuEntry, MenuAction)> = Vec::new();
+        let mut command = |label, cmd| {
+            if self.offers(cmd) {
+                items.push((
+                    MenuEntry::new(label, true),
+                    Box::new(move |me, cx| {
+                        if me.selected == tab && me.offers(cmd) {
+                            me.run(cmd, "split controls", cx);
+                        }
+                    }),
+                ));
+            }
+        };
+        if panes.len() == 1 {
+            command("New Tab on the Right", AddSplit);
+            command("New Tab Below", AddBelow);
+        } else {
+            if self.browser.supports_mixed_splits() {
+                command("New Tab on the Right", AddSplit);
+                command("New Tab Below", AddBelow);
+            } else {
+                command(
+                    if self.stacked(tab) {
+                        "New Tab Below"
+                    } else {
+                        "New Tab on the Right"
+                    },
+                    AddSplit,
+                );
+            }
+            command(
+                if self.stacked(tab) {
+                    "Side by Side"
+                } else {
+                    "Stack Vertically"
+                },
+                ChangeOrientation,
+            );
+            command("Reverse Pane Order", FlipSplit);
+            command("Focus Next Pane", NextPane);
+            if self.expanded(tab) != tab {
+                command("Expand This Pane", ExpandSplit);
+            }
+            items.push((
+                MenuEntry::new("Equal Sizes", true),
+                Box::new(move |me, cx| {
+                    if me.selected == tab && me.panes(tab) == panes {
+                        me.browser.set_split_expanded(tab, false, cx);
+                        me.browser.set_split_shares(tab, None, cx);
+                    }
+                }),
+            ));
+            items.push((MenuEntry::line(), Box::new(|_, _| {})));
+            for (name, cmd) in [
+                ("Detach This Pane", SeparatePane),
+                ("Separate All Tabs", SeparateSplit),
+                ("Close This Pane", CloseSplitPane),
+            ] {
+                items.push((
+                    MenuEntry::new(name, true),
+                    Box::new(move |me, cx| {
+                        if me.selected == tab && me.panes(tab) == panes {
+                            me.run(cmd, "split controls", cx);
+                            me.browser.focus_ui(cx);
+                        }
+                    }),
+                ));
+            }
+        }
+        let candidates = self
+            .today()
+            .iter()
+            .chain(self.pinned())
+            .copied()
+            .filter(|&id| self.can_join_pane(id) && !self.in_agent_use(id, cx))
+            .take(8);
+        for (index, id) in candidates.enumerate() {
+            if index == 0 {
+                items.push((MenuEntry::header("Add an open tab"), Box::new(|_, _| {})));
+            }
+            let label = self.title(id).chars().take(70).collect::<String>();
+            items.push((
+                MenuEntry::named(label, true),
+                Box::new(move |me, cx| {
+                    if me.selected == tab {
+                        use woven_ui::drag::Side;
+                        me.join_pane(
+                            id,
+                            if me.stacked(tab) {
+                                Side::Bottom
+                            } else {
+                                Side::Right
+                            },
+                            cx,
+                        );
+                    }
+                }),
+            ));
+        }
+        if !items.is_empty() {
+            self.show_menu_in(items, at, None, false, cx);
+        }
+    }
+
+    pub fn new_pane_bounds(&self) -> Option<(Bounds<Pixels>, bool)> {
+        let with = self.adding_pane?;
+        let (card, _) = self.card_frames(self.viewport);
+        let count = self.panes(with).len();
+        let stacked = self.desktop.stacked_preview;
+        Some((pane_frames(card, count + 1, stacked, &[])[count], stacked))
+    }
+
+    pub(super) fn add_pane(&mut self, below: bool, cx: &mut Context<Self>) {
+        let with = self.selected;
+        let count = self.panes(with).len();
+        if with == 0 || self.split_full(with, cx) || !self.can_add_pane(below) {
+            return;
+        }
+        self.desktop.stacked_preview =
+            below || (!self.browser.supports_mixed_splits() && self.stacked(with));
         self.adding_pane = Some(with);
         self.lay_out_page(cx);
         let (card, _) = self.card_frames(self.viewport);
-        let pane = pane_frames(card, count + 1, self.stacked(with), &[])[count];
+        let pane = pane_frames(card, count + 1, self.desktop.stacked_preview, &[])[count];
         self.browser.split_bar(with, pane, card, cx);
         cx.notify();
     }
@@ -281,7 +517,7 @@ impl Shell {
     }
 
     pub(super) fn split_full(&self, tab: u64, cx: &mut Context<Self>) -> bool {
-        let full = self.panes(tab).len() >= MAX_PANES;
+        let full = self.panes(tab).len() >= self.pane_limit();
         if full {
             self.browser.toast(FULL_SPLIT, None, COPIED_TIME, cx);
         }
@@ -334,12 +570,7 @@ impl Shell {
         }
         let panes = self.panes(self.selected);
         let (frame, _) = self.page_frame(viewport);
-        let frames = pane_frames(
-            frame,
-            panes.len(),
-            self.stacked(self.selected),
-            &self.shares(self.selected),
-        );
+        let frames = self.current_frames(frame);
         panes.into_iter().zip(frames).collect()
     }
 
@@ -658,6 +889,45 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_nested_divider_uses_its_own_axis_even_before_the_next_frame(cx: &mut TestAppContext) {
+        let tabs = vec![10, 11, 12, 13];
+        let (shell, host) = split_of(&tabs, 11, 0, 1280., cx);
+        host.mixed_splits.set(true);
+        shell.update(cx, |shell, cx| {
+            let split = Split {
+                tabs: tabs.clone(),
+                layout: "HV..V..".into(),
+                ..Split::default()
+            };
+            shell.set_tabs(1, Vec::new(), tabs, vec![split], Folders::default(), cx);
+            let divider = shell.divider(3).unwrap();
+            let start = point(px(786.), px(divider.edge() - 5.));
+            let press = MouseDownEvent {
+                button: MouseButton::Left,
+                position: start,
+                modifiers: Modifiers::none(),
+                click_count: 1,
+                first_mouse: false,
+            };
+            host.take();
+            shell.press_gap(3, &press, cx);
+            shell.drag_gap(point(start.x + px(42.), start.y), cx);
+            assert!(host.take().is_empty());
+            shell.drag_gap(point(start.x, start.y + px(81.)), cx);
+            let moves = host.take();
+            assert_eq!(moves.len(), 1);
+            let shares = moves[0]
+                .strip_prefix("split shares 11 ")
+                .unwrap()
+                .split_whitespace()
+                .map(|s| s.parse::<f64>().unwrap())
+                .collect::<Vec<_>>();
+            let expected = divider.resize(&[0.25; 4], divider.edge() + 81.).unwrap();
+            assert_eq!(shares, expected);
+        });
+    }
+
+    #[gpui::test]
     fn a_drag_or_a_double_click_on_the_gap_ends_it(cx: &mut TestAppContext) {
         let (shell, host) = split_of(&[10, 11], 11, 11, 1200., cx);
         host.take();
@@ -671,7 +941,7 @@ mod tests {
                 first_mouse: false,
             };
             shell.press_gap(1, &press(1), cx);
-            shell.drag_gap(edge + 95., cx);
+            shell.drag_gap(point(px(edge + 95.), px(300.)), cx);
             shell.press_gap(1, &press(2), cx);
         });
         let calls = host.take();

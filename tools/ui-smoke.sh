@@ -258,6 +258,9 @@ settles favorites "$dark_tab" || fail "Favorite Tab didn't make tab $dark_tab a 
 until_painted rail "woven-favorite-$dark_tab" || fail "the favorite dark tab isn't in the sidebar"
 send rightclickid "woven-favorite-$dark_tab"
 until_painted "[^ ]*" "woven-menu-0" || fail "right-clicking the favorite tile didn't open its menu"
+send menukeytransfer
+send hoverid woven-menu-0
+until_painted menu woven-menu-0 || fail "moving the keyboard to the menu dismissed it"
 send clickid "woven-menu-0"
 for _ in $(seq 30); do
   state
@@ -265,6 +268,11 @@ for _ in $(seq 30); do
   sleep 0.1
 done
 ! listed favorites "$dark_tab" || fail "Remove from Favorites didn't remove tab $dark_tab"
+python3 -I -c '
+import json, sys
+tab = next(t for t in json.load(open(sys.argv[1]))["tabs"] if t["id"] == int(sys.argv[2]))
+assert tab["title"] == "Dark Fixture" and tab["favicon"], tab
+' "$out/state.json" "$dark_tab" || fail "removing a Favorite lost its page title or favicon"
 [ "$(field rail_mode)" != hidden ] || send run Toggle Sidebar
 until_painted rail "[^ ]*-$dark_tab" || fail "removing tab $dark_tab from Favorites dropped it from the sidebar"
 send run Favorite Tab
@@ -287,6 +295,24 @@ grep -q "^browser: element rail [^ ]*-$dark_tab " "$out/elements.txt" ||
   fail "the favorite dark tab left the sidebar"
 state
 capture sidebar-pinned all
+
+say "Ctrl+Tab from the page and the sidebar"
+for origin in page sidebar; do
+  if [ "$origin" = page ]; then
+    send click 690 360
+  else
+    send click 115 24
+  fi
+  mark
+  send key tab ctrl
+  await '^browser: tab switcher shown$' "Ctrl+Tab didn't show a preview from the $origin" 50
+  mark
+  send key escape ctrl
+  send flags
+  await '^browser: tab switcher hidden$' "Escape left the preview open from the $origin" 50
+  state
+  expect_state selected "$light_tab" "Escape didn't return to the original tab from the $origin"
+done
 
 say "journey 3, One Field Ask over /light, then Connect a provider"
 for theme in dark light; do
@@ -313,7 +339,7 @@ for theme in dark light; do
     sleep 0.1
   done
   timed "connect to Settings ($theme)" "$before"
-  expect_state settings_room Providers "Settings didn't open on Providers"
+  expect_state settings_room Models "Settings didn't open on Models"
   expect_state key_window settings "Settings isn't the key window"
   capture "settings-providers-$theme" all
   send key escape
@@ -325,6 +351,100 @@ for theme in dark light; do
   expect_state settings_room null "escape didn't close Settings"
   [ "$(field modal)" = none ] || send key escape
 done
+
+say "journey 4, new-tab focus and saved addresses"
+send key t cmd
+until_painted modal field-bar || fail "the new-tab page didn't open"
+send type unsent
+send click 900 640
+send click 115 24
+state
+expect_state modal field "a blank click dismissed the new-tab page"
+expect_state selected "$light_tab" "a blank click changed tabs"
+send key w cmd
+state
+expect_state modal none "close didn't dismiss the new-tab page"
+expect_state selected "$light_tab" "close got through to the underlying tab"
+
+for kind in pin favorite; do
+  original="http://$kind.localhost:$port/saved?query=1#start"
+  send key t cmd
+  until_painted modal field-bar || fail "the field didn't open from the sidebar"
+  send type replace
+  send click 115 24
+  if [ "$kind" = pin ]; then
+    send key l cmd
+  else
+    send clickid toolbar-address
+  fi
+  mark
+  send type "$original"
+  send key return
+  await "^browser: loaded [0-9]* $original\$" "address editing on the new-tab page failed"
+  state
+  saved=$(field selected)
+  [ "$saved" != "$light_tab" ] || fail "editing the new-tab field replaced an open tab"
+  if [ "$kind" = pin ]; then
+    send run Pin Tab
+    id=woven-sheet-tab-$saved
+  else
+    send run Favorite Tab
+    id=woven-favorite-$saved
+  fi
+  until_painted rail "$id" || fail "the $kind is missing"
+  mark
+  send click 620 310
+  away="http://$kind.localhost:$port/dark"
+  await "^browser: loaded $saved $away\$" "the link didn't load inside the $kind"
+  mark
+  send clickid "$id"
+  await "^browser: loaded $saved $original\$" "the $kind didn't restore its saved address"
+  mark
+  send key z cmd
+  await "^browser: loaded $saved $away\$" "undo didn't restore the visited page"
+  send clickid "$rail_id"
+  state
+  expect_state selected "$light_tab" "the original light page was lost"
+  mark
+  send clickid "$id"
+  await "^browser: loaded $saved $original\$" "the background $kind didn't restore its address"
+  send clickid "$rail_id"
+  state
+  expect_state selected "$light_tab" "the original tab was replaced"
+done
+
+say "journey 5, profile history and archive"
+send key y cmd
+until_painted modal journal-entry-0 || fail "history didn't list a visit"
+send clickid journal-remove-0
+until_painted modal journal-confirm || fail "history didn't ask before removing a visit"
+send key escape
+until_painted modal journal-entry-0 || fail "cancelling removal dismissed history"
+send clickid journal-archive
+until_painted modal journal-query || fail "the archive didn't open"
+send key escape
+state
+expect_state modal none "archive didn't close"
+expect_state selected "$light_tab" "inspecting history changed the page"
+open_page "http://archive.localhost:$port/dark"
+mark
+send key w cmd
+await '^browser: archive [1-9]' "closing a page didn't send it to the archive"
+send run View Archive
+until_painted modal journal-entry-0 || fail "the archive didn't list a closed page"
+send clickid journal-entry-0
+state
+expect_state modal none "restoring a page didn't close the archive"
+for _ in $(seq 30); do
+  state
+  [ "$(field selected)" != "$light_tab" ] && break
+  sleep 0.1
+done
+python3 -I -c '
+import json, sys
+s = json.load(open(sys.argv[1]))
+assert any(t["id"] == s["selected"] and t["url"] == sys.argv[2] for t in s["tabs"])
+' "$out/state.json" "http://archive.localhost:$port/dark" || fail "the archived page wasn't restored"
 
 say "hot paths"
 printf '%s' "$timings" | sed 's/^/  /'

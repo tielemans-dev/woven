@@ -35,6 +35,7 @@ struct SavedTab {
   base::Time last_seen;
   bool split = false;
   bool stacked = false;
+  std::string split_layout;
   std::string split_name;
   std::string split_icon;
   double share = 0;

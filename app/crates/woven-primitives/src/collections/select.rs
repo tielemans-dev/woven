@@ -673,6 +673,7 @@ impl RenderOnce for Select {
             .initial_focus(&list)
             .fallback_focus(&focus)
             .role(Role::ListBox)
+            .surface(|el, _, _| el.occlude())
             .on_close(move |_, _, cx| close.close(cx))
             .content(move |ocx, window, cx| panel(&shared, ocx, window, cx));
         let root = node(self.id.clone(), Role::ComboBox)

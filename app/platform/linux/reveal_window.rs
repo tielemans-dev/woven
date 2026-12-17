@@ -30,7 +30,7 @@ fn reveal_x(ui_view: *mut c_void, content: Pixels, width: Pixels) -> Pixels {
     }
 }
 
-fn ignore_left(_: *mut c_void) {}
+fn ignore(_: *mut c_void) {}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn host_add_reveal(
@@ -38,6 +38,7 @@ pub extern "C" fn host_add_reveal(
     reveal_view: *mut c_void,
     _pointer_moved: extern "C" fn(ui_view: *mut c_void, x: f64),
 ) {
+    gpui_linux::set_overlay_panel(reveal_view, ignore);
     REVEALS.with_borrow_mut(|all| {
         all.retain(|&(each, ..)| each != ui_view);
         all.push((ui_view, reveal_view, false));
@@ -60,7 +61,7 @@ pub extern "C" fn host_show_reveal(ui_view: *mut c_void, width: f64) {
         point(reveal_x(ui_view, content.width, width), px(0.)),
         size(width, content.height),
     );
-    crate::overlays::show_over(view, ui_view, bounds, px(0.), false, ignore_left);
+    crate::overlays::show_over(view, ui_view, bounds, px(0.), false, ignore);
     if !was_shown {
         browser::log!("browser: reveal window shown");
     }

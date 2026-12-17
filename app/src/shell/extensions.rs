@@ -44,6 +44,14 @@ impl Extension {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ExtensionStatus {
+    Missing,
+    Disabled,
+    Crashed,
+    Enabled,
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct ExtensionCommand {
     pub name: SharedString,
@@ -206,6 +214,48 @@ impl Shell {
         cx.notify();
     }
 
+    pub fn extension_status(&self, space: u64, id: &str) -> Option<ExtensionStatus> {
+        if self.private || space == 0 || self.space != space {
+            return None;
+        }
+        let profile = self.shown_space()?.profile;
+        let extensions = self.extensions.get(&profile)?;
+        Some(
+            match extensions
+                .iter()
+                .find(|extension| extension.id.as_ref() == id)
+            {
+                None => ExtensionStatus::Missing,
+                Some(extension) if extension.crashed => ExtensionStatus::Crashed,
+                Some(extension) if !extension.enabled => ExtensionStatus::Disabled,
+                Some(_) => ExtensionStatus::Enabled,
+            },
+        )
+    }
+
+    pub fn extension_shortcuts(&self) -> Vec<(String, String)> {
+        let profile = self.shown_space().map_or(0, |space| space.profile);
+        self.extensions
+            .get(&profile)
+            .into_iter()
+            .flatten()
+            .filter(|e| e.runs(self.private))
+            .flat_map(|ext| {
+                ext.commands
+                    .iter()
+                    .filter(|cmd| !cmd.keystroke.is_empty())
+                    .map(move |cmd| {
+                        let title = if cmd.description.is_empty() {
+                            ext.name.to_string()
+                        } else {
+                            format!("{} · {}", ext.name, cmd.description)
+                        };
+                        (title, cmd.keystroke.to_string())
+                    })
+            })
+            .collect()
+    }
+
     pub fn enabled_extensions(&self) -> Vec<Arc<str>> {
         let profile = self.shown_space().map_or(0, |space| space.profile);
         let extensions = self.extensions.get(&profile).map_or(&[][..], Vec::as_slice);
@@ -246,6 +296,9 @@ impl Shell {
     pub fn run_extension(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.selected == 0 {
             return;
+        }
+        if let Some(anchor) = self.toolbar_anchor(id) {
+            return self.run_extension_from(id, anchor, cx);
         }
         let (shown, overflow) = self.shown_actions();
         let button = (self
@@ -326,7 +379,7 @@ impl Shell {
         ran
     }
 
-    fn toggle_pinned(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(super) fn toggle_pinned(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(profile) = self.shown_space().map(|space| space.profile) else {
             return;
         };
@@ -525,7 +578,12 @@ impl Shell {
         self.show_menu(items, button.bottom_left(), None, cx);
     }
 
-    fn action_menu(&mut self, id: SharedString, position: Point<Pixels>, cx: &mut Context<Self>) {
+    pub(super) fn action_menu(
+        &mut self,
+        id: SharedString,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         let profile = self.shown_space().map_or(0, |space| space.profile);
         let Some(extension) = (self.extensions.get(&profile).into_iter().flatten())
             .find(|extension| extension.id == id)
@@ -944,7 +1002,11 @@ mod tests {
             extension(
                 "b",
                 true,
-                &[("library", "shift-cmd-l", true), ("side", "cmd-s", false)],
+                &[
+                    ("library", "shift-cmd-l", true),
+                    ("side", "cmd-s", false),
+                    ("pin", "cmd-d", false),
+                ],
             ),
         ];
         let run = |keystroke| {
@@ -954,8 +1016,51 @@ mod tests {
         assert_eq!(run("shift-cmd-y").as_deref(), Some("a hello"));
         assert_eq!(run("cmd-t"), None);
         assert_eq!(run("shift-cmd-l"), None);
-        assert_eq!(run("cmd-s").as_deref(), Some("b side"));
+        assert_eq!(run("cmd-s"), None);
+        assert_eq!(run("cmd-d").as_deref(), Some("b pin"));
         assert_eq!(run("alt-shift-p"), None);
+    }
+
+    #[gpui::test]
+    fn extension_status_requires_the_current_regular_space_and_the_exact_id(
+        cx: &mut TestAppContext,
+    ) {
+        use super::ExtensionStatus::*;
+        let host = Rc::new(Recorder::default());
+        let shell = cx.new(|cx| Shell::new(host.clone(), cx));
+        shell.update(cx, |shell, cx| {
+            shell.set_spaces(
+                vec![(1, "One".into(), None, 7, "".into(), "".into(), "".into())],
+                cx,
+            );
+            shell.set_space(1, cx);
+            shell.set_extensions(8, vec![extension("vault", true, &[])], cx);
+            assert_eq!(shell.extension_status(1, "vault"), None);
+            let lookalike = Extension {
+                name: "vault".into(),
+                ..extension("other", true, &[])
+            };
+            shell.set_extensions(7, vec![lookalike], cx);
+            assert_eq!(shell.extension_status(1, "vault"), Some(Missing));
+            for (enabled, crashed, expected) in [
+                (true, false, Enabled),
+                (false, false, Disabled),
+                (false, true, Crashed),
+            ] {
+                let entry = Extension {
+                    crashed,
+                    ..extension("vault", enabled, &[])
+                };
+                shell.set_extensions(7, vec![entry], cx);
+                assert_eq!(shell.extension_status(1, "vault"), Some(expected));
+                assert_eq!(shell.extension_status(2, "vault"), None);
+            }
+        });
+        let private = cx.new(|cx| Shell::private_window(host, 1, "Private".into(), 7, cx));
+        private.update(cx, |shell, cx| {
+            shell.set_extensions(7, vec![extension("vault", true, &[])], cx);
+            assert_eq!(shell.extension_status(1, "vault"), None);
+        });
     }
 
     #[gpui::test]

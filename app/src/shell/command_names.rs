@@ -24,12 +24,17 @@ impl Command {
         use Command::*;
         match self {
             NewTab => &["New Tab…"],
+            AdjacentTab => &["New Tab Below", "New Tab to the Right"],
             SearchTabs => &["Search Tabs…"],
+            AskPage => &[crate::product::ASK],
+            NewTask => &["Ask in New Tab"],
             NewWindow => &["New Window"],
             NewPrivateWindow => &["New Private Window"],
+            TemporarySignIn => &["Open Site for Temporary Sign-In…"],
             NewLittleWindow => &["New Little Window"],
             NewBlankWindow => &["New Blank Window", BLANK_WINDOW_ITEM],
             MoveTabToWindow(_) | ShowWindow(_) => &[],
+            NameWindow => &["Name Window…"],
             MergeAllWindows => &["Merge All Windows"],
             OpenInMainWindow => &["Open in Main Window"],
             CloseWindow => &["Close Window"],
@@ -76,6 +81,7 @@ impl Command {
             SiteControls => &["Site Controls"],
             Cast => &["Cast…"],
             CapturePortion => &["Capture…"],
+            CaptureVisible => &["Capture Visible Page"],
             CaptureFullPage => &["Capture Full Page"],
             CapturePortrait => &["Capture in Portrait Mode"],
             CapturePortraitNow => &[],
@@ -150,6 +156,7 @@ impl Command {
             ViewBoosts => &["View Boosts…"],
             ViewBoards => &["View Boards…"],
             AddSplit => &["Add Split View"],
+            AddBelow => &["New Horizontal Split View"],
             NewNote => &["New Note"],
             NewNoteSplit => &["New Note Split"],
             NewBoard => &["New Board"],
@@ -172,7 +179,7 @@ impl Command {
             FocusPane(1) => &["Go to Pane 2"],
             FocusPane(2) => &["Go to Pane 3"],
             FocusPane(_) => &[],
-            ViewHistory => &["View History"],
+            ViewHistory => &["Show Full History"],
             SiteSearchSettings => &["Site Search Settings"],
             ClearBrowsingData => &["Clear Browsing Data…"],
             Settings => &["Settings…"],
@@ -181,13 +188,14 @@ impl Command {
             CheckForUpdates => &[updates::CHECK_FOR_UPDATES, updates::RESTART],
             Import => &["Import from Other Browsers…"],
             Passwords => &["Passwords"],
-            AutoFill => &["Contact…", "Credit Card…"],
+            AutoFill => &["Addresses and Cards…", "Contact…", "Credit Card…"],
             AutoFillPasswords => &["Passwords…"],
             Welcome => &[concat!("Welcome to ", env!("APP_NAME"))],
             Appearance(theme::Appearance::Automatic) => &["Automatic Appearance", "Automatic"],
             Appearance(theme::Appearance::Light) => &["Light Appearance", "Light"],
             Appearance(theme::Appearance::Dark) => &["Dark Appearance", "Dark"],
             ReportProblem => &["Report a Problem…"],
+            Diagnostics => &["Diagnostics…"],
             CopyBuildInfo => &["Copy Build Info"],
             HelpCenter => &["Help Center"],
             WhatsNew => &["What's New"],
@@ -231,6 +239,7 @@ mod tests {
     use crate::menu_bar_items::menus;
 
     const SEVERAL: &[Command] = &[
+        Command::AdjacentTab,
         Command::TogglePin,
         Command::ToggleSidebar,
         Command::ToggleFullScreen,
@@ -280,7 +289,7 @@ mod tests {
                     pinned,
                     ..bar.clone()
                 };
-                for menu in menus(&bar, None, None, on, true) {
+                for menu in menus(&bar, None, None, on, true, true) {
                     items(&menu, &mut out);
                 }
             }

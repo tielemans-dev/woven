@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::ffi::CString;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -13,7 +14,7 @@ use browser::link_rules::{Host as _, Rule};
 use browser::theme::Theme;
 use gpui::{App, PathPromptOptions};
 
-use crate::{front, open_tab_behind, platform};
+use crate::{WINDOWS, front, open_tab_behind, platform};
 
 thread_local! {
     static WAITING: RefCell<Vec<Box<dyn FnOnce(&mut App)>>> = const { RefCell::new(Vec::new()) };
@@ -86,8 +87,18 @@ fn rows(pinned: &[(u64, u64)], folder: u64) -> Vec<Row> {
         .collect()
 }
 
+fn regular() -> Option<(u64, *mut std::ffi::c_void)> {
+    WINDOWS.with_borrow(|windows| {
+        (windows.iter())
+            .find(|window| window.regular())
+            .map(|window| (window.id, window.ui_view))
+    })
+}
+
 fn open_in(space: u64, url: &str) -> u64 {
-    let window = front().0;
+    let Some((window, _)) = regular() else {
+        return 0;
+    };
     let tab = open_tab_behind(window, url, true);
     let shown = bc_safe::window_space(window);
     if tab == 0 || shown == space {
@@ -181,7 +192,8 @@ impl browser::import::Host for CoreImport {
     }
 
     fn existing(&self, cx: &App) -> Existing {
-        let shell = crate::shell_with_view(front().1).upgrade();
+        let view = regular().map_or(front().1, |(_, view)| view);
+        let shell = crate::shell_with_view(view).upgrade();
         let url = |tab: u64| {
             shell
                 .as_ref()
@@ -251,16 +263,21 @@ impl browser::import::Host for CoreImport {
         bc_safe::folder_create(space, name, folder, usize::MAX)
     }
 
-    fn add_pinned(&self, space: u64, folder: u64, tab: &Tab) {
+    fn can_place(&self) -> bool {
+        regular().is_some()
+    }
+
+    fn add_pinned(&self, space: u64, folder: u64, tab: &Tab) -> bool {
         let id = open_in(space, &tab.url);
         if id != 0 {
             bc_safe::tab_move(id, true, folder, usize::MAX);
             keep(id, tab);
         }
+        id != 0
     }
 
-    fn add_split(&self, space: u64, folder: u64, split: &Split) {
-        let mut first = 0;
+    fn add_split(&self, space: u64, folder: u64, split: &Split) -> usize {
+        let (mut first, mut placed) = (0, 0);
         for tab in &split.tabs {
             let id = open_in(space, &tab.url);
             if id == 0 {
@@ -273,9 +290,10 @@ impl browser::import::Host for CoreImport {
                 bc_safe::tab_split_with(id, first, false);
             }
             keep(id, tab);
+            placed += 1;
         }
         if first == 0 {
-            return;
+            return 0;
         }
         if !split.name.is_empty() {
             bc_safe::tab_set_split_name(first, &split.name);
@@ -286,18 +304,20 @@ impl browser::import::Host for CoreImport {
         if split.stacked {
             bc_safe::tab_set_split_stacked(first, true);
         }
+        placed
     }
 
-    fn add_favorite(&self, space: u64, tab: &Tab) {
+    fn add_favorite(&self, space: u64, tab: &Tab) -> bool {
         let id = open_in(space, &tab.url);
         if id != 0 {
             bc_safe::tab_move_to_favorites(id, usize::MAX);
             keep(id, tab);
         }
+        id != 0
     }
 
-    fn add_today(&self, space: u64, tab: &Tab) {
-        open_in(space, &tab.url);
+    fn add_today(&self, space: u64, tab: &Tab) -> bool {
+        open_in(space, &tab.url) != 0
     }
 
     fn add_link_rules(&self, rules: &[Rule], otherwise: Option<u64>) {
@@ -397,7 +417,9 @@ impl browser::import::Host for CoreImport {
     }
 
     fn open_store_page(&self, url: &str) {
-        open_tab_behind(front().0, url, false);
+        if let Some((window, _)) = regular() {
+            open_tab_behind(window, url, false);
+        }
     }
 
     fn last_import(&self, browser: &str) -> Option<SystemTime> {

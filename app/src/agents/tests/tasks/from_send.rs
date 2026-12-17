@@ -31,7 +31,6 @@ fn launch(cli: Cli) -> runner::Launch {
         instructions: "Work in the browser.".into(),
         tools: vec!["list_tabs".into(), "finish".into()],
         wall: None,
-        reads: Vec::new(),
         pictures: Vec::new(),
     }
 }

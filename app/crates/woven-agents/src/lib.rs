@@ -18,11 +18,13 @@ pub mod hooks;
 pub mod install;
 pub mod keep;
 pub mod kept;
+pub mod local;
 pub mod model;
 pub mod notes;
 pub mod oauth;
 pub mod offered;
 pub mod page;
+pub mod peer;
 pub mod permission;
 pub mod picture;
 #[cfg(windows)]

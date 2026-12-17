@@ -40,6 +40,41 @@ pub struct Held {
     pub other_names: bool,
 }
 
+impl Held {
+    pub fn open_relative_file(&self, path: &Path) -> Result<std::fs::File, Unresolved> {
+        if self.kind != Kind::Folder {
+            return Err(Unresolved::NotAFolder);
+        }
+        let mut dir = self.fd.try_clone()?;
+        let mut parts = path.components().peekable();
+        while let Some(part) = parts.next() {
+            let Component::Normal(name) = part else {
+                return Err(Unresolved::Relative);
+            };
+            let name = c_string(name)?;
+            let last = parts.peek().is_none();
+            let wanted = if last { Kind::File } else { Kind::Folder };
+            let before = stat_at(dir.as_raw_fd(), &name)?;
+            if kind_of(&before) != Some(wanted) {
+                return Err(Unresolved::NotAFile);
+            }
+            let fd = open_at(dir.as_raw_fd(), &name, last, For::Read)?;
+            let opened = stat_of(&fd)?;
+            if kind_of(&opened) != Some(wanted) || Id::of(&opened) != Id::of(&before) {
+                return Err(Unresolved::Gone);
+            }
+            if last {
+                if opened.st_nlink != 1 {
+                    return Err(Unresolved::NotAFile);
+                }
+                return Ok(fd.into());
+            }
+            dir = fd;
+        }
+        Err(Unresolved::NotAFile)
+    }
+}
+
 pub struct Resolved {
     pub real: PathBuf,
     pub parent: OwnedFd,

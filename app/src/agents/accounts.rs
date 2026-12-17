@@ -138,6 +138,12 @@ impl Agents {
     }
 
     pub fn account_sign_in_tab_closed(&mut self, tab: u64) {
+        if let Some((stop, page)) = &mut self.tasks.personal.codex_login
+            && page.is_some_and(|(id, _)| id == tab)
+        {
+            *page = None;
+            stop.cancel();
+        }
         let signing_in = self.tasks.account_sign_ins.signing_in.values_mut();
         for signing_in in signing_in.filter(|each| each.page.is_some_and(|(at, _)| at == tab)) {
             signing_in.page = None;
@@ -149,6 +155,7 @@ impl Agents {
         let Some(wire) = wire(id) else {
             return;
         };
+        self.disconnect_account(wire.id(), cx);
         if let Some(session) = self.tasks.account_sign_ins.sessions.remove(wire.id()) {
             session.sign_out();
         }
@@ -198,7 +205,8 @@ impl Agents {
                 return;
             };
             _ = agents.update(cx, |agents, cx| {
-                if agents.account_row(wire.id()) != Row::SignedIn {
+                if agents.account_row(wire.id()) != Row::SignedIn
+                    || matches!(&endpoint.key, Some(Key::Fresh(expected)) if !agents.tasks.account_sign_ins.sessions.get(wire.id()).is_some_and(|session|std::ptr::addr_eq(Arc::as_ptr(expected), Arc::as_ptr(session)))) {
                     return;
                 }
                 let models = match listed {
@@ -230,7 +238,7 @@ impl Agents {
 
 const COULDNT: &str = "Couldn't sign in";
 
-fn on_a_thread<T: Send + 'static>(
+pub(super) fn on_a_thread<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> futures::channel::oneshot::Receiver<T> {
     let (done, heard) = futures::channel::oneshot::channel();

@@ -1,24 +1,25 @@
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
+
+use futures::StreamExt;
+use futures::channel::mpsc::{UnboundedSender, unbounded};
 
 use gpui::{
     AnyWindowHandle, App, AppContext, Bounds, ClipboardItem, Focusable, Size, Subscription,
     TitlebarOptions, WeakEntity, WindowBounds, WindowHandle, WindowOptions, px,
 };
 use serde_json::{Value, json};
+use woven_ui::onboarding::{AddressPill, McpConfig, ProviderSetup, SidebarMode};
 use woven_ui::onboarding::{
-    Account, Appearance, Brought, BroughtSpace, Browser, CliInstallState, Detected, FULL_HEIGHT,
-    FULL_WIDTH, HEIGHT, HostOs, ImportPhase, Link, McpMode, OnboardingAction, OnboardingConfig,
-    OnboardingHost, OnboardingState, OnboardingView, Provider, Step, SyncChoice, Vault, WIDTH,
-    surface_label,
+    Appearance, Brought, BroughtSpace, Browser, CliInstallState, Detected, FULL_HEIGHT, FULL_WIDTH,
+    HEIGHT, HostOs, ImportPhase, Link, McpMode, OnboardingAction, OnboardingConfig, OnboardingHost,
+    OnboardingState, OnboardingView, Provider, Step, Vault, WIDTH, surface_label,
 };
-use woven_ui::onboarding::{AddressPill, SidebarMode};
 use woven_ui::settings::{AddressPill as SettingsPill, Sidebar};
 
-use crate::account::{self, Status, Synced};
 use crate::agents::{self, clients::Client, ready::Ready, runner::Cli, sign_in::Row, tier::Tier};
 use crate::import::{
     self,
@@ -29,12 +30,13 @@ use crate::import::{
 use crate::woven2_settings::Ui2Prefs;
 use crate::{build_info, product::PRODUCT, shell, theme};
 
+mod setup;
+use setup::Setup;
+
 pub const WINDOW: Size<f32> = Size {
     width: FULL_WIDTH,
     height: FULL_HEIGHT,
 };
-pub const HELD: f32 = 0.85;
-pub const HOLD_TICK: Duration = Duration::from_millis(50);
 pub const CHOICES: &str = "first-run-choices.json";
 
 pub trait Backend {
@@ -42,8 +44,6 @@ pub trait Backend {
     fn set_telemetry(&self, on: bool, cx: &mut App);
     fn is_default_browser(&self) -> bool;
     fn make_default_browser(&self, cx: &mut App);
-    fn sync_sign_in(&self, cx: &mut App) -> bool;
-    fn self_hosted_sync(&self, cx: &mut App);
     fn open_popup(&self, url: &str, cx: &mut App);
 }
 
@@ -70,23 +70,6 @@ impl Backend for Shelled {
 
     fn make_default_browser(&self, cx: &mut App) {
         self.browser.make_default_browser(cx);
-    }
-
-    fn sync_sign_in(&self, _: &mut App) -> bool {
-        match self.browser.account_host() {
-            Some(account) => {
-                account.sign_in();
-                true
-            }
-            None => {
-                log!("browser: onboarding sync sign-in has no account here");
-                false
-            }
-        }
-    }
-
-    fn self_hosted_sync(&self, cx: &mut App) {
-        self.browser.settings(cx);
     }
 
     fn open_popup(&self, url: &str, cx: &mut App) {
@@ -181,16 +164,6 @@ pub fn link_of(found: Ready, row: &Row, asked: bool) -> Link {
         (_, Row::Closed) => Link::Out,
         (_, Row::Idle | Row::SigningOut) if asked => Link::SigningIn,
         _ => Link::Out,
-    }
-}
-
-pub fn account_of(state: &account::State) -> Account {
-    match state.status {
-        Status::SignedOut => Account::Out,
-        Status::SigningIn => Account::Waiting,
-        Status::FirstDevice | Status::NeedsSecret | Status::Pairing | Status::On => {
-            Account::In(state.email.to_string())
-        }
     }
 }
 
@@ -312,23 +285,8 @@ pub fn store_page(vault: Vault) -> &'static str {
     }
 }
 
-pub fn held_import(phase: ImportPhase) -> ImportPhase {
-    match phase {
-        ImportPhase::Importing { progress } => ImportPhase::Importing {
-            progress: progress.min(HELD),
-        },
-        ImportPhase::Done => ImportPhase::Importing { progress: HELD },
-        ImportPhase::Idle => ImportPhase::Idle,
-    }
-}
-
 pub fn choices(state: &OnboardingState, imported: Option<&str>, finished: bool) -> Value {
     json!({
-        "sync": state.sync.map(|sync| match sync {
-            SyncChoice::Email => "email",
-            SyncChoice::NoAccount => "none",
-            SyncChoice::SelfHosted => "self-hosted",
-        }),
         "imported_from": imported,
         "appearance": state.appearance.label(),
         "surface": surface_label(state.surface),
@@ -340,7 +298,7 @@ pub fn choices(state: &OnboardingState, imported: Option<&str>, finished: bool) 
         "effort": state.effort.label(),
         "favorites": state.kept_favorites(),
         "vaults_opened": state.opened_vaults.iter().map(|vault| vault.short()).collect::<Vec<_>>(),
-        "vault": state.vault.short(),
+        "vault": state.opened_vaults.last().map(|vault| vault.short()),
         "cli": state.cli == CliInstallState::Installed,
         "local_mcp": state.mcp,
         "external_access": state.mcp_mode.label(),
@@ -416,7 +374,8 @@ pub struct LiveHost {
     window: Cell<Option<AnyWindowHandle>>,
     local: RefCell<Vec<Local>>,
     imported: Rc<RefCell<Option<Imported>>>,
-    installing: RefCell<Option<Subscription>>,
+    reading: RefCell<Option<gpui::Task<()>>>,
+    writer: OnceCell<UnboundedSender<String>>,
     watching: RefCell<Vec<Subscription>>,
     agents_watched: Cell<bool>,
     asked: Rc<RefCell<HashSet<Cli>>>,
@@ -440,14 +399,6 @@ fn links(agents: &agents::Agents, asked: &mut HashSet<Cli>) -> Vec<(Provider, Li
         .collect()
 }
 
-fn follow(state: &mut OnboardingState, links: Vec<(Provider, Link)>) {
-    for (provider, link) in links {
-        if state.link(provider) != link {
-            state.linked(provider, link);
-        }
-    }
-}
-
 impl LiveHost {
     pub fn new(
         backend: Rc<dyn Backend>,
@@ -462,7 +413,8 @@ impl LiveHost {
             window: Cell::new(None),
             local: RefCell::new(Vec::new()),
             imported: Rc::new(RefCell::new(None)),
-            installing: RefCell::new(None),
+            reading: RefCell::new(None),
+            writer: OnceCell::new(),
             watching: RefCell::new(Vec::new()),
             agents_watched: Cell::new(false),
             asked: Rc::new(RefCell::new(HashSet::new())),
@@ -470,21 +422,6 @@ impl LiveHost {
     }
 
     pub fn watch(&self, cx: &mut App) {
-        let start = account_of(&account::synced(cx));
-        self.later(cx, move |state| state.account = start);
-        let view = self.view.borrow().clone();
-        let watched = cx.observe_global::<Synced>(move |cx| {
-            let now = account_of(&account::synced(cx));
-            log!("browser: onboarding account {now:?}");
-            _ = view.update(cx, |view, cx| {
-                view.update_state(cx, |state| {
-                    if state.account != now {
-                        state.account_changed(now)
-                    }
-                })
-            });
-        });
-        self.watching.borrow_mut().push(watched);
         self.watch_agents(cx);
     }
 
@@ -493,54 +430,54 @@ impl LiveHost {
             return;
         }
         let Some(agents) = agents::global(cx) else {
+            self.later(cx, |state| {
+                state.provider_setup.fill(ProviderSetup::Unavailable(
+                    "Finish setup and review providers in Settings → Models.",
+                ));
+            });
             return;
         };
         self.agents_watched.set(true);
         agents.update(cx, |agents, cx| {
             for cli in Provider::ALL.into_iter().filter_map(cli_of) {
-                agents.look_up_assistant(cli, cx);
+                if agents.runner_access(cli).enabled() {
+                    agents.look_up_assistant(cli, cx);
+                }
             }
         });
-        let now = links(agents.read(cx), &mut self.asked.borrow_mut());
-        self.later(cx, move |state| follow(state, now));
+        let now = Setup::read(agents.read(cx), &mut self.asked.borrow_mut());
+        self.later(cx, move |state| now.apply(state));
         let (view, asked) = (self.view.borrow().clone(), self.asked.clone());
         let watched = cx.observe(&agents, move |agents, cx| {
-            let now = links(agents.read(cx), &mut asked.borrow_mut());
+            let now = Setup::read(agents.read(cx), &mut asked.borrow_mut());
             _ = view.update(cx, |view, cx| {
-                view.update_state(cx, |state| follow(state, now))
+                view.update_state(cx, |state| now.apply(state))
             });
         });
         self.watching.borrow_mut().push(watched);
         log!("browser: onboarding follows the agents' sign-ins");
     }
 
-    fn connect(&self, provider: Provider, cx: &mut App) {
-        if let Some(wire) = account_wire(provider) {
-            self.watch_agents(cx);
-            let id = wire.id();
-            self.with_agents(cx, "sign-in", move |agents, cx| {
-                agents.sign_in_account(id, cx)
+    fn connect(&self, provider: Provider, expected: ProviderSetup, cx: &mut App) {
+        let Some(agents) = agents::global(cx) else {
+            self.later(cx, move |state| state.linked(provider, Link::Out));
+            return;
+        };
+        let current = setup::provider_setup(agents.read(cx), provider);
+        if !current.available() || current != expected {
+            self.later(cx, move |state| {
+                state.linked(provider, Link::Out);
+                state.provider_setup[provider as usize] = current;
+                state.adding = true;
             });
             return;
         }
-        let Some(cli) = cli_of(provider) else {
-            log!(
-                "browser: onboarding has no {} CLI to sign in with",
-                provider.cli()
-            );
-            let why = format!("The {} CLI isn't supported here yet.", provider.cli());
-            self.later(cx, move |state| state.linked(provider, Link::Failed(why)));
-            return;
-        };
-        self.watch_agents(cx);
-        if agents::global(cx).is_none() {
-            log!("browser: onboarding sign-in needs agents, which aren't running");
-            let why = "Agents aren't running, so sign-in can't start.".to_string();
-            self.later(cx, move |state| state.linked(provider, Link::Failed(why)));
-            return;
+        if let Some(wire) = account_wire(provider) {
+            agents.update(cx, |a, cx| a.sign_in_account(wire.id(), cx));
+        } else if let Some(cli) = cli_of(provider) {
+            self.asked.borrow_mut().insert(cli);
+            agents.update(cx, |a, cx| a.sign_in(cli, cx));
         }
-        self.asked.borrow_mut().insert(cli);
-        self.with_agents(cx, "sign-in", |agents, cx| agents.sign_in(cli, cx));
     }
 
     fn cancel_sign_in(&self, provider: Provider, cx: &mut App) {
@@ -556,16 +493,6 @@ impl LiveHost {
         };
         self.asked.borrow_mut().remove(&cli);
         self.with_agents(cx, "sign-in cancel", |agents, _| agents.cancel_sign_in(cli));
-    }
-
-    fn sync_sign_in(&self, cx: &mut App) {
-        let state = account_of(&account::synced(cx));
-        if let Account::In(_) = state {
-            return;
-        }
-        if !self.backend.sync_sign_in(cx) {
-            self.later(cx, |state| state.account = Account::Out);
-        }
     }
 
     pub fn attach(&self, view: WeakEntity<OnboardingView>, window: Option<AnyWindowHandle>) {
@@ -629,16 +556,28 @@ impl LiveHost {
             .as_ref()
             .map(|imported| imported.source.browser.name);
         let text = choices(state, from, finished).to_string();
-        let file = self.file.clone();
-        cx.background_spawn(async move {
-            if let Some(folder) = file.parent() {
-                _ = std::fs::create_dir_all(folder);
-            }
-            if let Err(error) = std::fs::write(&file, text) {
-                log!("browser: onboarding choices not saved: {error}");
-            }
-        })
-        .detach();
+        let writer = self.writer.get_or_init(|| {
+            let (send, mut receive) = unbounded::<String>();
+            let file = self.file.clone();
+            cx.background_spawn(async move {
+                while let Some(text) = receive.next().await {
+                    if let Some(folder) = file.parent() {
+                        _ = std::fs::create_dir_all(folder);
+                    }
+                    if let Err(error) = agents::clients::write_private(&file, text.as_bytes()) {
+                        log!("browser: onboarding choices not saved: {error}");
+                    }
+                }
+            })
+            .detach();
+            send
+        });
+        _ = writer.unbounded_send(text);
+    }
+
+    fn cancel_import(&self) {
+        self.reading.borrow_mut().take();
+        self.imported.borrow_mut().take();
     }
 
     fn import(&self, browser: Browser, cx: &mut App) {
@@ -654,30 +593,22 @@ impl LiveHost {
             return;
         };
         let view = self.view.borrow().clone();
-        let settled = Rc::new(Cell::new(false));
-        let holding = (view.clone(), settled.clone());
-        cx.spawn(async move |cx| {
-            let (view, settled) = holding;
-            while !settled.get() {
-                let hold = |view: &mut OnboardingView, cx: &mut gpui::Context<OnboardingView>| {
-                    view.update_state(cx, |state| state.import = held_import(state.import))
-                };
-                if view.update(cx, hold).is_err() {
-                    break;
-                }
-                cx.background_executor().timer(HOLD_TICK).await;
-            }
-        })
-        .detach();
         let imported = self.imported.clone();
-        cx.spawn(async move |cx| {
+        let reading = cx.spawn(async move |cx| {
             let read = cx
                 .background_spawn(async move {
                     let found = read::read(&source, read::kinds(&source), SystemTime::now());
                     (source, found)
                 })
                 .await;
-            settled.set(true);
+            if !view
+                .read_with(cx, |v, _| {
+                    v.state().browser == browser && v.state().importing()
+                })
+                .unwrap_or(false)
+            {
+                return;
+            }
             let phase = match read {
                 (source, Ok(found)) => {
                     let tally = read::tally(&found, &source);
@@ -707,33 +638,23 @@ impl LiveHost {
             _ = view.update(cx, |view, cx| {
                 view.update_state(cx, |state| state.import = phase)
             });
-        })
-        .detach();
+        });
+        self.reading.replace(Some(reading));
     }
 
-    fn install_cli(&self, mcp: bool, cx: &mut App) {
+    fn install_cli(&self, cx: &mut App) {
         let Some(agents) = agents::global(cx) else {
-            log!("browser: onboarding command line needs agents, which aren't running");
-            self.later(cx, |state| state.cli = CliInstallState::Ready);
+            self.later(cx, |state| {
+                state.cli = CliInstallState::Ready;
+                state.cli_hint =
+                    Some("Finish setup and install the command in Settings → Developers.");
+            });
             return;
         };
-        agents.update(cx, |agents, cx| {
-            agents.set_other_apps(mcp, cx);
-            if !agents.is_connected(Client::Command) {
-                agents.connect(Client::Command, cx);
-            }
-        });
-        let view = self.view.borrow().clone();
-        let watched = cx.observe(&agents, move |agents, cx| {
-            let Some(why) = agents.read(cx).failure(Client::Command) else {
-                return;
-            };
-            log!("browser: onboarding command line not added: {why}");
-            _ = view.update(cx, |view, cx| {
-                view.update_state(cx, |state| state.cli = CliInstallState::Ready)
-            });
-        });
-        *self.installing.borrow_mut() = Some(watched);
+        self.watch_agents(cx);
+        agents.update(cx, |a, cx| a.connect_each(&[Client::Command], cx));
+        let now = Setup::read(agents.read(cx), &mut self.asked.borrow_mut());
+        self.later(cx, move |state| now.apply(state));
     }
 
     fn with_agents(
@@ -753,13 +674,16 @@ impl LiveHost {
             log!("browser: onboarding MCP config needs agents, which aren't running");
             return;
         };
+        if !agents.read(cx).other_apps() || agents.read(cx).is_pending(Client::Other) {
+            return;
+        }
         match agents.read(cx).setup(Client::Other) {
             Some(setup) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(setup));
                 log!("browser: onboarding MCP config copied");
                 self.later(cx, |state| state.copied = true);
             }
-            None => agents.update(cx, |agents, cx| agents.connect(Client::Other, cx)),
+            None => agents.update(cx, |agents, cx| agents.connect_each(&[Client::Other], cx)),
         }
     }
 
@@ -788,12 +712,18 @@ impl LiveHost {
 }
 
 impl OnboardingHost for LiveHost {
+    fn await_results(&self) -> bool {
+        true
+    }
+
     fn act(&self, action: &OnboardingAction, state: &OnboardingState, cx: &mut App) {
+        if state.import == ImportPhase::Idle || matches!(action, OnboardingAction::Import(_)) {
+            self.cancel_import();
+        }
         self.save(state, matches!(action, OnboardingAction::Finish { .. }), cx);
         match action {
             OnboardingAction::Step(_) => self.watch_agents(cx),
-            OnboardingAction::StartWithoutAccount
-            | OnboardingAction::ChooseBrowser(_)
+            OnboardingAction::ChooseBrowser(_)
             | OnboardingAction::SkipImport
             | OnboardingAction::Surface(_)
             | OnboardingAction::Sidebar(_)
@@ -809,29 +739,39 @@ impl OnboardingHost for LiveHost {
                 self.backend.open_popup(store_page(*vault), cx);
             }
             OnboardingAction::CopyMcpConfig => self.copy_mcp_config(cx),
-            OnboardingAction::McpMode(mode) => self.external_access(*mode, cx),
-            OnboardingAction::SyncSignIn => self.sync_sign_in(cx),
-            OnboardingAction::SelfHostedSync => self.backend.self_hosted_sync(cx),
-            OnboardingAction::Import(browser) => self.import(*browser, cx),
+            OnboardingAction::McpMode(mode) => {
+                if state.mcp {
+                    self.external_access(*mode, cx);
+                }
+            }
+            OnboardingAction::Import(browser) => {
+                if state.importing() && state.browser == *browser {
+                    self.import(*browser, cx);
+                }
+            }
             OnboardingAction::Appearance(appearance) => self
                 .backend
                 .set_appearance(theme_appearance(*appearance), cx),
-            OnboardingAction::Connect(provider) => self.connect(*provider, cx),
-            OnboardingAction::CancelSignIn(provider) => self.cancel_sign_in(*provider, cx),
-            OnboardingAction::InstallCli { mcp, mode, .. } => {
-                self.install_cli(*mcp, cx);
-                self.external_access(*mode, cx);
+            OnboardingAction::Connect(provider) => {
+                self.connect(*provider, state.setup(*provider), cx)
             }
+            OnboardingAction::CancelSignIn(provider) => self.cancel_sign_in(*provider, cx),
+            OnboardingAction::InstallCli { .. } => self.install_cli(cx),
             OnboardingAction::Mcp(on) => {
-                let on = *on;
-                self.with_agents(cx, "local MCP", |agents, cx| agents.set_other_apps(on, cx));
+                let Some(agents) = agents::global(cx) else {
+                    self.later(cx, |state| state.mcp = false);
+                    return;
+                };
+                agents.update(cx, |a, cx| {
+                    if *on {
+                        a.set_others_start(tier_of(state.mcp_mode), cx);
+                    }
+                    a.set_other_apps(*on, cx);
+                });
             }
             OnboardingAction::Telemetry(on) => self.backend.set_telemetry(*on, cx),
             OnboardingAction::MakeDefault => self.backend.make_default_browser(cx),
-            OnboardingAction::Finish { space } => {
-                self.external_access(state.mcp_mode, cx);
-                self.finish(space, state, cx);
-            }
+            OnboardingAction::Finish { space } => self.finish(space, state, cx),
         }
     }
 }
@@ -935,6 +875,7 @@ mod tests {
 
     use super::*;
     use crate::import::sources::Os;
+    use std::time::Duration;
 
     #[derive(Default)]
     struct Recorded {
@@ -955,13 +896,6 @@ mod tests {
         }
         fn make_default_browser(&self, _: &mut App) {
             self.calls.borrow_mut().push("make default".into());
-        }
-        fn sync_sign_in(&self, _: &mut App) -> bool {
-            self.calls.borrow_mut().push("sync sign-in".into());
-            false
-        }
-        fn self_hosted_sync(&self, _: &mut App) {
-            self.calls.borrow_mut().push("self-hosted sync".into());
         }
         fn open_popup(&self, url: &str, _: &mut App) {
             self.calls.borrow_mut().push(format!("popup {url}"));
@@ -1037,22 +971,6 @@ mod tests {
         );
         assert_eq!(link_of(Ready::SignedOut, &Row::Closed, true), Out);
         assert_eq!(link_of(Ready::SignedIn, &Row::SigningOut, false), Out);
-    }
-
-    #[test]
-    fn the_account_maps_to_waiting_and_signed_in() {
-        let mut state = account::State::default();
-        assert_eq!(account_of(&state), Account::Out);
-        state.status = Status::SigningIn;
-        assert_eq!(account_of(&state), Account::Waiting);
-        state.email = "mara@studio.example".into();
-        for status in [Status::On, Status::FirstDevice, Status::NeedsSecret] {
-            state.status = status;
-            assert_eq!(
-                account_of(&state),
-                Account::In("mara@studio.example".into())
-            );
-        }
     }
 
     #[test]
@@ -1208,6 +1126,8 @@ mod tests {
         assert!(!state.telemetry);
         let saved = choices(&state, None, false);
         assert_eq!(saved["telemetry"], false);
+        assert!(saved["vault"].is_null());
+        assert_eq!(saved["local_mcp"], false);
         assert!(
             saved.get("private_window_agents").is_none(),
             "no placebo toggle"
@@ -1240,27 +1160,10 @@ mod tests {
     }
 
     #[test]
-    fn import_holds_short_of_done_until_the_read_ends() {
-        assert_eq!(held_import(ImportPhase::Idle), ImportPhase::Idle);
-        assert_eq!(
-            held_import(ImportPhase::Importing { progress: 0.3 }),
-            ImportPhase::Importing { progress: 0.3 }
-        );
-        assert_eq!(
-            held_import(ImportPhase::Importing { progress: 0.97 }),
-            ImportPhase::Importing { progress: HELD }
-        );
-        assert_eq!(
-            held_import(ImportPhase::Done),
-            ImportPhase::Importing { progress: HELD }
-        );
-    }
-
-    #[test]
     fn choices_follow_each_pick() {
         let mut state = state();
         for action in [
-            OnboardingAction::StartWithoutAccount,
+            OnboardingAction::Step(Step::Browser),
             OnboardingAction::Appearance(Appearance::Dark),
             OnboardingAction::Surface(SurfaceStyle::Solid),
             OnboardingAction::Sidebar(SidebarMode::Expanded),
@@ -1273,7 +1176,7 @@ mod tests {
         }
         state.linked(Provider::Anthropic, Link::In);
         let saved = choices(&state, Some("Chrome"), true);
-        assert_eq!(saved["sync"], "none");
+        assert!(saved.get("sync").is_none());
         assert_eq!(saved["appearance"], Appearance::Dark.label());
         assert_eq!(saved["surface"], surface_label(SurfaceStyle::Solid));
         assert_eq!(saved["sidebar"], SidebarMode::Expanded.label());
@@ -1317,9 +1220,9 @@ mod tests {
     fn each_step_reaches_the_app_and_is_saved(cx: &mut TestAppContext) {
         let file = scratch("steps").join(CHOICES);
         let (view, _, backend, finished, cx) = open(cx, file.clone());
-        act(&view, OnboardingAction::StartWithoutAccount, cx);
+        act(&view, OnboardingAction::Step(Step::Browser), cx);
         assert!(backend.calls.borrow().is_empty(), "no account, no call");
-        assert_eq!(saved(&file)["sync"], "none");
+        assert!(saved(&file).get("sync").is_none());
         act(&view, OnboardingAction::Appearance(Appearance::Dark), cx);
         assert!(view.read_with(cx, |view, _| view.state().dark()));
         act(&view, OnboardingAction::Step(Step::Passwords), cx);
@@ -1345,13 +1248,7 @@ mod tests {
         act(&view, OnboardingAction::Telemetry(true), cx);
         act(&view, OnboardingAction::MakeDefault, cx);
         act(&view, OnboardingAction::Step(Step::Welcome), cx);
-        act(&view, OnboardingAction::SyncSignIn, cx);
-        assert_eq!(
-            view.read_with(cx, |view, _| view.state().account.clone()),
-            Account::Out,
-            "no account here, so it doesn't pretend to wait"
-        );
-        act(&view, OnboardingAction::SelfHostedSync, cx);
+        act(&view, OnboardingAction::Step(Step::Browser), cx);
         assert_eq!(
             *backend.calls.borrow(),
             [
@@ -1359,8 +1256,6 @@ mod tests {
                 format!("popup {}", store_page(Vault::Bitwarden)),
                 "telemetry true".into(),
                 "make default".into(),
-                "sync sign-in".into(),
-                "self-hosted sync".into(),
             ]
         );
         assert_eq!(saved(&file)["telemetry"], true);
@@ -1380,11 +1275,21 @@ mod tests {
         assert_eq!(saved(&file)["first_space"], "Lab");
     }
 
+    fn offer_fixture(view: &Entity<OnboardingView>, host: &LiveHost, cx: &mut VisualTestContext) {
+        let local = local_browsers(&Roots::under(&fixture(), Os::Mac), &nowhere());
+        let found = detected(&local);
+        *host.local.borrow_mut() = local;
+        view.update(cx, |v, cx| {
+            v.update_state(cx, |state| state.detected = found)
+        });
+        act(view, OnboardingAction::Step(Step::Browser), cx);
+    }
+
     #[gpui::test]
     fn import_reads_the_real_profile_then_finishes(cx: &mut TestAppContext) {
         let file = scratch("import").join(CHOICES);
         let (view, host, _, _, cx) = open(cx, file.clone());
-        *host.local.borrow_mut() = local_browsers(&Roots::under(&fixture(), Os::Mac), &nowhere());
+        offer_fixture(&view, &host, cx);
         act(&view, OnboardingAction::Import(Browser::Arc), cx);
         cx.executor().advance_clock(Duration::from_secs(5));
         cx.run_until_parked();
@@ -1405,6 +1310,60 @@ mod tests {
             cx,
         );
         assert_eq!(saved(&file)["imported_from"], "Arc");
+    }
+
+    #[gpui::test]
+    fn changing_the_source_and_skipping_discards_the_previously_read_profile(
+        cx: &mut TestAppContext,
+    ) {
+        let file = scratch("skip-source").join(CHOICES);
+        let (view, host, _, _, cx) = open(cx, file.clone());
+        offer_fixture(&view, &host, cx);
+        act(&view, OnboardingAction::Import(Browser::Arc), cx);
+        assert!(host.imported_tally().is_some());
+        act(&view, OnboardingAction::ChooseBrowser(Browser::Firefox), cx);
+        assert!(host.imported_tally().is_none());
+        act(&view, OnboardingAction::SkipImport, cx);
+        act(
+            &view,
+            OnboardingAction::Finish {
+                space: "Local".into(),
+            },
+            cx,
+        );
+        assert!(saved(&file)["imported_from"].is_null());
+        assert_eq!(saved(&file)["favorites"], json!([]));
+    }
+
+    #[gpui::test]
+    fn skip_while_reading_cannot_repopulate_the_review_or_overwrite_finish(
+        cx: &mut TestAppContext,
+    ) {
+        let file = scratch("skip-reading").join(CHOICES);
+        let (view, host, _, _, cx) = open(cx, file.clone());
+        offer_fixture(&view, &host, cx);
+        view.update(cx, |v, cx| {
+            v.act(OnboardingAction::Import(Browser::Arc), cx);
+            assert!(v.state().importing());
+            v.act(OnboardingAction::SkipImport, cx);
+            v.act(OnboardingAction::NameSpace("New".into()), cx);
+            v.act(
+                OnboardingAction::Finish {
+                    space: "New".into(),
+                },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        assert!(host.imported_tally().is_none());
+        assert_eq!(
+            view.read_with(cx, |v, _| v.state().import),
+            ImportPhase::Idle
+        );
+        let result = saved(&file);
+        assert!(result["imported_from"].is_null());
+        assert_eq!(result["first_space"], "New");
+        assert_eq!(result["finished"], true);
     }
 
     #[gpui::test]

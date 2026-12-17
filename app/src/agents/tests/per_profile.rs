@@ -334,3 +334,23 @@ fn the_old_app_wide_off_limits_moves_into_every_profile_once(cx: &mut TestAppCon
     assert!(fenced(&later, "Profile 3", cx).is_empty());
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[gpui::test]
+fn the_visible_space_can_check_a_site_without_reading_the_window_again(cx: &mut TestAppContext) {
+    let (agents, browser) = two(cx);
+    agents.update(cx, |agents, cx| {
+        agents.fence_tab(130, true, cx);
+        agents.mark_tab_sensitive(140, true, cx);
+    });
+    let _busy = browser.tabs.borrow_mut();
+    agents.read_with(cx, |agents, _| {
+        assert_eq!(agents.site_protections(1, SHOP), Some((true, false)));
+        assert_eq!(agents.site_protections(4, SHOP), Some((false, true)));
+        assert_eq!(
+            agents.site_protections(4, "https://else.example"),
+            Some((false, false))
+        );
+        assert_eq!(agents.site_protections(0, SHOP), None);
+        assert_eq!(agents.site_protections(4, "about:blank"), None);
+    });
+}

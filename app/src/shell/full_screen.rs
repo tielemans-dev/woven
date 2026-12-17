@@ -327,3 +327,45 @@ fn a_page_whose_window_comes_back_first_goes_to_the_card_with_the_resize(cx: &mu
         "the page moved before the window went full screen"
     );
 }
+
+#[gpui::test]
+fn desktop_fullscreen_restores_the_rail_strip_and_extension_panel(cx: &mut TestAppContext) {
+    let (shell, _, cx) = window(cx);
+    for (rail, horizontal) in [(48., false), (260., false), (48., true), (304., true)] {
+        let before = shell.update(cx, |shell, cx| {
+            shell.desktop_layout(horizontal, false, false, true, cx);
+            shell.set_rail_width(rail, false, cx);
+            shell.set_side_panel(
+                Some(crate::shell::SidePanel {
+                    extension: "example".into(),
+                    name: "Side panel".into(),
+                    icon: None,
+                    title: "Reference".into(),
+                    width: 320.,
+                }),
+                cx,
+            );
+            let area = shell.card_frames(WINDOWED);
+            assert_eq!(area.0.left(), px(rail));
+            assert_eq!(area.0.top(), px(shell.toolbar_height()));
+            assert!(area.1.is_some());
+            area
+        });
+        page_goes(true, &shell, cx);
+        window_goes_in_place(true, &shell, cx);
+        shell.update(cx, |shell, _| {
+            assert_eq!(shell.toolbar_height(), 0.);
+            assert_eq!(
+                shell.card_frames(WINDOWED),
+                (Bounds::new(point(px(0.), px(0.)), WINDOWED), None)
+            );
+            assert!(shell.side_panel_page(WINDOWED).is_none());
+        });
+        page_goes(false, &shell, cx);
+        window_goes_in_place(false, &shell, cx);
+        shell.update(cx, |shell, _| {
+            assert_eq!(shell.card_frames(WINDOWED), before);
+            assert!(shell.side_panel_page(WINDOWED).is_some());
+        });
+    }
+}

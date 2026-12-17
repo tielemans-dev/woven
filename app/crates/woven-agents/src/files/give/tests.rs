@@ -97,7 +97,11 @@ fn a_file_outside_the_given_set_is_refused() {
         );
     }
     assert!(!home.uploads().exists());
-    assert!(home.give(Tier::Full, &[outside], false).is_ok());
+    assert_eq!(
+        home.give(Tier::Full, &[outside], false),
+        refused(0, Refused::Guarded)
+    );
+    assert!(!home.uploads().exists());
 }
 
 #[test]
@@ -198,7 +202,7 @@ fn a_missing_file_outside_its_folders_is_refused_as_any_file_there() {
         ("home/Elsewhere/gone.jpg", Tier::Work, Refused::Guarded),
         ("home/Gone/receipt.jpg", Tier::Work, Refused::Guarded),
         ("home/.ssh/gone", Tier::Full, Refused::Never),
-        ("home/Elsewhere/gone.jpg", Tier::Full, Refused::Gone),
+        ("home/Elsewhere/gone.jpg", Tier::Full, Refused::Guarded),
     ] {
         assert_eq!(home.give(tier, &[path], false), refused(0, why), "{path}");
     }

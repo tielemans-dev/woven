@@ -12,25 +12,31 @@ use std::rc::Rc;
 use browser::agents::task::{Card, Dot, TaskAction, Wait};
 use browser::agents::{self, Agents, Step};
 use browser::log;
-use browser::shell::{Command, Shell};
+use browser::shell::Shell;
 use browser::woven2_settings::{self, Ui2Prefs};
 use gpui::{
     AnyWindowHandle, App, Bounds, Entity, TitlebarOptions, WeakEntity, WindowBackgroundAppearance,
     WindowBounds, WindowKind, WindowOptions, point, prelude::*, px, size,
 };
-use woven_ui::settings::Sidebar;
+use woven_ui::settings::{AddressPill, Sidebar, StartMode, TabLayout};
 
 use step::{Front, Steps};
 use woven_ui::{
     ActivityEntry as LogLine, AgentState, AgentSummary as Agent, Answer, Ask, Handover, Move,
-    SheetAction, Snapshot, WovenShell,
+    RailFrame, SheetAction, Snapshot, WovenShell,
 };
 
 use crate::engine::Engine;
 use crate::{ns_view, platform};
 use browser::bc_safe;
 
-pub(crate) use modal::{open_modal, split_field, suggested};
+pub(crate) use modal::history::{history_listed, journal_changed, open_history, recent_visits};
+pub(crate) use modal::reader;
+pub(crate) use modal::search::{forget_search_history, search_history};
+pub(crate) use modal::{
+    close_composer, compose, has_overlay, home_address, home_ask, open_modal, search_tabs,
+    split_field, suggested,
+};
 pub(crate) use peek::peeked_later;
 
 pub(crate) fn peek_note(window: bc_safe::Id, note: Option<gpui::SharedString>, cx: &mut App) {
@@ -38,7 +44,9 @@ pub(crate) fn peek_note(window: bc_safe::Id, note: Option<gpui::SharedString>, c
         pill::peek_note(window, note, cx);
     }
 }
-pub(crate) use pill::{find, find_next, found, open_site_controls};
+#[cfg(target_os = "macos")]
+pub(crate) use pill::find_selection;
+pub(crate) use pill::{dismiss_popover, find, find_next, found, open_site_controls};
 
 struct Live {
     window: bc_safe::Id,
@@ -47,6 +55,7 @@ struct Live {
     engine: Rc<Engine>,
     woven: WeakEntity<WovenShell>,
     sidebar: Option<Sidebar>,
+    drafts: modal::Drafts,
     page_fullscreen: bool,
 }
 
@@ -99,7 +108,15 @@ pub(crate) fn field(
     editing: Option<(u64, gpui::SharedString)>,
     cx: &mut App,
 ) -> bool {
-    field_in(window, editing, woven_ui::field::FieldMode::Search, cx)
+    let ask = editing.is_none()
+        && prefs(cx).start_mode == StartMode::Ask
+        && live(window).is_some_and(|(shell, ..)| !shell.read(cx).private());
+    let mode = if ask {
+        woven_ui::field::FieldMode::Ask
+    } else {
+        woven_ui::field::FieldMode::Search
+    };
+    field_in(window, editing, mode, cx)
 }
 
 pub(crate) fn field_in(
@@ -119,6 +136,12 @@ fn front_window_key() {
     let (_, ui_view) = crate::browser_windows::front();
     if !ui_view.is_null() {
         unsafe { platform::host_activate(ui_view) };
+    }
+}
+
+pub(crate) fn reveal_tab(window: bc_safe::Id, tab: u64, cx: &mut App) {
+    if let Some(woven) = woven_of(window) {
+        woven.update(cx, |woven, cx| woven.reveal_tab(tab, cx));
     }
 }
 
@@ -147,8 +170,19 @@ pub(crate) fn rezoom(cx: &mut App) {
     pill::rezoom(cx)
 }
 
-pub(crate) fn site_read(tab: u64, permissions: &[crate::site_controls::Permission], cx: &mut App) {
-    pill::site_read(tab, pill::SiteRead::of(tab, permissions), cx);
+pub(crate) fn site_read(
+    tab: u64,
+    site: &crate::site_controls::Site,
+    floating: Option<bool>,
+    cx: &mut App,
+) {
+    let mut read = pill::SiteRead::of(tab, &site.permissions);
+    read.system_engine = site.system_engine;
+    read.picture_in_picture = floating;
+    read.blocking = site
+        .ad_blocking
+        .map(|on| (on, std::sync::Arc::from(site.ad_blocked.as_ref())));
+    pill::site_read(tab, read, cx);
 }
 
 fn prefs(cx: &mut App) -> Ui2Prefs {
@@ -165,7 +199,19 @@ fn pin_to(sidebar: Sidebar, kept: Option<Sidebar>, pinned: bool) -> bool {
 }
 
 fn follow_prefs(window: bc_safe::Id, woven: &mut WovenShell, cx: &mut gpui::Context<WovenShell>) {
-    let sidebar = prefs(cx).sidebar;
+    let prefs = prefs(cx);
+    if let Some((shell, ..)) = live(window) {
+        shell.update(cx, |shell, cx| {
+            shell.desktop_layout(
+                prefs.tab_layout == TabLayout::Horizontal,
+                prefs.show_full_url,
+                prefs.address_pill == AddressPill::Smart,
+                prefs.show_capture_menu,
+                cx,
+            )
+        });
+    }
+    let sidebar = prefs.sidebar;
     let kept = LIVE.with_borrow_mut(|all| {
         let live = all.iter_mut().find(|live| live.window == window)?;
         live.sidebar.replace(sidebar)
@@ -176,8 +222,10 @@ fn follow_prefs(window: bc_safe::Id, woven: &mut WovenShell, cx: &mut gpui::Cont
     refresh(window, woven, cx);
 }
 
-pub(crate) fn stage(window: bc_safe::Id, cx: &mut App) {
-    modal::stage(window, cx);
+fn find_space(window: bc_safe::Id, cx: &mut App) {
+    if let Some(woven) = woven_of(window) {
+        woven.update(cx, |woven, cx| woven.find_space(cx));
+    }
 }
 
 pub(crate) fn closed(window: bc_safe::Id) {
@@ -194,13 +242,41 @@ struct Glue {
 }
 
 impl woven_ui::Host for Glue {
-    fn select(&self, tab: u64, cx: &mut App) {
-        browser::navigator::Navigator::select_tab(self.engine.as_ref(), tab, cx);
+    fn profile_badge(
+        &self,
+        space: u64,
+        theme: &woven_ui::tokens::Theme,
+        cx: &App,
+    ) -> Option<(woven_ui::icon::Icon, u32)> {
+        Some(browser::woven2_settings::profiles::space_badge(
+            space, theme, cx,
+        ))
+    }
+    fn preview_space(&self, id: u64, cx: &App) -> Option<Snapshot> {
+        let shell = self.shell.upgrade()?;
+        let shell = shell.read(cx);
+        let mut page = live::preview_space(shell, id, cx)?;
+        if !shell.private() {
+            page.agents = live_agents(id, cx);
+        }
+        Some(with_layout(page, cx.try_global::<Ui2Prefs>()))
     }
 
-    fn place(&self, panel_width: f32, cx: &mut App) {
+    fn select(&self, tab: u64, cx: &mut App) {
         if let Some(shell) = self.shell.upgrade() {
-            place_rail(self.ui_view, &shell, panel_width, cx);
+            shell.update(cx, |shell, cx| shell.activate_sidebar_tab(tab, cx));
+        }
+    }
+
+    fn preview_media(&self, tab: u64, frame: Option<Bounds<gpui::Pixels>>, cx: &mut App) {
+        if let Some(shell) = self.shell.upgrade() {
+            shell.update(cx, |shell, cx| shell.preview_media(tab, frame, cx));
+        }
+    }
+
+    fn place(&self, frame: RailFrame, cx: &mut App) {
+        if let Some(shell) = self.shell.upgrade() {
+            place_rail(self.ui_view, &shell, frame, cx);
         }
     }
 
@@ -210,6 +286,7 @@ impl woven_ui::Host for Glue {
         let engine = self.engine.clone();
         cx.defer(move |cx| {
             if !open_thread(window, &agent, cx)
+                && !agents::global(cx).is_some_and(|a| a.read(cx).explicit_return(&agent))
                 && let Some(tab) = tab
             {
                 browser::navigator::Navigator::select_tab(engine.as_ref(), tab, cx);
@@ -232,6 +309,19 @@ impl woven_ui::Host for Glue {
         }
     }
 
+    fn shortcut(&self, action: &SheetAction, cx: &App) -> Option<String> {
+        use browser::shell::{Command, user_keys};
+        let command = match action {
+            SheetAction::NewTab => Command::NewTab,
+            SheetAction::AdjacentTab(_) => Command::AdjacentTab,
+            SheetAction::PinTab(_) => Command::TogglePin,
+            SheetAction::CopyUrl(_) => Command::CopyUrl,
+            SheetAction::CloseTab(_) => Command::CloseTab,
+            _ => return None,
+        };
+        user_keys(cx).label(command)
+    }
+
     fn sheet(&self, action: SheetAction, cx: &mut App) {
         log!("browser: ui2 sheet {action:?}");
         let Some(shell) = self.shell.upgrade() else {
@@ -243,6 +333,15 @@ impl woven_ui::Host for Glue {
     fn handoff(&self, agent: &str, tab: u64, step: Move, cx: &mut App) {
         log!("browser: ui2 handoff {agent} tab {tab} {step:?}");
         let window = self.window;
+        if step != Move::Stop
+            && agents::global(cx).is_some_and(|a| a.read(cx).explicit_return(agent))
+        {
+            let agent = agent.to_owned();
+            cx.defer(move |cx| {
+                open_thread(window, &agent, cx);
+            });
+            return;
+        }
         match step {
             Move::StepIn => {
                 show_task(agent, cx);
@@ -285,7 +384,8 @@ struct InWindow(bc_safe::Id);
 
 impl Front for InWindow {
     fn selected(&self, cx: &App) -> u64 {
-        live(self.0).map_or(0, |(shell, _, _)| shell.read(cx).selected())
+        let _ = cx;
+        bc_safe::window_selected(self.0)
     }
 
     fn close_overlay(&self, cx: &mut App) {
@@ -327,7 +427,29 @@ fn handed_back(window: bc_safe::Id, tab: u64, cx: &mut App) {
     log!("browser: ui2 handed back tab {tab} to {back:?}");
 }
 
-fn thread_moved(window: bc_safe::Id, moved: Vec<(u64, Move)>, cx: &mut App) {
+fn thread_moved(window: bc_safe::Id, agent: &str, moved: Vec<(u64, Move)>, cx: &mut App) -> bool {
+    if let Some(a) = agents::global(cx)
+        && a.read(cx).explicit_return(agent)
+    {
+        let Some((shell, ..)) = live(window) else {
+            return false;
+        };
+        let home = shell.read(cx).space();
+        for (tab, step) in moved {
+            if step == Move::Stop {
+                continue;
+            }
+            if let Some(control) = a.read(cx).private_tab(agent, home, Some(tab), cx)
+                && (step == Move::StepIn || control.protected())
+                && let Ok(held) = a.update(cx, |a, cx| a.take_tab(&control, home, cx))
+            {
+                modal::leave_for_private_step(window, agent, cx);
+                shell.update(cx, |s, cx| s.show_private_tab(held, cx));
+                return false;
+            }
+        }
+        return false;
+    }
     for (tab, step) in moved {
         match step {
             Move::StepIn => step_in(window, tab, cx),
@@ -335,10 +457,27 @@ fn thread_moved(window: bc_safe::Id, moved: Vec<(u64, Move)>, cx: &mut App) {
             Move::Stop => {}
         }
     }
+    true
 }
 
 pub(crate) fn open_thread(window: bc_safe::Id, agent: &str, cx: &mut App) -> bool {
+    if let Some((shell, ..)) = live(window)
+        && let Some(a) = agents::global(cx)
+        && a.read(cx).explicit_return(agent)
+        && !a.read(cx).task_in_profile(agent, shell.read(cx).space())
+    {
+        return false;
+    }
     show_task(agent, cx);
+    if let Some((shell, ..)) = live(window)
+        && shell.update(cx, |shell, cx| shell.resume_thread(agent, cx))
+    {
+        return true;
+    }
+    task_activity(window, agent, cx)
+}
+
+pub(crate) fn task_activity(window: bc_safe::Id, agent: &str, cx: &mut App) -> bool {
     modal::thread(window, agent, cx)
 }
 
@@ -411,14 +550,24 @@ fn card_agent(card: &Card, agents: &Agents) -> Agent {
                 .ok()
         })
         .map(|since| since.as_secs());
+    let task = agents.task(&card.agent);
     Agent {
         id: card.agent.as_ref().into(),
+        created: task.map(|t| t.started),
+        updated: task.map(|t| t.ended.unwrap_or(t.started)),
+        origin: task
+            .and_then(|t| t.session.as_ref())
+            .map_or_else(Default::default, |s| s.agent.as_str().into()),
+        pinned: task.is_some_and(|t| t.labels.pinned),
+        editable: task.is_some_and(|t| t.session.is_none() && !t.private()),
+        unread: task.is_some_and(|t| t.labels.unread),
         name: card.name.as_ref().into(),
         title: card.title.as_ref().into(),
         running,
         state,
         doing: (card.line.as_ref()).unwrap_or(&card.status).as_ref().into(),
         tab: card.last_tab,
+        awaiting_reply: matches!(card.wait, Wait::Asked),
         ask,
         handover,
         log: log_of(agents, logged_as(agents, &card.agent)),
@@ -432,19 +581,34 @@ fn logged_as<'a>(agents: &'a Agents, key: &'a str) -> &'a str {
         .map_or(key, |session| session.agent.as_str())
 }
 
-fn live_agents(cx: &App) -> Vec<Agent> {
+fn live_agents(space: u64, cx: &App) -> Vec<Agent> {
     let Some(agents) = agents::global(cx) else {
         return Vec::new();
     };
     let agents = agents.read(cx);
-    let cards = agents.shown_cards(cx);
-    let mut live: Vec<Agent> = cards.iter().map(|card| card_agent(card, agents)).collect();
+    let cards: Vec<_> = agents
+        .tasks()
+        .rev()
+        .filter(|t| !t.dismissed && !t.deleted && agents.task_in_profile(&t.agent, space))
+        .map(|t| (agents.card(t, cx), t.temporary_session()))
+        .collect();
+    let mut live: Vec<Agent> = cards
+        .iter()
+        .filter(|(card, temporary)| !temporary || card.dot == Dot::Waiting)
+        .map(|(card, _)| card_agent(card, agents))
+        .collect();
     let outside = (agents.status().into_iter())
-        .filter(|status| !cards.iter().any(|card| card.space == status.space))
+        .filter(|status| {
+            agents
+                .library_profile(status.space)
+                .is_ok_and(|folder| agents.library_profile(space).as_ref() == Ok(&folder))
+                && !cards.iter().any(|(card, _)| card.space == status.space)
+        })
         .map(|status| {
             let held = status.held.first();
             Agent {
                 id: status.agent.as_ref().into(),
+                origin: status.name.as_ref().into(),
                 name: status.name.as_ref().into(),
                 state: match held {
                     Some(_) => AgentState::Handoff,
@@ -471,11 +635,27 @@ fn controls_shown(wanted: bool, hidden: bool, linux: bool) -> bool {
 
 fn snapshot(shell: &Entity<Shell>, engine: &Engine, cx: &App) -> Snapshot {
     let prefs = cx.try_global::<Ui2Prefs>();
-    let snapshot = live::snapshot(shell, engine, live_agents(cx), cx);
+    let agents = if shell.read(cx).private() {
+        Vec::new()
+    } else {
+        live_agents(shell.read(cx).space(), cx)
+    };
+    with_layout(live::snapshot(shell, engine, agents, cx), prefs)
+}
+
+fn with_layout(snapshot: Snapshot, prefs: Option<&Ui2Prefs>) -> Snapshot {
     match prefs {
         Some(prefs) => Snapshot {
             surface: prefs.surface,
             slimming: prefs.sidebar.slimming(),
+            horizontal: prefs.tab_layout == TabLayout::Horizontal,
+            sections: prefs.sections,
+            hide_favorites: !prefs.show_favorites,
+            hide_pins: !prefs.show_pins,
+            new_tab_last: prefs.tab_edge == woven_ui::settings::TabEdge::Last,
+            hide_tasks: !prefs.show_tasks,
+            task_order: prefs.task_order,
+            task_density: prefs.task_density,
             window_buttons: controls_shown(
                 snapshot.window_buttons,
                 prefs.hide_window_buttons,
@@ -487,25 +667,19 @@ fn snapshot(shell: &Entity<Shell>, engine: &Engine, cx: &App) -> Snapshot {
     }
 }
 
-struct Fed {
-    pill: Option<pill::Fed>,
-    stage: Option<(Vec<woven_ui::SpaceSummary>, Vec<Agent>)>,
+fn changed_pill(before: &Snapshot, next: &Snapshot) -> Option<pill::Fed> {
+    Some(pill::Fed::of(next)).filter(|fed| *fed != pill::Fed::of(before))
 }
 
-fn fed(before: &Snapshot, next: &Snapshot) -> Fed {
-    let pill = Some(pill::Fed::of(next)).filter(|fed| *fed != pill::Fed::of(before));
-    let stage = (before.spaces != next.spaces || before.agents != next.agents)
-        .then(|| (next.spaces.clone(), next.agents.clone()));
-    Fed { pill, stage }
-}
-
-fn place_rail(ui_view: *mut c_void, shell: &Entity<Shell>, width: f32, cx: &mut App) {
-    let shown = match shell.read(cx).page_fullscreen() {
-        true => 0.,
-        false => width,
-    };
-    unsafe { platform::host_show_reveal(ui_view, shown.into()) };
-    shell.update(cx, |shell, cx| shell.set_rail_width(width, cx));
+fn place_rail(ui_view: *mut c_void, shell: &Entity<Shell>, frame: RailFrame, cx: &mut App) {
+    if shell.read(cx).page_fullscreen() {
+        unsafe { platform::host_hide_reveal(ui_view) };
+    } else {
+        unsafe { platform::host_show_reveal(ui_view, frame.window_width().into()) };
+    }
+    shell.update(cx, |shell, cx| {
+        shell.set_rail_width(frame.width, frame.animation_width.is_some(), cx)
+    });
 }
 
 fn follow_fullscreen(window: bc_safe::Id, shell: &Entity<Shell>, width: f32, cx: &mut App) {
@@ -515,7 +689,7 @@ fn follow_fullscreen(window: bc_safe::Id, shell: &Entity<Shell>, width: f32, cx:
         (std::mem::replace(&mut live.page_fullscreen, now) != now).then_some(live.ui_view)
     });
     if let Some(ui_view) = ui_view {
-        place_rail(ui_view, shell, width, cx);
+        place_rail(ui_view, shell, RailFrame::at_rest(width), cx);
     }
 }
 
@@ -528,6 +702,7 @@ fn refresh(window: bc_safe::Id, woven: &mut WovenShell, cx: &mut gpui::Context<W
         woven.toggle_rail(cx);
     }
     follow_fullscreen(window, &shell, woven.panel_width(), cx);
+    modal::reflow(window, cx);
     match shell.update(cx, |shell, cx| shell.take_library_section(cx)) {
         Some("downloads") => {
             let shell_for = shell.clone();
@@ -536,12 +711,7 @@ fn refresh(window: bc_safe::Id, woven: &mut WovenShell, cx: &mut gpui::Context<W
         Some("agents") => cx.defer(|cx| {
             crate::settings::woven2::open(Some(woven_ui::settings::SettingsRoom::Providers), cx)
         }),
-        Some("archive") => {
-            let shell_for = shell.clone();
-            cx.defer(move |cx| {
-                shell_for.update(cx, |shell, cx| shell.run(Command::ViewHistory, "ui2", cx))
-            });
-        }
+        Some("archive") => cx.defer(move |cx| open_history(window, true, cx)),
         Some(_) => woven.find_space(cx),
         None => {}
     }
@@ -549,19 +719,11 @@ fn refresh(window: bc_safe::Id, woven: &mut WovenShell, cx: &mut gpui::Context<W
     if *woven.snapshot() == next {
         return;
     }
-    let Fed { pill, stage } = fed(woven.snapshot(), &next);
+    let pill = changed_pill(woven.snapshot(), &next);
     woven.set_snapshot(next, cx);
-    if pill.is_none() && stage.is_none() {
-        return;
+    if let Some(pill) = pill {
+        cx.defer(move |cx| pill::feed(window, &pill, cx));
     }
-    cx.defer(move |cx| {
-        if let Some(pill) = pill {
-            pill::feed(window, &pill, cx);
-        }
-        if let Some((spaces, agents)) = stage {
-            modal::feed(window, spaces, agents, cx);
-        }
-    });
 }
 
 #[cfg(target_os = "macos")]
@@ -614,6 +776,7 @@ pub fn open(
             traffic_light_position: None,
         }),
         kind: WindowKind::PopUp,
+        inactive_frame_interval: None,
         show: false,
         focus: false,
         is_movable: false,
@@ -627,13 +790,31 @@ pub fn open(
         woven_ui::probe::register(opened, "rail", cx);
         browser::over_host::install(opened, ns_view(opened), cx);
         cx.new(|cx| {
+            cx.subscribe(
+                &shell,
+                move |_: &mut WovenShell, _, _: &browser::shell::ViewportChanged, cx| {
+                    modal::reflow(window, cx);
+                },
+            )
+            .detach();
             cx.observe(&shell, move |woven: &mut WovenShell, _, cx| {
                 refresh(window, woven, cx)
             })
             .detach();
-            if let Some(agents) = agents::global(cx) {
-                cx.observe(&agents, move |woven: &mut WovenShell, _, cx| {
-                    refresh(window, woven, cx)
+            let watch = move |cx: &mut gpui::Context<WovenShell>| {
+                if let Some(agents) = agents::global(cx) {
+                    cx.observe(&agents, move |woven: &mut WovenShell, _, cx| {
+                        refresh(window, woven, cx)
+                    })
+                    .detach();
+                }
+            };
+            if agents::global(cx).is_some() {
+                watch(cx);
+            } else {
+                cx.observe_global::<agents::GlobalAgents>(move |woven: &mut WovenShell, cx| {
+                    watch(cx);
+                    refresh(window, woven, cx);
                 })
                 .detach();
             }
@@ -653,7 +834,7 @@ pub fn open(
             cx.observe(&cx.entity(), move |woven: &mut WovenShell, _, cx| {
                 let now = woven.expanded();
                 if by_hand.replace(now) != now {
-                    kept_shell.update(cx, |shell, _| shell.rail_changed(now));
+                    kept_shell.update(cx, |shell, cx| shell.rail_changed(now, cx));
                 }
                 let left = was && !now;
                 was = now;
@@ -690,6 +871,7 @@ pub fn open(
             engine: engine.clone(),
             woven: woven.downgrade(),
             sidebar: None,
+            drafts: Default::default(),
             page_fullscreen,
         });
     });
@@ -703,9 +885,11 @@ pub fn open(
         }
         by_hand.set(woven.expanded());
     });
+    let expanded = woven.read(cx).expanded();
+    shell.update(cx, |shell, cx| shell.rail_ready(expanded, cx));
     let width = woven.read(cx).target_width();
     unsafe { platform::host_add_reveal(ui_view, view, pointer_moved) };
-    place_rail(ui_view, &shell, width, cx);
+    place_rail(ui_view, &shell, RailFrame::at_rest(width), cx);
     let pill = pill::open_pill(window, ui_view, shell.clone(), engine, cx);
     pill::feed(window, &pill::Fed::of(&first), cx);
     if let Some(title) = shell.read(cx).sign_in_title() {
@@ -739,7 +923,7 @@ mod tests {
     }
 
     #[test]
-    fn only_what_changed_is_fed_to_the_pill_and_the_stage() {
+    fn the_pill_only_updates_when_its_contents_change() {
         let before = Snapshot {
             selected: 1,
             tabs: vec![woven_ui::TabInfo {
@@ -759,16 +943,14 @@ mod tests {
             }],
             ..before.clone()
         };
-        let quiet = fed(&before, &folded);
-        assert!(quiet.pill.is_none() && quiet.stage.is_none());
+        assert!(changed_pill(&before, &folded).is_none());
         let mut renamed = before.clone();
         renamed.tabs[0].title = "Spec".into();
-        assert!(fed(&before, &renamed).pill.is_some(), "the title moved");
+        assert!(changed_pill(&before, &renamed).is_some(), "the title moved");
         let spaced = Snapshot {
             spaces: vec![woven_ui::SpaceSummary::named(1, "Home")],
             ..before.clone()
         };
-        let stage = fed(&before, &spaced);
-        assert!(stage.pill.is_none() && stage.stage.is_some());
+        assert!(changed_pill(&before, &spaced).is_none());
     }
 }

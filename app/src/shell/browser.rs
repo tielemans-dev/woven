@@ -24,7 +24,6 @@ pub trait Browser {
     );
     fn move_folder_to_space(&self, folder: u64, space: u64, cx: &mut App);
     fn warn_moving_profiles(&self, cx: &mut App) -> bool;
-    fn set_warn_moving_profiles(&self, warn: bool, cx: &mut App);
     fn set_pinned(&self, tab: u64, pinned: bool, cx: &mut App);
     fn move_to_favorites(&self, tab: u64, index: usize, cx: &mut App);
     fn move_split_to_favorites(&self, tab: u64, index: usize, cx: &mut App);
@@ -63,6 +62,16 @@ pub trait Browser {
     fn set_split_shares(&self, tab: u64, shares: Option<&[f64]>, cx: &mut App);
     fn set_split_expanded(&self, tab: u64, expanded: bool, cx: &mut App);
     fn split_with(&self, tab: u64, with: u64, left: bool, cx: &mut App);
+    fn supports_mixed_splits(&self) -> bool {
+        false
+    }
+    fn set_split_layout(&self, _tab: u64, _layout: &str, _cx: &mut App) {}
+    fn split_beside(&self, tab: u64, with: u64, before: bool, stacked: bool, cx: &mut App) {
+        self.split_with(tab, with, before, cx);
+        if stacked {
+            self.set_split_stacked(with, true, cx);
+        }
+    }
     fn open_split_at(&self, url: &str, with: u64, left: bool, stacked: bool, cx: &mut App);
     fn show_drop_targets(&self, shown: bool, cx: &mut App);
     fn pointer(&self, cx: &mut App) -> Option<Point<Pixels>>;
@@ -74,6 +83,19 @@ pub trait Browser {
     }
     fn fetch_recent(&self, _tab: u64, _cx: &mut App) {}
     fn set_muted(&self, tab: u64, muted: bool, cx: &mut App);
+    fn supports_task_tiles(&self) -> bool {
+        false
+    }
+    fn show_task_tile(
+        &self,
+        _tab: u64,
+        _at: Bounds<Pixels>,
+        _radius: f32,
+        _window: &gpui::Window,
+    ) -> bool {
+        false
+    }
+    fn end_task_tile(&self, _tab: u64) {}
     fn share_instead(&self, tab: u64, cx: &mut App);
     fn media(&self, tab: u64, action: MediaAction, cx: &mut App);
     fn show_video(&self, tab: u64, frame: Option<Bounds<Pixels>>, corner_radius: f32, cx: &mut App);
@@ -122,7 +144,7 @@ pub trait Browser {
     fn redo_remove_suggestion(&self, removal: u64, cx: &mut App) -> bool;
     fn restore_archived(&self, archived: u64, cx: &mut App);
     fn remove_archived(&self, archived: u64, cx: &mut App) -> u64;
-    fn clear_archive(&self, cx: &mut App) -> u64;
+    fn clear_profile_archive(&self, profile: u64, cx: &mut App) -> Option<u64>;
     fn list_history(
         &self,
         _profile: u64,
@@ -141,8 +163,8 @@ pub trait Browser {
         _begin: i64,
         _end: i64,
         _cx: &mut App,
-    ) -> bool {
-        false
+    ) -> u64 {
+        0
     }
     fn clear_history(&self, _profile: u64, _begin: i64, _end: i64, _cx: &mut App) -> u64 {
         0
@@ -344,6 +366,9 @@ pub trait Browser {
         self.focus_ui(cx)
     }
     fn focus_page(&self, cx: &mut App);
+    fn focus_selected_page(&self, _tab: u64, cx: &mut App) {
+        self.focus_page(cx);
+    }
     fn focus_page_end(&self, last: bool, cx: &mut App);
     fn lay_out_page(&self, frame: Bounds<Pixels>, radius: f32, cx: &mut App);
     fn lay_out_page_input(
@@ -529,6 +554,9 @@ pub trait Browser {
         field: Option<Bounds<Pixels>>,
         cx: &mut App,
     );
+    fn home_address(&self, cx: &mut App) {
+        self.command_bar(None, Vec::new(), Vec::new(), None, cx);
+    }
     fn command_bar_in(
         &self,
         editing: Option<(u64, SharedString)>,
@@ -572,6 +600,13 @@ pub trait Browser {
         _ = (tab, cx);
         false
     }
+    fn compose_task(&self, _composer: gpui::Entity<super::ask::Composer>, cx: &mut App) {
+        self.ask_field(cx);
+    }
+    fn close_composer(&self, _focus_page: bool, _cx: &mut App) {}
+    fn float_mini(&self, _window: &gpui::Window) {}
+    fn task_details(&self, _agent: String, _cx: &mut App) {}
+    fn task_log(&self, _agent: String, _cx: &mut App) {}
     fn ask_field(&self, cx: &mut App) {
         _ = cx;
     }
@@ -579,11 +614,22 @@ pub trait Browser {
         _ = cx;
         false
     }
+    fn reveal_woven_tab(&self, _tab: u64, _cx: &mut App) {}
     fn woven_active(&self) -> bool {
         false
     }
     fn woven_sidebar_visible(&self, cx: &App) -> bool {
         _ = cx;
+        false
+    }
+    fn open_reader(
+        &self,
+        _page: super::quick::SelectionPage,
+        _translation: Option<super::quick::SelectedTranslation>,
+        _cx: &mut App,
+    ) {
+    }
+    fn open_history_panel(&self, _archive: bool, _cx: &mut App) -> bool {
         false
     }
     fn open_downloads(&self, cx: &mut App) -> bool {
@@ -611,12 +657,31 @@ pub trait Browser {
         extensions: Vec<crate::site_controls::Extension>,
         cx: &mut App,
     );
+    fn selected_text(&self) -> Option<String> {
+        None
+    }
+    fn menu_selection(&self, _tab: u64) -> Option<String> {
+        self.selected_text()
+    }
+    fn recognize_text(&self) -> super::quick::Recognize {
+        |_, _| None
+    }
+    fn lasso(
+        &self,
+        _tab: u64,
+        _frame: Bounds<Pixels>,
+        _radius: f32,
+        _region: super::quick::Region,
+        _look: crate::menu::Look,
+        _cx: &mut App,
+    ) {
+    }
     fn capture(
         &self,
         tab: u64,
         frame: Bounds<Pixels>,
         radius: f32,
-        full_page: bool,
+        whole: Option<crate::capture::Whole>,
         press: Option<Point<Pixels>>,
         library: bool,
         look: crate::menu::Look,
@@ -639,10 +704,20 @@ pub trait Browser {
         0
     }
     fn settings(&self, cx: &mut App);
+    fn context_settings(&self, cx: &mut App) {
+        self.settings(cx);
+    }
+    fn vault_settings(&self, cx: &mut App) {
+        self.settings(cx);
+    }
     fn off_limits(&self, _cx: &mut App) {}
     fn agents_settings(&self, _cx: &mut App) {}
+    fn task_defaults(&self, cx: &mut App) {
+        self.agents_settings(cx);
+    }
     fn shortcuts(&self, cx: &mut App);
     fn about(&self, cx: &mut App);
+    fn diagnostics(&self, cx: &mut App);
     fn updates(&self) -> bool {
         false
     }
@@ -699,6 +774,12 @@ pub trait Browser {
     fn set_setting(&self, _space: u64, _setting: Setting, _on: bool, _cx: &mut App) {}
     fn set_archive_after(&self, _space: u64, _seconds: f64, _cx: &mut App) {}
     fn new_private_window(&self, cx: &mut App);
+    fn temporary_sign_in(&self, _tab: u64, _site: String, _cx: &mut App) {}
+    fn temporary_session(&self) -> bool {
+        false
+    }
+    fn temporary_input(&self) {}
+    fn end_temporary_session(&self, _cx: &mut App) {}
     fn new_blank_window(&self, cx: &mut App);
     fn move_out_of_blank(&self, tab: u64, space: u64, cx: &mut App);
     fn close_window(&self, cx: &mut App);
@@ -720,6 +801,7 @@ pub trait Browser {
     fn tab_window(&self, _tab: u64) -> u64 {
         0
     }
+    fn tab_exists(&self, tab: u64) -> bool;
     fn windows(&self) -> Vec<OpenWindow> {
         Vec::new()
     }
@@ -841,6 +923,7 @@ pub enum Trouble {
 pub struct Split {
     pub tabs: Vec<u64>,
     pub stacked: bool,
+    pub layout: SharedString,
     pub shares: Vec<f64>,
     pub expanded: u64,
     pub name: SharedString,

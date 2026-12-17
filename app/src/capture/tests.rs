@@ -5,10 +5,26 @@ use std::{
 
 use gpui::{Modifiers, TestAppContext, VisualTestContext};
 
+use super::review::{fit, room, scale_of};
 use super::*;
 use crate::tokens::menu::{OVERLAP, SUBMENU_REST};
 
 const TAB: u64 = 7;
+
+#[test]
+fn lasso_uses_only_pixels_inside_the_selected_preview() {
+    let mut image = RgbaImage::from_pixel(8, 4, image::Rgba([5, 12, 99, 255]));
+    image.put_pixel(3, 0, image::Rgba([120, 30, 1, 255]));
+    image.put_pixel(3, 1, image::Rgba([5, 45, 2, 255]));
+    let frozen = RenderImage::new(vec![Frame::new(image)]);
+    let frame = Bounds::new(point(px(246.), px(43.)), size(px(4.), px(2.)));
+    let chosen = Bounds::new(point(px(1.25), px(0.)), size(px(1.), px(1.)));
+    let png = crop_selection(&frozen, frame, chosen).unwrap();
+    let result = image::load_from_memory(&png).unwrap().into_rgba8();
+    assert_eq!(result.dimensions(), (1, 2));
+    assert_eq!(result.into_raw(), [1, 30, 120, 255, 2, 45, 5, 255]);
+    assert!(crop_selection(&frozen, frame, Bounds::default()).is_none());
+}
 
 #[derive(Default)]
 struct Recorder(RefCell<Vec<String>>, RefCell<Option<Vec<u8>>>, Cell<bool>);
@@ -915,4 +931,336 @@ fn new_board_makes_a_board_of_the_capture(cx: &mut TestAppContext) {
     mode.answer(&id, true);
     assert!(!mode.toast_shows("Added to Board"));
     assert!(!mode.toast_shows(&no_room("Board")));
+}
+
+fn sized(width: u32, height: u32) -> Vec<u8> {
+    let mut png = Vec::new();
+    RgbaImage::from_pixel(width, height, image::Rgba([10, 20, 200, 255]))
+        .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    png
+}
+
+const PAGE: (f32, f32) = (800., 600.);
+
+fn place() -> Place {
+    Place {
+        frame: rect(0., 0., PAGE.0, PAGE.1),
+        radius: 8.,
+        look: Look::dark(),
+    }
+}
+
+impl Mode {
+    fn review(&mut self, whole: Whole) {
+        self.cx.cx.update(|cx| review(TAB, whole, place(), cx));
+        self.cx.run_until_parked();
+    }
+
+    fn reviewing(&mut self) -> Option<(Whole, bool, Option<review::Choice>)> {
+        let window = self.window;
+        let state = |capture: &mut Capture| {
+            (capture.review.as_ref()).map(|r| (r.whole, r.taken.is_some(), r.lit))
+        };
+        self.cx
+            .cx
+            .update(|cx| window.update(cx, |capture, _, _| state(capture)))
+            .unwrap()
+    }
+
+    fn mark(&mut self, id: &str) -> woven_ui::probe::Mark {
+        self.cx.run_until_parked();
+        let window = self.window;
+        self.cx
+            .cx
+            .update(|cx| window.update(cx, |_, window, _| window.refresh()).ok());
+        self.cx.run_until_parked();
+        (woven_ui::probe::marks().into_iter())
+            .find(|mark| mark.id == id && mark.role == "capture")
+            .unwrap_or_else(|| panic!("no {id} probe"))
+    }
+}
+
+#[test]
+fn a_review_fits_the_same_page_alike_at_either_scale() {
+    let page = room(size(px(PAGE.0), px(PAGE.1)));
+    let frame = rect(0., 0., PAGE.0, PAGE.1);
+    let one = fit((800, 600), scale_of((800, 600), frame), page).unwrap();
+    let two = fit((1600, 1200), scale_of((1600, 1200), frame), page).unwrap();
+    assert_eq!(one.0, two.0, "the scales show the page in different places");
+    let shown = one.0.size;
+    let (width, height) = (f32::from(shown.width), f32::from(shown.height));
+    assert!(
+        (width / height - 800. / 600.).abs() < 0.01,
+        "{width}x{height}"
+    );
+    assert!(page.contains(&one.0.origin) && one.0.right() <= page.right());
+    assert!(one.0.bottom() <= page.bottom());
+    assert_eq!(one.1, (width.round() as u32, height.round() as u32));
+    assert_eq!(
+        two.1,
+        ((width * 2.).round() as u32, (height * 2.).round() as u32)
+    );
+}
+
+#[test]
+fn a_review_never_blows_up_a_small_picture_and_keeps_a_tall_one_whole() {
+    let page = room(size(px(PAGE.0), px(PAGE.1)));
+    let frame = rect(0., 0., PAGE.0, PAGE.1);
+    let (shown, texture) = fit((100, 50), 2., page).unwrap();
+    assert_eq!(shown.size, size(px(50.), px(25.)));
+    assert_eq!(texture, (100, 50));
+    let tall = (1600, 24_000);
+    let (shown, texture) = fit(tall, scale_of(tall, frame), page).unwrap();
+    assert_eq!(shown.size.height, page.size.height);
+    let ratio = f32::from(shown.size.width) / f32::from(shown.size.height);
+    assert!((ratio - 1600. / 24_000.).abs() < 0.001);
+    assert!(texture.1 <= 2 * f32::from(page.size.height).ceil() as u32);
+    assert!(fit((0, 10), 1., page).is_none());
+    assert!(fit((10, 10), 1., room(size(px(40.), px(40.)))).is_none());
+}
+
+#[test]
+fn a_reviews_preview_is_the_picture_scaled_and_the_picture_is_untouched() {
+    let png = sized(1600, 1200);
+    let frame = rect(0., 0., PAGE.0, PAGE.1);
+    let prepared = review::prepare(&png, frame).unwrap();
+    let (_, texture) = fit((1600, 1200), 2., room(frame.size)).unwrap();
+    assert_eq!(prepared.pixels, (1600, 1200));
+    let preview = prepared.preview.expect("no preview");
+    let at = preview.size(0);
+    assert_eq!((at.width.0 as u32, at.height.0 as u32), texture);
+    assert_eq!(
+        preview.as_bytes(0).unwrap()[..4],
+        [200, 20, 10, 255],
+        "not BGRA"
+    );
+    assert!(review::prepare(b"not a png", frame).is_none());
+}
+
+#[gpui::test]
+fn the_visible_page_is_reviewed_before_copy(cx: &mut TestAppContext) {
+    let mut mode = Mode::new(cx);
+    mode.review(Whole::Visible);
+    assert_eq!(mode.calls(), [format!("capture {TAB} 1 view")]);
+    assert_eq!(mode.reviewing(), Some((Whole::Visible, false, None)));
+    let png = sized(1600, 1200);
+    mode.captured_as(1, png.clone());
+    assert_eq!(mode.calls(), ["show 0 0 800 600", "camera false"]);
+    assert_eq!(mode.reviewing(), Some((Whole::Visible, true, None)));
+    assert!(mode.host.1.take().is_none(), "the review copied by itself");
+    mode.keys("cmd-c");
+    assert_eq!(
+        mode.calls(),
+        [
+            "hide".to_string(),
+            format!("end {TAB}"),
+            format!("copy {}", png.len())
+        ]
+    );
+    assert_eq!(
+        mode.host.1.take(),
+        Some(png),
+        "the copy isn't the picture taken"
+    );
+    assert!(mode.toast_shows(COPIED));
+    assert_eq!(mode.reviewing(), None);
+}
+
+#[gpui::test]
+fn the_full_page_is_reviewed_and_saved_not_copied(cx: &mut TestAppContext) {
+    let mut mode = Mode::new(cx);
+    mode.review(Whole::FullPage);
+    assert_eq!(mode.calls(), [format!("capture {TAB} 1 full page")]);
+    assert!(mode.toast_shows("Capture in Progress"));
+    let png = sized(1600, 9000);
+    mode.captured_as(1, png.clone());
+    assert!(!mode.toast_shows("Capture in Progress"));
+    assert_eq!(mode.calls(), ["show 0 0 800 600", "camera false"]);
+    mode.keys("right right");
+    assert_eq!(
+        mode.reviewing(),
+        Some((Whole::FullPage, true, Some(review::Choice::Save)))
+    );
+    mode.keys("enter");
+    assert_eq!(
+        mode.calls(),
+        [
+            "hide".to_string(),
+            format!("end {TAB}"),
+            format!("save {}", png.len())
+        ]
+    );
+    assert!(mode.host.1.take().is_none(), "Save copied");
+}
+
+#[gpui::test]
+fn cancel_and_escape_leave_a_review_with_nothing_copied(cx: &mut TestAppContext) {
+    let mut mode = Mode::new(cx);
+    mode.review(Whole::Visible);
+    mode.captured_as(1, sized(800, 600));
+    mode.calls();
+    mode.keys("escape");
+    assert_eq!(mode.calls(), ["hide".to_string(), format!("end {TAB}")]);
+    assert_eq!(mode.reviewing(), None);
+
+    mode.review(Whole::Visible);
+    mode.captured_as(2, sized(800, 600));
+    mode.calls();
+    mode.keys("left enter");
+    assert_eq!(mode.calls(), ["hide".to_string(), format!("end {TAB}")]);
+
+    mode.review(Whole::Visible);
+    mode.review(Whole::Visible);
+    assert_eq!(
+        mode.calls(),
+        [format!("capture {TAB} 3 view"), format!("end {TAB}")]
+    );
+    mode.captured_as(3, sized(800, 600));
+    assert!(mode.calls().is_empty(), "a review toggled off came back");
+    assert!(mode.host.1.take().is_none());
+}
+
+#[gpui::test]
+fn a_stale_or_closed_tab_drops_its_review_quietly(cx: &mut TestAppContext) {
+    let mut mode = Mode::new(cx);
+    mode.review(Whole::FullPage);
+    mode.calls();
+    mode.cx.cx.update(|cx| stale(TAB + 1, cx));
+    assert_eq!(mode.reviewing().map(|r| r.0), Some(Whole::FullPage));
+    mode.cx.cx.update(|cx| stale(TAB, cx));
+    mode.cx.run_until_parked();
+    assert_eq!(mode.calls(), [format!("end {TAB}")]);
+    assert!(!mode.toast_shows("Capture in Progress"));
+    mode.captured_as(1, sized(800, 600));
+    assert!(mode.calls().is_empty(), "a stale picture was shown");
+
+    mode.review(Whole::Visible);
+    mode.captured_as(2, sized(800, 600));
+    mode.calls();
+    mode.cx.cx.update(|cx| tab_closed(TAB, cx));
+    mode.cx.run_until_parked();
+    assert_eq!(mode.calls(), ["hide".to_string(), format!("end {TAB}")]);
+    mode.keys("cmd-c");
+    assert!(mode.calls().is_empty());
+    assert!(mode.host.1.take().is_none());
+
+    mode.start();
+    mode.captured(3);
+    mode.calls();
+    mode.cx.cx.update(|cx| stale(TAB, cx));
+    mode.cx.run_until_parked();
+    assert_eq!(mode.calls(), ["hide".to_string(), format!("end {TAB}")]);
+}
+
+#[gpui::test]
+fn retake_takes_the_page_again_and_waits_for_it(cx: &mut TestAppContext) {
+    let mut mode = Mode::new(cx);
+    mode.review(Whole::Visible);
+    mode.captured_as(1, sized(800, 600));
+    mode.calls();
+    mode.keys("right right right enter");
+    assert_eq!(mode.calls(), [format!("capture {TAB} 2 view")]);
+    mode.keys("cmd-c");
+    assert!(
+        mode.calls().is_empty(),
+        "the old picture was copied while retaking"
+    );
+    mode.captured_as(1, sized(800, 600));
+    assert!(mode.calls().is_empty());
+    let again = sized(1600, 1200);
+    mode.captured_as(2, again.clone());
+    assert!(
+        mode.calls().is_empty(),
+        "the retake showed the window again"
+    );
+    mode.keys("cmd-c");
+    assert_eq!(mode.calls()[2], format!("copy {}", again.len()));
+    assert_eq!(mode.host.1.take(), Some(again));
+}
+
+#[gpui::test]
+fn a_review_starts_and_ends_capture_mode_by_turns(cx: &mut TestAppContext) {
+    let mut mode = Mode::shown(cx);
+    mode.review(Whole::Visible);
+    assert_eq!(
+        mode.calls(),
+        [
+            "hide".to_string(),
+            format!("end {TAB}"),
+            format!("capture {TAB} 2 view")
+        ]
+    );
+    mode.captured_as(2, sized(800, 600));
+    mode.calls();
+    mode.start();
+    assert_eq!(
+        mode.calls(),
+        [
+            "hide".to_string(),
+            format!("end {TAB}"),
+            format!("capture {TAB} 3 view"),
+            format!("read boards {TAB}"),
+        ]
+    );
+    assert_eq!(mode.reviewing(), None);
+}
+
+#[gpui::test]
+fn an_unavailable_thumbnail_explains_the_choices_without_copying(cx: &mut TestAppContext) {
+    woven_ui::probe::enable();
+    let mut mode = Mode::new(cx);
+    mode.review(Whole::FullPage);
+    let mut png = sized(150, 1000);
+    png.truncate(png.len() / 2);
+    mode.captured_as(1, png);
+    assert!(
+        mode.mark("capture-review-unavailable")
+            .label
+            .contains("Retake")
+    );
+    assert!(mode.host.1.take().is_none());
+    mode.keys("escape");
+    assert_eq!(mode.reviewing(), None);
+    assert!(mode.host.1.take().is_none());
+}
+
+#[gpui::test]
+fn the_reviews_probes_show_where_it_is_at_either_scale(cx: &mut TestAppContext) {
+    woven_ui::probe::enable();
+    let mut mode = Mode::new(cx);
+    mode.review(Whole::Visible);
+    mode.captured_as(1, sized(800, 600));
+    let one = mode.mark("capture-review-picture");
+    assert_eq!(one.label, "visible 800x600");
+    mode.keys("escape");
+    mode.review(Whole::Visible);
+    mode.captured_as(2, sized(1600, 1200));
+    let two = mode.mark("capture-review-picture");
+    assert_eq!(two.label, "visible 1600x1200");
+    assert_eq!(one.bounds, two.bounds);
+    assert_eq!(mode.mark("capture-review").label, "visible");
+    for choice in review::Choice::ALL {
+        let id = format!("capture-review-{}", choice.name());
+        assert!(mode.mark(&id).bounds.size.width > px(0.), "{id}");
+    }
+    mode.calls();
+    let (x, y) = mode.mark("capture-review-copy").center();
+    mode.click_at((x, y));
+    assert_eq!(mode.calls()[2], format!("copy {}", sized(1600, 1200).len()));
+
+    mode.review(Whole::Visible);
+    mode.captured_as(3, sized(800, 600));
+    mode.calls();
+    let (x, y) = mode.mark("capture-review-picture").center();
+    mode.click_at((x, y));
+    assert!(mode.calls().is_empty(), "a press on the picture left");
+    mode.click_at((2., 2.));
+    assert_eq!(mode.calls(), ["hide".to_string(), format!("end {TAB}")]);
+    assert!(
+        mode.host
+            .1
+            .take()
+            .is_some_and(|png| png == sized(1600, 1200))
+    );
 }

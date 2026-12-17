@@ -235,7 +235,6 @@ impl Shell {
             Box::new(move |cx| {
                 shell
                     .update(cx, |shell, cx| {
-                        shell.browser.set_warn_moving_profiles(false, cx);
                         shell.browser.open_in_main_window(tab, space, cx);
                     })
                     .ok();

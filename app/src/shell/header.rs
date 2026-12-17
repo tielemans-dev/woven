@@ -235,6 +235,23 @@ impl Shell {
         self.browser.open_page(&url, cx);
     }
 
+    pub fn switch_profile(&mut self, profile: u64, cx: &mut Context<Self>) {
+        let Some(current) = self.personal_profile() else {
+            return;
+        };
+        if self.one_space()
+            || current == profile
+            || !self.profiles.iter().any(|(id, _)| *id == profile)
+        {
+            return;
+        }
+        if let Some(space) = self.users_space_in(profile) {
+            self.show_space(space, cx);
+        } else {
+            self.new_space_in_profile(profile, cx);
+        }
+    }
+
     pub fn new_space_in_profile(&mut self, profile: u64, cx: &mut Context<Self>) {
         self.new_space_from(None, Some(profile), cx);
     }

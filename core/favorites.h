@@ -50,6 +50,7 @@ class Favorites {
   static void Separate(bc_id tab);
   static bool MoveInSplit(bc_id tab, size_t index);
   static bool SetStacked(bc_id tab, bool stacked);
+  static bool SetSplitLayout(bc_id tab, std::string layout);
   static bool SetShares(bc_id tab, std::vector<double> shares);
   static bool SetExpanded(bc_id tab, bool expanded);
   static void AddSplit(SplitView split, const std::vector<GURL>& urls, size_t index, bc_id space);

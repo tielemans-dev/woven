@@ -58,7 +58,7 @@ gfx::Rect FirstMiniPlayerPlace(const gfx::Size& size,
                                const std::optional<gfx::Rect>& left,
                                const gfx::Rect& work_area) {
   gfx::Rect placed(size);
-  if (!left) {
+  if (!left || !left->Intersects(work_area)) {
     placed.set_origin(gfx::Point(work_area.right() - kMiniPlayerInset - size.width(),
                                  work_area.y() + kMiniPlayerInset));
   } else {

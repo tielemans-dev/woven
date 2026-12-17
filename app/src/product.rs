@@ -4,6 +4,17 @@ use crate::palette::Palette;
 use crate::tokens::mark::{GHOST, INK, LARGE_FROM, REVEAL, SMALL_BELOW};
 
 pub const PRODUCT: &str = env!("PRODUCT_NAME");
+pub const ASK: &str = concat!("Ask ", env!("PRODUCT_TITLE"));
+pub const MINI: &str = concat!(env!("PRODUCT_TITLE"), " Mini");
+pub const VAULT: &str = concat!(env!("PRODUCT_TITLE"), " Vault");
+
+pub(crate) mod format_id {
+    pub const LIBRARY: &str = "woven.library.transfer.v1";
+    pub const MODELS: &str = "woven.models.transfer.v1";
+    pub const VAULT: &str = "woven.vault.portable.v1";
+    pub const JOB: &str = "woven-job-v1";
+    pub const EVENT: &str = "woven-event-v1";
+}
 
 const SMALL: &str = "brand/knot-16.svg";
 const MIDDLE: &str = "brand/knot-32.svg";

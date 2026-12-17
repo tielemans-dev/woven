@@ -186,13 +186,12 @@ pub fn changed(tab: u64, offer: Option<Offer>, cx: &mut App) {
     match &offer {
         Some(offer) => match offer.kind {
             Kind::Save | Kind::Update => log!(
-                "browser: offer {tab} {} {} {}",
+                "browser: offer {tab} {} {}",
                 if offer.kind == Kind::Save {
                     "save"
                 } else {
                     "update"
                 },
-                offer.username,
                 offer.usernames.len()
             ),
             Kind::Address | Kind::Card => log!(
@@ -311,7 +310,7 @@ impl OfferPrompt {
             return;
         }
         let username = self.input.read(cx).text().to_string();
-        log!("browser: offer {tab} answered {answer:?} {username}");
+        log!("browser: offer {tab} answered {answer:?}");
         self.host.answer(tab, answer, &username);
         self.host.hide();
         cx.notify();

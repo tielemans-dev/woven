@@ -21,7 +21,6 @@ pub enum Icon {
     Globe,
     Download,
     History,
-    Stage,
     Settings,
     Mic,
     MicOff,
@@ -29,6 +28,9 @@ pub enum Icon {
     Zoom,
     ChevronDown,
     ChevronRight,
+    ChevronLeft,
+    Compose,
+    Reload,
     ArrowUp,
     ArrowDown,
     Close,
@@ -37,14 +39,20 @@ pub enum Icon {
     Sidebar,
     Copy,
     Pin,
+    Bookmark,
     Folder,
     Play,
     Pause,
+    Previous,
+    Next,
+    PictureInPicture,
+    Volume,
+    VolumeOff,
+    Minus,
     Plus,
     More,
     Agent,
     Puzzle,
-    Spaces,
     Keyboard,
     Link,
     Sync,
@@ -60,7 +68,7 @@ pub enum Icon {
 const C: [f32; 2] = [8., 8.];
 
 impl Icon {
-    pub const ALL: [Icon; 42] = [
+    pub const ALL: [Icon; 50] = [
         Icon::Search,
         Icon::Ask,
         Icon::Tune,
@@ -69,7 +77,6 @@ impl Icon {
         Icon::Globe,
         Icon::Download,
         Icon::History,
-        Icon::Stage,
         Icon::Settings,
         Icon::Mic,
         Icon::MicOff,
@@ -77,6 +84,9 @@ impl Icon {
         Icon::Zoom,
         Icon::ChevronDown,
         Icon::ChevronRight,
+        Icon::ChevronLeft,
+        Icon::Compose,
+        Icon::Reload,
         Icon::ArrowUp,
         Icon::ArrowDown,
         Icon::Close,
@@ -85,14 +95,20 @@ impl Icon {
         Icon::Sidebar,
         Icon::Copy,
         Icon::Pin,
+        Icon::Bookmark,
         Icon::Folder,
         Icon::Play,
         Icon::Pause,
+        Icon::Previous,
+        Icon::Next,
+        Icon::PictureInPicture,
+        Icon::Volume,
+        Icon::VolumeOff,
+        Icon::Minus,
         Icon::Plus,
         Icon::More,
         Icon::Agent,
         Icon::Puzzle,
-        Icon::Spaces,
         Icon::Keyboard,
         Icon::Link,
         Icon::Sync,
@@ -161,11 +177,6 @@ impl Icon {
                 Ring(C, 6.),
                 Poly(&[[8., 4.5], [8., 8.], [10.6, 9.6]], false),
             ],
-            Icon::Stage => &[
-                Poly(&[[5., 4.], [11., 4.], [11., 12.], [5., 12.]], true),
-                Line([2.5, 5.5], [2.5, 10.5]),
-                Line([13.5, 5.5], [13.5, 10.5]),
-            ],
             Icon::Settings => &[
                 Ring(C, 2.3),
                 Ring(C, 5.3),
@@ -204,6 +215,46 @@ impl Icon {
                 Line([7., 5.], [7., 9.]),
             ],
             Icon::ChevronDown => &[Poly(&[[4., 6.], [8., 10.], [12., 6.]], false)],
+            Icon::ChevronLeft => &[Poly(&[[10., 4.], [6., 8.], [10., 12.]], false)],
+            Icon::Compose => &[
+                Poly(
+                    &[
+                        [8., 2.5],
+                        [3.5, 2.5],
+                        [2., 4.],
+                        [2., 12.5],
+                        [3.5, 14.],
+                        [12., 14.],
+                        [13.5, 12.5],
+                        [13.5, 8.],
+                    ],
+                    false,
+                ),
+                Poly(
+                    &[[6., 10.], [6.6, 7.7], [12.4, 1.9], [14.1, 3.6], [8.3, 9.4]],
+                    true,
+                ),
+            ],
+            Icon::Reload => &[
+                Poly(
+                    &[
+                        [13., 7.],
+                        [12., 4.7],
+                        [10., 3.3],
+                        [7.6, 3.],
+                        [5., 3.7],
+                        [3.3, 5.3],
+                        [2.6, 7.6],
+                        [3., 10.],
+                        [4.6, 12.1],
+                        [6.8, 13.],
+                        [9.3, 13.],
+                        [11.6, 11.6],
+                    ],
+                    false,
+                ),
+                Poly(&[[9.5, 7.], [13., 7.], [13., 3.5]], false),
+            ],
             Icon::ChevronRight => &[Poly(&[[6., 4.], [10., 8.], [6., 12.]], false)],
             Icon::ChevronUp => &[Poly(&[[4., 10.], [8., 6.], [12., 10.]], false)],
             Icon::ExternalLink => &[
@@ -272,6 +323,10 @@ impl Icon {
                 ),
                 Line([8., 9.5], [8., 14.]),
             ],
+            Icon::Bookmark => &[Poly(
+                &[[3.5, 2.], [12.5, 2.], [12.5, 14.], [8., 11.], [3.5, 14.]],
+                true,
+            )],
             Icon::Folder => &[Poly(
                 &[
                     [2., 4.],
@@ -288,6 +343,52 @@ impl Icon {
                 Line([5.5, 3.5], [5.5, 12.5]),
                 Line([10.5, 3.5], [10.5, 12.5]),
             ],
+            Icon::Previous => &[
+                Poly(&[[12., 3.5], [5., 8.], [12., 12.5]], true),
+                Line([3., 3.5], [3., 12.5]),
+            ],
+            Icon::Next => &[
+                Poly(&[[4., 3.5], [11., 8.], [4., 12.5]], true),
+                Line([13., 3.5], [13., 12.5]),
+            ],
+            Icon::PictureInPicture => &[
+                Poly(&[[1.5, 3.], [14.5, 3.], [14.5, 13.], [1.5, 13.]], true),
+                Poly(&[[7., 7.5], [12., 7.5], [12., 10.5], [7., 10.5]], true),
+            ],
+            Icon::Volume => &[
+                Poly(
+                    &[
+                        [2., 6.],
+                        [4., 6.],
+                        [8., 2.8],
+                        [8., 13.2],
+                        [4., 10.],
+                        [2., 10.],
+                    ],
+                    true,
+                ),
+                Poly(&[[10.6, 6.], [11.4, 8.], [10.6, 10.]], false),
+                Poly(
+                    &[[12.7, 4.], [14., 6.], [14.3, 8.], [14., 10.], [12.7, 12.]],
+                    false,
+                ),
+            ],
+            Icon::VolumeOff => &[
+                Poly(
+                    &[
+                        [2., 6.],
+                        [4., 6.],
+                        [8., 2.8],
+                        [8., 13.2],
+                        [4., 10.],
+                        [2., 10.],
+                    ],
+                    true,
+                ),
+                Line([10.6, 6.2], [14.2, 9.8]),
+                Line([10.6, 9.8], [14.2, 6.2]),
+            ],
+            Icon::Minus => &[Line([3., 8.], [13., 8.])],
             Icon::Check => &[Poly(&[[3.5, 8.5], [6.5, 11.5], [12.5, 4.5]], false)],
             Icon::Plus => &[Line([8., 3.], [8., 13.]), Line([3., 8.], [13., 8.])],
             Icon::More => &[Dot([3.5, 8.], 1.2), Dot(C, 1.2), Dot([12.5, 8.], 1.2)],
@@ -296,12 +397,6 @@ impl Icon {
                 Poly(&[[3., 5.], [11., 5.], [11., 13.], [3., 13.]], true),
                 Ring([7., 3.6], 1.4),
                 Ring([12.4, 9.], 1.4),
-            ],
-            Icon::Spaces => &[
-                Poly(&[[2.5, 2.5], [7., 2.5], [7., 7.], [2.5, 7.]], true),
-                Poly(&[[9., 2.5], [13.5, 2.5], [13.5, 7.], [9., 7.]], true),
-                Poly(&[[2.5, 9.], [7., 9.], [7., 13.5], [2.5, 13.5]], true),
-                Poly(&[[9., 9.], [13.5, 9.], [13.5, 13.5], [9., 13.5]], true),
             ],
             Icon::Keyboard => &[
                 Poly(&[[1.5, 4.], [14.5, 4.], [14.5, 12.], [1.5, 12.]], true),
@@ -426,7 +521,7 @@ mod tests {
         assert!(Icon::ALL.iter().all(|icon| seen.insert(*icon)));
     }
 
-    const SOURCES: [(&str, &str); 19] = [
+    const SOURCES: [(&str, &str); 18] = [
         ("agents_row", include_str!("agents_row.rs")),
         ("button", include_str!("button.rs")),
         ("capsule", include_str!("capsule.rs")),
@@ -443,7 +538,6 @@ mod tests {
         ("peek", include_str!("peek.rs")),
         ("settings", include_str!("settings.rs")),
         ("sheet", include_str!("sheet.rs")),
-        ("stage", include_str!("stage.rs")),
         ("thread", include_str!("thread.rs")),
         ("view", include_str!("view.rs")),
     ];

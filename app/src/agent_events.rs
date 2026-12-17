@@ -84,6 +84,18 @@ pub(crate) unsafe extern "C" fn agent_page_element(
         b.width,
         b.height
     );
+    let element = Bounds::new(
+        point(px(b.x as f32), px(b.y as f32)),
+        size(px(b.width as f32), px(b.height as f32)),
+    );
+    agents_core::update(move |agents, cx| {
+        let Some(tag) = agents.ref_of(tab, request, cx) else {
+            return;
+        };
+        crate::browser_windows::update_shells_in(cx, |shell, cx| {
+            shell.agent_pointing(tab, tag.clone().into(), element, cx);
+        });
+    });
 }
 
 pub(crate) unsafe extern "C" fn tab_text(
@@ -92,6 +104,12 @@ pub(crate) unsafe extern "C" fn tab_text(
     request: u64,
     text: *const c_char,
 ) {
+    if woven2::reader::owns(request) {
+        let text = (!text.is_null()).then(|| unsafe { CStr::from_ptr(text) }.to_bytes());
+        let snapshot = woven2::reader::Snapshot::new(text);
+        update_app_later(move |cx| woven2::reader::ready(tab, request, snapshot, cx));
+        return;
+    }
     let text = (!text.is_null()).then(|| {
         unsafe { CStr::from_ptr(text) }
             .to_string_lossy()

@@ -24,6 +24,7 @@ class PageMenu : public content::WebContentsObserver {
       content::WebContents* contents,
       std::unique_ptr<RenderViewContextMenuBase> menu);
   static void Close(bc_id tab, int command);
+  static size_t Selection(bc_id tab, char* out, size_t capacity);
 
   PageMenu(const PageMenu&) = delete;
   PageMenu& operator=(const PageMenu&) = delete;

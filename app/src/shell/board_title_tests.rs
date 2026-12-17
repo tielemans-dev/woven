@@ -144,6 +144,21 @@ fn a_page_renamed_keeps_its_line(cx: &mut TestAppContext) {
     assert_eq!(written.last(), Some(&window("my reading")), "{written:?}");
 }
 
+#[test]
+fn a_title_received_before_the_opener_is_known_stays_private() {
+    written();
+    title_log::await_opener(903);
+    title_log::title(903, "Unverified page");
+    title_log::opened(903);
+    title_log::page(903, "https://example.invalid/");
+    assert!(
+        written()
+            .iter()
+            .all(|line| !line.contains("Unverified page"))
+    );
+    title_log::closed(903);
+}
+
 #[gpui::test]
 fn a_closed_tab_is_known_again_only_by_its_page(cx: &mut TestAppContext) {
     let (shell, cx) = shell(cx, &[9]);

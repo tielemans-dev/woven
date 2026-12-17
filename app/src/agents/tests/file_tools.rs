@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
 use super::*;
+use crate::agents::file_calls::REACH_CHANGED;
+use crate::agents::files::Row;
 use crate::agents::files::read::{PDF_LOCKED, PDF_READ, Pdf};
 use crate::agents::ready::{Found, Ready};
 use crate::agents::task::State;
@@ -73,6 +75,16 @@ impl Thread {
         arguments: Value,
         cx: &mut TestAppContext,
     ) -> (u64, mpsc::Receiver<ToolResult>) {
+        self.call_then(tool, arguments, |_, _| {}, cx)
+    }
+
+    fn call_then(
+        &self,
+        tool: &str,
+        arguments: Value,
+        change: impl FnOnce(&mut Agents, &mut gpui::Context<Agents>),
+        cx: &mut TestAppContext,
+    ) -> (u64, mpsc::Receiver<ToolResult>) {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let (reply, answer) = mpsc::channel();
@@ -85,7 +97,10 @@ impl Thread {
             reply,
             at: std::time::Instant::now(),
         };
-        (self.agents).update(cx, |agents, cx| agents.handle(Event::Call(call), cx));
+        self.agents.update(cx, |agents, cx| {
+            agents.handle(Event::Call(call), cx);
+            change(agents, cx);
+        });
         cx.run_until_parked();
         (id, answer)
     }
@@ -219,15 +234,137 @@ fn a_thread_reads_a_text_file_in_its_folder(cx: &mut TestAppContext) {
     );
 }
 
-#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn revoking_the_folder_before_a_read_finishes_withholds_the_result(cx: &mut TestAppContext) {
+    let thread = Thread::new("revoke-read", Cli::Claude, Tier::Work, cx);
+    let (id, reply) = thread.call_then(
+        "read_file",
+        json!({ "path": "notes.txt" }),
+        |agents, cx| agents.revoke_folder(&thread.agent, cx),
+        cx,
+    );
+    assert_eq!(
+        thread.answer(id, reply, cx),
+        ToolResult::error(REACH_CHANGED)
+    );
+    assert!(
+        thread
+            .steps(cx)
+            .last()
+            .unwrap()
+            .1
+            .starts_with("Couldn't read")
+    );
+    assert!(thread.read(&thread.at("home/Taxes/notes.txt"), cx).error);
+}
+
+#[gpui::test]
+fn revoking_while_the_engine_reads_a_pdf_withholds_text_and_pictures(cx: &mut TestAppContext) {
+    let thread = Thread::new("revoke-pdf", Cli::Claude, Tier::Full, cx);
+    let (id, reply) = thread.call("read_file", json!({ "path": "statement.pdf" }), cx);
+    let read = thread.browser.pdf_reads.borrow()[0].0;
+    thread.agents.update(cx, |agents, cx| {
+        agents.revoke_folder(&thread.agent, cx);
+        agents.pdf_read_done(
+            read,
+            Pdf {
+                result: PDF_READ,
+                page_count: 1,
+                pages: vec![("Private marker".into(), Some(vec![1, 2, 3]))],
+            },
+            cx,
+        );
+    });
+    assert_eq!(
+        thread.answer(id, reply, cx),
+        ToolResult::error(REACH_CHANGED)
+    );
+    assert!(thread.read(&thread.at("home/Taxes/notes.txt"), cx).error);
+}
+
+#[gpui::test]
+fn revoking_before_the_upload_copy_arrives_drops_the_field_and_copy(cx: &mut TestAppContext) {
+    let thread = Thread::new("revoke-upload", Cli::Claude, Tier::Work, cx);
+    at_the_form(&thread, cx);
+    let (id, reply) = thread.call(
+        "upload",
+        json!({ "tab": 30, "ref": "e1", "files": ["notes.txt"] }),
+        cx,
+    );
+    let request = thread.browser.pages.borrow().last().unwrap().1;
+    let field = json!({ "field": 7.0, "label": "Statement", "site": "jobs.example" });
+    thread.agents.update(cx, |agents, cx| {
+        agents.page_done(request, field.to_string(), None, cx);
+        agents.revoke_folder(&thread.agent, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        thread.answer(id, reply, cx),
+        ToolResult::error(REACH_CHANGED)
+    );
+    assert!(thread.browser.puts.borrow().is_empty());
+    assert_eq!(*thread.browser.dropped.borrow(), [7]);
+    let uploads = thread.uploads();
+    assert!(!uploads.exists() || std::fs::read_dir(uploads).unwrap().next().is_none());
+}
+
+#[gpui::test]
+fn replacing_a_folder_at_the_same_path_never_grants_its_files(cx: &mut TestAppContext) {
+    let thread = Thread::new("replaced", Cli::Claude, Tier::Full, cx);
+    let path = thread.base.join("home/Taxes");
+    let picked = Granted::at_for_test(path.clone());
+    std::fs::rename(&path, thread.base.join("home/Moved")).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    std::fs::write(path.join("notes.txt"), "A different folder").unwrap();
+    assert!(
+        thread
+            .agents
+            .read_with(cx, |a, _| a.not_given(&picked).is_some())
+    );
+    let answer = thread.read("notes.txt", cx);
+    assert!(answer.error && !answer.text.contains("different folder"));
+}
+
+#[gpui::test]
+fn an_enclosing_folder_rule_limits_the_task_and_removal_revokes_it(cx: &mut TestAppContext) {
+    let thread = Thread::new("narrow", Cli::Claude, Tier::Full, cx);
+    let home = thread.base.join("home");
+    let chosen = Granted::at_for_test(home.join("Taxes"));
+    thread.agents.update(cx, |a, cx| {
+        assert!(a.add_folder(Row::Change, &home, cx));
+        assert_eq!(a.folder_row(&chosen), Row::Change);
+    });
+    let (id, reply) = thread.call_then(
+        "read_file",
+        json!({ "path": "notes.txt" }),
+        |a, cx| {
+            assert!(a.add_folder(Row::Read, &home, cx));
+            assert_eq!(a.folder_row(&chosen), Row::Read);
+        },
+        cx,
+    );
+    assert_eq!(
+        thread.answer(id, reply, cx),
+        ToolResult::error(REACH_CHANGED)
+    );
+    assert!(!thread.read("notes.txt", cx).error);
+    thread
+        .agents
+        .update(cx, |a, cx| a.remove_folder(Row::Read, 0, cx));
+    assert!(thread.read(&thread.at("home/Taxes/notes.txt"), cx).error);
+    assert_eq!(
+        std::fs::read_to_string(home.join("Taxes/notes.txt")).unwrap(),
+        "first
+second
+"
+    );
+}
+
 #[gpui::test]
 fn a_level_lowered_mid_turn_refuses_the_next_read(cx: &mut TestAppContext) {
     let thread = Thread::new("lowered", Cli::Claude, Tier::Full, cx);
     let receipt = thread.at("home/Elsewhere/receipt.txt");
-    assert_eq!(
-        thread.read(&receipt, cx),
-        ToolResult::text("1\ta receipt\n")
-    );
+    assert!(thread.read(&receipt, cx).error);
     thread.set(Tier::Work, cx);
     let refused = thread.read(&receipt, cx);
     assert!(
@@ -413,4 +550,505 @@ fn a_file_outside_its_folders_is_refused_and_nothing_goes_in(cx: &mut TestAppCon
         "{entry:?}"
     );
     assert!(!thread.uploads().join("1").exists());
+}
+
+fn scoped_thread(name: &str, row: Row, cx: &mut TestAppContext) -> Thread {
+    let thread = Thread::new(name, Cli::Claude, Tier::Work, cx);
+    let home = thread.base.join("home/Taxes");
+    thread.agents.update(cx, |a, cx| {
+        assert!(a.add_folder(row, &home, cx));
+        let v = a.folder_version(&thread.agent);
+        a.choose_task_folder(&thread.agent, 1, 0, v, cx).unwrap();
+        let task = a.task(&thread.agent).unwrap();
+        assert!(task.files.folder.is_none());
+        assert!(
+            a.folders_in_use()
+                .iter()
+                .any(|e| e.agent.as_ref() == thread.agent && e.folder.as_ref() == "Taxes")
+        );
+    });
+    thread
+}
+
+fn decide_file(thread: &Thread, approve: bool, cx: &mut TestAppContext) {
+    thread.agents.update(cx, |a, cx| {
+        let reviews = a.tool_reviews(Some(&thread.agent));
+        assert_eq!(reviews.len(), 1);
+        assert!(reviews[0].detail.contains("notes.txt"));
+        a.answer_tool(reviews[0].id, approve, cx);
+        a.answer_tool(reviews[0].id, true, cx);
+        assert!(a.tool_reviews(Some(&thread.agent)).is_empty());
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn cleared_task_activity_stays_out_of_the_log_but_keeps_task_history(cx: &mut TestAppContext) {
+    let t = scoped_thread("share-activity", Row::Read, cx);
+    t.agents.update(cx, |a, cx| {
+        let seen = a.inspect_activity("Default");
+        let entry = seen
+            .iter()
+            .find(|row| {
+                row.task.as_deref() == Some(&t.agent)
+                    && row.action == "Shared a folder with the task"
+            })
+            .unwrap();
+        let id = entry.id;
+        assert!(entry.held);
+        assert_eq!(a.clear_activity("Work", &[id], cx), 0);
+        assert_eq!(a.clear_activity("Default", &[id], cx), 1);
+        assert_eq!(a.clear_activity("Default", &[id], cx), 0);
+        assert!(a.log.iter().any(|e| e.id == id));
+        assert!(a.inspect_activity("Default").iter().all(|row| row.id != id));
+        assert!(a.folder_session(&t.agent, 1).is_some());
+    });
+}
+
+#[gpui::test]
+fn file_reviews_stay_with_their_profile_and_cannot_be_cancelled_from_another(
+    cx: &mut TestAppContext,
+) {
+    let t = scoped_thread("share-profile", Row::Read, cx);
+    let (id, answer) = t.call("read_file", json!({"path":"notes.txt"}), cx);
+    t.agents.update(cx, |a, cx| {
+        t.browser
+            .profiles
+            .borrow_mut()
+            .extend([(7, "Work"), (8, "Default")]);
+        let request = a.tool_reviews_in(1, None).pop().expect("a review");
+        assert!(request.detail.contains("second"));
+        assert_eq!(request.confirm, "Share with CLI");
+        assert!(a.tool_reviews_in(7, None).is_empty());
+        t.browser.front.set(Some(7));
+        assert!(a.tool_reviews_in(1, None).is_empty());
+        assert!(a.tool_reviews_in(7, None).is_empty());
+        a.answer_tool_in(1, request.id, true, cx);
+        a.answer_tool_in(7, request.id, false, cx);
+        assert!(answer.try_recv().is_err());
+        t.browser.private.borrow_mut().push(8);
+        t.browser.front.set(Some(8));
+        assert!(a.tool_reviews_in(8, None).is_empty());
+        a.answer_tool_in(8, request.id, true, cx);
+        assert!(answer.try_recv().is_err());
+        t.browser.private.borrow_mut().clear();
+        assert_eq!(a.tool_reviews_in(8, Some(&t.agent)).len(), 1);
+        a.answer_tool_in(8, request.id, true, cx);
+    });
+    let outcome = t.answer(id, answer, cx);
+    assert!(!outcome.error && outcome.text.contains("second"));
+}
+
+#[gpui::test]
+fn a_tier_round_trip_never_reopens_writing_and_a_model_change_ends_the_session(
+    cx: &mut TestAppContext,
+) {
+    use crate::agents::task::TaskAction;
+    let t = scoped_thread("share-roundtrip", Row::Change, cx);
+    t.agents.update(cx, |a, cx| {
+        assert!(a.folder_session(&t.agent, 1).unwrap().writable);
+        a.task_mut(&t.agent).unwrap().ended = Some(SystemTime::now());
+        a.set_tier(&t.agent, Tier::Look, cx);
+        a.set_tier(&t.agent, Tier::Work, cx);
+        a.task_mut(&t.agent).unwrap().ended = None;
+        assert!(!a.folder_session(&t.agent, 1).unwrap().writable);
+    });
+    let (id, answer) = t.call("edit_file", edit_request(), cx);
+    assert!(t.answer(id, answer, cx).error);
+    t.agents.update(cx, |a, cx| {
+        a.choose_task_folder(&t.agent, 1, 0, a.folder_version(&t.agent), cx)
+            .unwrap();
+        assert!(a.folder_session(&t.agent, 1).unwrap().writable);
+        for cli in [Cli::Agy, Cli::Claude] {
+            a.tasks.found.insert(
+                cli,
+                Found {
+                    ready: Ready::SignedIn,
+                    ..Default::default()
+                },
+            );
+            a.task_action(
+                &t.agent,
+                TaskAction::PickModel(cli.id().into(), String::new()),
+                cx,
+            );
+            assert_eq!(a.task(&t.agent).unwrap().cli(), Some(cli));
+            assert!(a.task(&t.agent).unwrap().folder_session.is_none());
+            assert!(a.folders_in_use().is_empty());
+        }
+    });
+}
+
+#[gpui::test]
+fn disabling_a_profile_discards_pending_files_and_requires_a_new_folder_grant(
+    cx: &mut TestAppContext,
+) {
+    let t = scoped_thread("end-profile", Row::Change, cx);
+    let key = crate::agents::profiles::THREADS;
+    t.browser
+        .profile_list
+        .borrow_mut()
+        .extend([(1, "Default", "Default"), (2, "Work", "Work")]);
+    let (id, answer) = t.call_then(
+        "edit_file",
+        edit_request(),
+        |a, cx| {
+            a.set_profile_allowed(key, "Work", false, cx);
+            assert!(a.folder_session(&t.agent, 1).is_some());
+            a.set_profile_allowed(key, "Work", true, cx);
+            a.set_profile_allowed(key, "Default", false, cx);
+            assert!(a.folders_in_use().is_empty());
+            assert!(
+                a.choose_task_folder(&t.agent, 1, 0, a.folder_version(&t.agent), cx)
+                    .is_err()
+            );
+            a.set_profile_allowed(key, "Default", true, cx);
+        },
+        cx,
+    );
+    assert!(t.answer(id, answer, cx).error);
+    t.agents.update(cx, |a, cx| {
+        assert!(a.tool_reviews(None).is_empty());
+        assert!(a.folder_session(&t.agent, 1).is_none());
+        a.choose_task_folder(&t.agent, 1, 0, a.folder_version(&t.agent), cx)
+            .unwrap();
+    });
+}
+
+#[gpui::test]
+fn a_directly_attached_folder_ends_on_stop_archive_or_change_of_model(cx: &mut TestAppContext) {
+    use crate::agents::task::TaskAction;
+    for action in ["stop", "archive", "model"] {
+        let t = Thread::new(action, Cli::Claude, Tier::Work, cx);
+        t.agents.update(cx, |a, cx| {
+            assert!(a.task(&t.agent).unwrap().files.folder.is_some());
+            match action {
+                "stop" => a.stop_task(&t.agent, cx),
+                "archive" => a.dismiss_task(&t.agent, cx),
+                _ => {
+                    a.tasks.found.insert(
+                        Cli::Agy,
+                        Found {
+                            ready: Ready::SignedIn,
+                            ..Default::default()
+                        },
+                    );
+                    a.task_action(
+                        &t.agent,
+                        TaskAction::PickModel(Cli::Agy.id().into(), String::new()),
+                        cx,
+                    );
+                    assert_eq!(a.task(&t.agent).unwrap().cli(), Some(Cli::Agy));
+                }
+            }
+            assert!(a.task(&t.agent).unwrap().files.folder.is_none());
+            assert!(a.folders_in_use().is_empty());
+        });
+    }
+}
+
+#[gpui::test]
+fn an_outstanding_approval_prevents_idle_tab_cleanup(cx: &mut TestAppContext) {
+    let t = scoped_thread("cleanup-review", Row::Read, cx);
+    let (id, answer) = t.call("read_file", json!({"path":"notes.txt"}), cx);
+    t.agents.update(cx, |a, cx| {
+        a.task_mut(&t.agent).unwrap().state = State::Stopped;
+        assert_eq!(a.tool_reviews(None).len(), 1);
+        a.sync_tab_cleanup();
+        assert_eq!(
+            t.browser.working.borrow().as_slice(),
+            [(t.agent.clone(), true)]
+        );
+        a.cancel_tool_reviews(cx);
+        a.sync_tab_cleanup();
+        assert_eq!(
+            t.browser.working.borrow().last(),
+            Some(&(t.agent.clone(), false))
+        );
+    });
+    assert!(t.answer(id, answer, cx).error);
+}
+
+#[gpui::test]
+fn cancelling_reviews_also_stops_a_file_still_being_prepared(cx: &mut TestAppContext) {
+    let t = scoped_thread("share-cancel", Row::Change, cx);
+    let (id, answer) = t.call_then(
+        "edit_file",
+        edit_request(),
+        |a, cx| a.cancel_tool_reviews(cx),
+        cx,
+    );
+    assert!(t.answer(id, answer, cx).error);
+    t.agents.update(cx, |a, cx| {
+        assert!(a.tool_reviews(None).is_empty());
+        a.revoke_folder(&t.agent, cx);
+        assert!(a.folders_in_use().is_empty());
+    });
+    assert!(t.read("notes.txt", cx).error);
+}
+
+#[gpui::test]
+fn the_edit_review_starts_with_the_exact_change_and_blocks_sensitive_file_content(
+    cx: &mut TestAppContext,
+) {
+    let t = scoped_thread("share-exact", Row::Change, cx);
+    let path = t.base.join("home/Taxes/notes.txt");
+    std::fs::write(
+        &path,
+        format!("{}abc second line\n", "a long ordinary line\n".repeat(149)),
+    )
+    .unwrap();
+    let (id, answer) = t.call("edit_file", edit_request(), cx);
+    t.agents.update(cx, |a, cx| {
+        let review = a.tool_reviews_in(1, Some(&t.agent)).pop().unwrap();
+        assert!(
+            review
+                .detail
+                .contains("Line 150, column 5\nBefore  \"second\"\nAfter     \"third\"")
+        );
+        assert!(!review.detail.contains("ordinary"));
+        a.answer_tool_in(1, review.id, false, cx);
+    });
+    assert!(t.answer(id, answer, cx).error);
+    for marker in [
+        "token=abc123",
+        "secret=xyz987",
+        "passwd=letmein",
+        "4242 4242 4242 4242",
+    ] {
+        std::fs::write(&path, format!("first\nsecond\n{marker}\n")).unwrap();
+        for (tool, args) in [
+            ("read_file", json!({"path":"notes.txt"})),
+            ("edit_file", edit_request()),
+        ] {
+            let (id, answer) = t.call(tool, args, cx);
+            assert!(
+                t.agents
+                    .read_with(cx, |a, _| a.tool_reviews(None).is_empty()),
+                "{tool}: {marker}"
+            );
+            let result = t.answer(id, answer, cx);
+            assert!(result.error && !result.text.contains(marker));
+        }
+    }
+}
+
+fn edit_request() -> Value {
+    json!({"path":"notes.txt","original":"second","replacement":"third"})
+}
+
+#[gpui::test]
+fn a_task_folder_requires_review_even_with_an_allow_rule_and_never_uses_an_absolute_path(
+    cx: &mut TestAppContext,
+) {
+    let t = scoped_thread("share-text", Row::Read, cx);
+    t.agents.update(cx, |a, cx| {
+        let allow =
+            crate::agents::tool_policy::Rule::new("*", crate::agents::tool_policy::Decision::Allow)
+                .unwrap();
+        a.save_rule(allow, false, cx).unwrap();
+    });
+    let args = json!({"path":"notes.txt","offset":2,"limit":1});
+    let (id, answer) = t.call("read_file", args.clone(), cx);
+    assert!(answer.try_recv().is_err());
+    decide_file(&t, false, cx);
+    assert!(t.answer(id, answer, cx).error);
+    let (id, answer) = t.call("read_file", args, cx);
+    decide_file(&t, true, cx);
+    assert_eq!(t.answer(id, answer, cx), ToolResult::text("2\tsecond\n"));
+    for path in [
+        "../Elsewhere/receipt.txt",
+        ".git/config",
+        "../Taxes/notes.txt",
+        "statement.pdf",
+        "private_key.txt",
+        "/etc/passwd",
+    ] {
+        assert!(t.read(path, cx).error, "{path}");
+    }
+    assert!(t.read(&t.at("home/Taxes/notes.txt"), cx).error);
+    let (id, result) = t.call("edit_file", edit_request(), cx);
+    assert!(t.answer(id, result, cx).error);
+    assert!(!format!("{:?}", t.log(cx)).contains("second"));
+}
+
+#[gpui::test]
+fn a_folder_edit_needs_the_same_file_decision_and_profile(cx: &mut TestAppContext) {
+    let t = scoped_thread("share-edit", Row::Change, cx);
+    let file = t.base.join("home/Taxes/notes.txt");
+    let (id, answer) = t.call("edit_file", edit_request(), cx);
+    assert!(answer.try_recv().is_err());
+    decide_file(&t, false, cx);
+    assert!(t.answer(id, answer, cx).error);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "first\nsecond\n");
+    let (id, answer) = t.call("edit_file", edit_request(), cx);
+    std::fs::write(&file, "different\nsecond\n").unwrap();
+    decide_file(&t, true, cx);
+    assert!(t.answer(id, answer, cx).error);
+    let (id, answer) = t.call("edit_file", edit_request(), cx);
+    t.browser.private.borrow_mut().push(1);
+    decide_file(&t, true, cx);
+    assert!(t.answer(id, answer, cx).error);
+    t.browser.private.borrow_mut().clear();
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "different\nsecond\n"
+    );
+    let (id, answer) = t.call("edit_file", edit_request(), cx);
+    decide_file(&t, true, cx);
+    assert!(!t.answer(id, answer, cx).error);
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "different\nthird\n"
+    );
+}
+
+#[gpui::test]
+fn removing_or_downgrading_a_root_cancels_the_review_and_cannot_replay_it(cx: &mut TestAppContext) {
+    let t = scoped_thread("share-remove", Row::Change, cx);
+    let dir = t.base.join("home/Taxes");
+    let (id, answer) = t.call("edit_file", edit_request(), cx);
+    t.agents.update(cx, |a, cx| {
+        let review = a.tool_reviews(None)[0].id;
+        let version = a.folder_version(&t.agent);
+        assert!(a.add_folder(Row::Read, &dir, cx));
+        assert!(a.tool_reviews(None).is_empty());
+        assert!(a.choose_task_folder(&t.agent, 1, 0, version, cx).is_err());
+        a.choose_task_folder(&t.agent, 1, 0, a.folder_version(&t.agent), cx)
+            .unwrap();
+        let before = a.folder_version(&t.agent);
+        a.close_folder_session(&t.agent, cx);
+        assert!(a.choose_task_folder(&t.agent, 1, 0, before, cx).is_err());
+        a.choose_task_folder(&t.agent, 1, 0, a.folder_version(&t.agent), cx)
+            .unwrap();
+        a.answer_tool(review, true, cx);
+    });
+    assert!(t.answer(id, answer, cx).error);
+    let (id, answer) = t.call("read_file", json!({"path":"notes.txt"}), cx);
+    t.agents.update(cx, |a, cx| {
+        assert_eq!(a.tool_reviews(None).len(), 1);
+        a.remove_folder(Row::Read, 0, cx);
+        assert!(a.tool_reviews(None).is_empty());
+        assert!(a.folder_session(&t.agent, 1).is_none());
+    });
+    assert!(t.answer(id, answer, cx).error);
+    assert!(t.read("notes.txt", cx).error);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("notes.txt")).unwrap(),
+        "first\nsecond\n"
+    );
+}
+
+#[gpui::test]
+fn folder_links_keys_and_the_more_specific_read_only_rule_cannot_be_bypassed(
+    cx: &mut TestAppContext,
+) {
+    let t = scoped_thread("share-links", Row::Change, cx);
+    let dir = t.base.join("home/Taxes");
+    std::os::unix::fs::symlink(
+        t.base.join("home/Elsewhere/receipt.txt"),
+        dir.join("link.txt"),
+    )
+    .unwrap();
+    std::fs::hard_link(
+        t.base.join("home/Elsewhere/receipt.txt"),
+        dir.join("linked.txt"),
+    )
+    .unwrap();
+    std::fs::write(dir.join("config.txt"), "api_key=TestValue").unwrap();
+    for path in ["link.txt", "linked.txt", "config.txt"] {
+        assert!(t.read(path, cx).error);
+    }
+    let sub = dir.join("Board");
+    std::fs::create_dir(&sub).unwrap();
+    std::fs::write(sub.join("notes.txt"), "second").unwrap();
+    t.agents.update(cx, |a, cx| {
+        assert!(a.add_folder(Row::Read, &sub, cx));
+        let at = a
+            .listed_folders()
+            .iter()
+            .position(|listed| listed.root() == dir)
+            .unwrap();
+        a.choose_task_folder(&t.agent, 1, at, a.folder_version(&t.agent), cx)
+            .unwrap();
+    });
+    let mut args = edit_request();
+    args["path"] = json!("Board/notes.txt");
+    let (id, reply) = t.call("edit_file", args, cx);
+    assert!(t.answer(id, reply, cx).error);
+    assert_eq!(
+        std::fs::read_to_string(sub.join("notes.txt")).unwrap(),
+        "second"
+    );
+}
+
+#[gpui::test]
+fn an_upload_stays_with_its_original_page_and_permission_through_copy(cx: &mut TestAppContext) {
+    for case in [
+        "edit",
+        "never",
+        "sensitive",
+        "other profile",
+        "other page",
+        "before field",
+    ] {
+        let thread = Thread::new("upload-scope", Cli::Claude, Tier::Work, cx);
+        at_the_form(&thread, cx);
+        let (id, reply) = thread.call(
+            "upload",
+            json!({"tab":30,"ref":"e1","files":["notes.txt"]}),
+            cx,
+        );
+        let request = thread.browser.pages.borrow().last().unwrap().1;
+        let field = json!({"field":7.0,"label":"Statement","site":"jobs.example"});
+        thread.agents.update(cx, |v, cx| {
+            if case == "before field" {
+                v.page_in_field(30, true, cx);
+                v.page_in_field(30, false, cx);
+            }
+            v.page_done(request, field.to_string(), None, cx);
+            match case {
+                "edit" => {
+                    v.page_in_field(30, true, cx);
+                    v.page_in_field(30, false, cx);
+                }
+                "never" => {
+                    v.grants
+                        .entry(v.answers_of(&thread.agent))
+                        .or_default()
+                        .insert("jobs.example".into(), false);
+                }
+                "sensitive" => {
+                    let profile = v.profile_of_tab(30, cx);
+                    v.mark_sensitive(&profile, "jobs.example", true, cx);
+                    v.mark_sensitive(&profile, "jobs.example", false, cx);
+                }
+                "other profile" => thread
+                    .browser
+                    .profiles
+                    .borrow_mut()
+                    .insert(0, (100, "Another")),
+                "other page" => {
+                    thread
+                        .browser
+                        .tabs
+                        .borrow_mut()
+                        .iter_mut()
+                        .find(|t| t.0 == 30)
+                        .unwrap()
+                        .3 = "https://jobs.example/replaced"
+                }
+                _ => {}
+            }
+        });
+        cx.run_until_parked();
+        assert!(thread.answer(id, reply, cx).error, "{case}");
+        assert!(thread.browser.puts.borrow().is_empty(), "{case}");
+        assert_eq!(*thread.browser.dropped.borrow(), [7], "{case}");
+        let uploads = thread.uploads();
+        assert!(
+            !uploads.exists() || std::fs::read_dir(uploads).unwrap().next().is_none(),
+            "{case}"
+        );
+    }
 }

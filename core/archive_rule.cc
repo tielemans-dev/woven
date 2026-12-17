@@ -4,6 +4,11 @@
 
 namespace browser_core::archive_rule {
 
+bool CanArchive(const Activity& activity) {
+  return !activity.edited && !activity.asks_before_leaving && !activity.in_call &&
+         !activity.recording && !activity.audible && !activity.picture_in_picture && !activity.held;
+}
+
 std::optional<base::TimeDelta> FromPref(double seconds, base::TimeDelta fallback) {
   if (seconds == kNever) {
     return std::nullopt;

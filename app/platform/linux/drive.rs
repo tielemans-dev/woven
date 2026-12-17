@@ -520,7 +520,7 @@ fn driven_id() -> Option<bc::bc_id> {
 
 pub(crate) fn view_shown(view: usize) -> bool {
     if crate::drive_wayland::on() {
-        return true;
+        return !crate::overlays::hidden_overlay(view as *mut _);
     }
     let Some(x) = server() else {
         return false;

@@ -78,6 +78,7 @@ pub enum SpaceRef {
 pub struct Counts {
     pub spaces: usize,
     pub pinned: usize,
+    pub folders: usize,
     pub today: usize,
     pub favorites: usize,
     pub pages: usize,
@@ -139,10 +140,23 @@ impl Plan {
             .spaces
             .iter()
             .filter(|space| matches!(space.into, Target::New { .. }));
+        fn folders(adds: &[Add]) -> usize {
+            adds.iter()
+                .map(|add| match add {
+                    Add::Folder { existing, adds, .. } => {
+                        usize::from(existing.is_none()) + folders(adds)
+                    }
+                    _ => 0,
+                })
+                .sum()
+        }
         let pinned = self.spaces.iter().map(|space| tabs(&space.pinned)).sum();
         Counts {
             spaces: made.count(),
             pinned,
+            folders: (self.spaces.iter())
+                .map(|space| folders(&space.pinned))
+                .sum(),
             today: self.spaces.iter().map(|space| space.today.len()).sum(),
             favorites: self.favorites.len(),
             pages: self.history.iter().map(|(_, pages)| pages.len()).sum(),
@@ -310,6 +324,7 @@ fn id(place: SpaceRef) -> Option<u64> {
 }
 
 fn add(nodes: &[Node], rows: &[Row], adds: &mut Vec<Add>) {
+    let mut occurrences = std::collections::HashMap::new();
     for node in nodes {
         match node {
             Node::Tab(tab) => {
@@ -338,30 +353,27 @@ fn add(nodes: &[Node], rows: &[Row], adds: &mut Vec<Add>) {
                 }
             }
             Node::Folder { name, children } => {
-                let here = rows.iter().find_map(|row| match row {
-                    Row::Folder {
-                        id,
-                        name: each,
-                        rows,
-                    } if each == name => Some((*id, &rows[..])),
-                    _ => None,
-                });
+                let at = occurrences.entry(name).or_insert(0);
+                let here = rows
+                    .iter()
+                    .filter_map(|row| match row {
+                        Row::Folder {
+                            id,
+                            name: each,
+                            rows,
+                        } if each == name => Some((*id, &rows[..])),
+                        _ => None,
+                    })
+                    .nth(*at);
+                *at += 1;
                 let mut inner = Vec::new();
                 add(children, here.map_or(&[], |(_, rows)| rows), &mut inner);
-                let planned = adds.iter_mut().find_map(|each| match each {
-                    Add::Folder {
-                        name: each, adds, ..
-                    } if each == name => Some(adds),
-                    _ => None,
-                });
-                match (planned, here) {
-                    (Some(planned), _) => merge(planned, inner),
-                    (None, Some(_)) if inner.is_empty() => {}
-                    (None, here) => adds.push(Add::Folder {
+                if here.is_none() || !inner.is_empty() {
+                    adds.push(Add::Folder {
                         existing: here.map(|(id, _)| id),
                         name: name.clone(),
                         adds: inner,
-                    }),
+                    });
                 }
             }
         }

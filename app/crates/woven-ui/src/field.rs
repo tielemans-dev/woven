@@ -95,6 +95,7 @@ pub enum Placement {
     NewTab,
     EmptySpace,
     Address,
+    Tabs,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,7 +108,7 @@ impl Placement {
     pub fn anchor(self) -> FieldAnchor {
         match self {
             Placement::NewTab | Placement::EmptySpace => FieldAnchor::Center,
-            Placement::Address => FieldAnchor::Top,
+            Placement::Address | Placement::Tabs => FieldAnchor::Top,
         }
     }
 }
@@ -115,6 +116,8 @@ impl Placement {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldCommand {
     SendToT3Code,
+    SwitchTab(u64),
+    OpenMatch(u64),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -129,25 +132,75 @@ pub struct ModelChoice {
     pub provider: Arc<str>,
     pub id: Arc<str>,
     pub label: Arc<str>,
+    pub efforts: Vec<Effort>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Effort {
+    Auto,
+    Off,
+    Minimal,
     Low,
     #[default]
     Medium,
     High,
+    ExtraHigh,
+    Max,
 }
 
 impl Effort {
-    pub const ALL: [Effort; 3] = [Effort::Low, Effort::Medium, Effort::High];
+    pub const PREFERENCES: [Self; 4] = [Self::Low, Self::Medium, Self::High, Self::Auto];
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        Some(match code {
+            "none" => Self::Off,
+            "minimal" => Self::Minimal,
+            "low" => Self::Low,
+            "medium" => Self::Medium,
+            "high" => Self::High,
+            "xhigh" => Self::ExtraHigh,
+            "max" => Self::Max,
+            _ => return None,
+        })
+    }
+
+    pub fn code(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Auto => return None,
+            Self::Off => "none",
+            Self::Minimal => "minimal",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::ExtraHigh => "xhigh",
+            Self::Max => "max",
+        })
+    }
 
     pub fn label(self) -> &'static str {
         match self {
-            Effort::Low => "Low",
-            Effort::Medium => "Medium",
-            Effort::High => "High",
+            Self::Auto => "Default",
+            Self::Off => "None",
+            Self::Minimal => "Minimal",
+            Self::Low => "Low",
+            Self::Medium => "Medium",
+            Self::High => "High",
+            Self::ExtraHigh => "Extra high",
+            Self::Max => "Max",
         }
+    }
+
+    pub fn supported<'a>(levels: impl IntoIterator<Item = &'a str>) -> Vec<Self> {
+        let mut supported = Vec::new();
+        for effort in levels.into_iter().filter_map(Self::from_code) {
+            if !supported.contains(&effort) {
+                supported.push(effort);
+            }
+        }
+        if !supported.is_empty() {
+            supported.push(Self::Auto);
+        }
+        supported
     }
 }
 
@@ -179,9 +232,8 @@ pub fn provider_color(provider: &str) -> Option<u32> {
 
 pub fn scrim(placement: Placement) -> Option<u32> {
     match placement {
-        Placement::Address => Some(SCRIM_ADDRESS),
-        Placement::NewTab => Some(SCRIM_NEW_TAB),
-        Placement::EmptySpace => None,
+        Placement::Tabs => Some(SCRIM_ADDRESS),
+        Placement::NewTab | Placement::EmptySpace | Placement::Address => None,
     }
 }
 
@@ -212,11 +264,22 @@ pub struct ComposerState {
 
 impl ComposerState {
     pub fn new(models: Vec<ModelChoice>, composer: Composer) -> Self {
-        let model = composer.model.min(models.len().saturating_sub(1));
-        Self {
+        let mut state = Self {
             models,
-            composer: Composer { model, ..composer },
+            composer,
             menu: None,
+        };
+        state.reconcile_effort();
+        state
+    }
+
+    pub fn efforts(&self) -> &[Effort] {
+        self.model().map_or(&[], |m| m.efforts.as_slice())
+    }
+
+    pub fn reconcile_effort(&mut self) {
+        if !self.efforts().contains(&self.composer.effort) {
+            self.composer.effort = Effort::Auto;
         }
     }
 
@@ -227,7 +290,13 @@ impl ComposerState {
     pub fn label(&self, pill: Pill) -> String {
         match pill {
             Pill::Model => (self.model()).map_or_else(
-                || "Connect a provider".into(),
+                || {
+                    if self.models.is_empty() {
+                        "Connect a provider".into()
+                    } else {
+                        "Choose a model".into()
+                    }
+                },
                 |model| model.label.to_string(),
             ),
             Pill::Effort => self.composer.effort.label().into(),
@@ -240,7 +309,7 @@ impl ComposerState {
             Pill::Model => (self.models.iter())
                 .map(|model| (model.label.to_string(), model.provider.to_string()))
                 .collect(),
-            Pill::Effort => (Effort::ALL.iter())
+            Pill::Effort => (self.efforts().iter())
                 .map(|effort| (effort.label().into(), String::new()))
                 .collect(),
             Pill::Tier => (Tier::ALL.iter())
@@ -254,7 +323,11 @@ impl ComposerState {
         let tier = self.composer.tier;
         match pill {
             Pill::Model => self.composer.model,
-            Pill::Effort => Effort::ALL.iter().position(|e| *e == effort).unwrap_or(0),
+            Pill::Effort => self
+                .efforts()
+                .iter()
+                .position(|e| *e == effort)
+                .unwrap_or(0),
             Pill::Tier => Tier::ALL.iter().position(|t| *t == tier).unwrap_or(0),
         }
     }
@@ -272,8 +345,15 @@ impl ComposerState {
 
     pub fn choose(&mut self, pill: Pill, at: usize) -> bool {
         let chosen = match pill {
-            Pill::Model => (at < self.models.len()).then(|| self.composer.model = at),
-            Pill::Effort => (Effort::ALL.get(at)).map(|effort| self.composer.effort = *effort),
+            Pill::Model => (at < self.models.len()).then(|| {
+                self.composer.model = at;
+                self.reconcile_effort();
+            }),
+            Pill::Effort => self
+                .efforts()
+                .get(at)
+                .copied()
+                .map(|effort| self.composer.effort = effort),
             Pill::Tier => Tier::ALL.get(at).map(|tier| self.composer.tier = *tier),
         };
         self.menu = None;
@@ -328,6 +408,7 @@ pub enum FieldAction {
     Dismiss,
     OpenPinned(u64),
     ConnectProvider,
+    AddContext,
     Command(FieldCommand),
 }
 
@@ -563,9 +644,86 @@ fn bar(theme: &'static Theme) -> gpui::Div {
         .flex()
         .items_center()
         .gap(px(BAR_GAP))
-        .rounded(px(radius::FIELD))
-        .bg(glass::tint(theme))
-        .shadow(glass::shadows(theme))
+        .rounded(px(17.))
+        .bg(rgba(theme.lift))
+        .shadow(glass::lifted(theme))
+}
+
+fn mode_toggle(
+    theme: &'static Theme,
+    picked: FieldMode,
+    input: FocusHandle,
+    change: impl Fn(FieldMode, &mut App) + 'static,
+) -> impl IntoElement {
+    let control = FieldMode::ALL.into_iter().fold(
+        wp::controls::SegmentedControl::new("woven-field-modes")
+            .unstyled()
+            .label("Mode"),
+        |control, mode| control.item(mode.label(), mode.label()),
+    );
+    control
+        .value(Some(Key::from(picked.label())))
+        .style_root(move |el, _, _, _| {
+            let input = input.clone();
+            modes(el, theme)
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    window.focus(&input, cx);
+                })
+        })
+        .style_part(
+            wp::controls::SegmentedControlPart::Item,
+            move |el, _, _, _| {
+                crate::skin::ring(el.flex_none().rounded(px(SEGMENT / 2.)), theme.ink)
+                    .focus_from_keys_only()
+                    .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
+                        window.prevent_default()
+                    })
+            },
+        )
+        .render_item(move |snap, _, _| {
+            let mode = (snap.item.as_ref())
+                .and_then(|item| FieldMode::ALL.into_iter().find(|m| *item.key == *m.label()));
+            match (mode, &snap.item) {
+                (Some(mode), Some(item)) => {
+                    mode_face(theme, mode, item.selected, "field").into_any_element()
+                }
+                _ => gpui::Empty.into_any_element(),
+            }
+        })
+        .on_change(move |key, _, cx| {
+            let mode = FieldMode::ALL.into_iter().find(|m| **key == *m.label());
+            if let Some(mode) = mode {
+                change(mode, cx);
+            }
+        })
+}
+
+pub fn send_control(theme: &'static Theme, ready: bool) -> wp::controls::Button {
+    let control = crate::skin::button("woven-field-send", theme.ink, px(SEND / 2.), move |_| {
+        send_button(theme, ready)
+    });
+    crate::button::keys_only(control.aria_label("Send"))
+        .press_scale(1.)
+        .disabled(!ready)
+}
+
+pub fn ask_draft(
+    theme: &'static Theme,
+    input: impl IntoElement,
+    focus: FocusHandle,
+    pick: impl Fn(FieldMode, &mut App) + 'static,
+) -> gpui::Div {
+    bar(theme)
+        .h_auto()
+        .min_h(px(size::FIELD))
+        .py(px(8.))
+        .children(crate::probe::track("field-bar", FieldMode::Ask.label()))
+        .child(icon(Icon::Ask, BAR_GLYPH, theme.ink3))
+        .child(div().min_w_0().flex_1().child(input))
+        .child(keycap(theme, "Tab"))
+        .child(mode_toggle(theme, FieldMode::Ask, focus, pick))
 }
 
 fn chip(
@@ -700,15 +858,16 @@ pub fn empty_canvas(
         .relative()
         .size_full()
         .bg(rgba(backdrop))
-        .px(px(space::FIELD_PAD))
+        .px(px(36.))
         .flex()
         .items_center()
         .justify_center()
         .child(
             div()
                 .relative()
-                .w(px(size::FIELD_WIDTH))
+                .w(px(720.))
                 .max_w_full()
+                .when(!private, |el| el.top(gpui::relative(-0.05)))
                 .child(
                     div()
                         .absolute()
@@ -774,9 +933,22 @@ impl OneField {
         self.placement.anchor()
     }
 
+    pub fn supplement_matches(&mut self, suggestions: Vec<Suggestion>, cx: &mut Context<Self>) {
+        let command = self.picked.and_then(|i| self.suggestions.get(i)?.command);
+        self.set_suggestions(suggestions, cx);
+        if let Some(command) = command
+            && let Some(i) = self
+                .suggestions
+                .iter()
+                .position(|s| s.command == Some(command))
+        {
+            self.picked = Some(i);
+        }
+    }
+
     pub fn set_suggestions(&mut self, suggestions: Vec<Suggestion>, cx: &mut Context<Self>) {
+        self.picked = (self.placement == Placement::Tabs && !suggestions.is_empty()).then_some(0);
         self.suggestions = suggestions;
-        self.picked = None;
         cx.notify();
     }
 
@@ -808,8 +980,8 @@ impl OneField {
         cx.notify();
     }
 
-    pub fn set_models(&mut self, models: Vec<ModelChoice>, cx: &mut Context<Self>) {
-        self.composer = ComposerState::new(models, self.composer.composer);
+    pub fn set_composer(&mut self, composer: ComposerState, cx: &mut Context<Self>) {
+        self.composer = composer;
         cx.notify();
     }
 
@@ -821,6 +993,7 @@ impl OneField {
         cx: &mut Context<Self>,
     ) {
         self.placement = placement;
+        self.suggestions.clear();
         self.set_mode(mode, cx);
         self.input
             .update(cx, |input, cx| input.reset("".into(), window, cx));
@@ -845,11 +1018,25 @@ impl OneField {
             true => FieldMode::Search,
             false => mode,
         };
+        let mode = if self.placement == Placement::Tabs {
+            FieldMode::Search
+        } else {
+            mode
+        };
         self.mode = mode;
+        let placeholder = if self.placement == Placement::Tabs {
+            if self.private {
+                "Search private tabs"
+            } else {
+                "Search tabs, tasks and history"
+            }
+        } else {
+            mode.placeholder()
+        };
         self.picked = None;
         self.composer.menu = None;
         self.input.update(cx, |input, cx| {
-            input.set_placeholder(mode.placeholder().into(), cx)
+            input.set_placeholder(placeholder.into(), cx)
         });
         cx.notify();
     }
@@ -872,7 +1059,6 @@ impl OneField {
 
     pub fn enter(&mut self, cx: &mut Context<Self>) {
         if self.mode == FieldMode::Search
-            && self.anchor() == FieldAnchor::Top
             && let Some(suggestion) = self.picked.and_then(|at| self.suggestions.get(at))
         {
             if let Some(command) = suggestion.command {
@@ -882,6 +1068,9 @@ impl OneField {
             let url = suggestion.url.to_string();
             self.host
                 .field(FieldAction::Submit(Submit::Search(url)), cx);
+            return;
+        }
+        if self.placement == Placement::Tabs {
             return;
         }
         let typed = self.input.read(cx).text().to_string();
@@ -895,7 +1084,7 @@ impl OneField {
         if self.input.read(cx).composing() {
             return;
         }
-        let count = match self.mode == FieldMode::Search && self.anchor() == FieldAnchor::Top {
+        let count = match self.mode == FieldMode::Search {
             true => self.suggestions.len().min(SUGGESTIONS),
             false => 0,
         };
@@ -924,51 +1113,14 @@ impl OneField {
 
     fn toggle(&self, theme: &'static Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let entity = cx.entity().downgrade();
-        let input = self.input.focus_handle(cx);
-        let picked = self.mode;
-        let control = FieldMode::ALL.into_iter().fold(
-            wp::controls::SegmentedControl::new("woven-field-modes")
-                .unstyled()
-                .label("Mode"),
-            |control, mode| control.item(mode.label(), mode.label()),
-        );
-        control
-            .value(Some(Key::from(picked.label())))
-            .style_root(move |el, _, _, _| {
-                let input = input.clone();
-                modes(el, theme)
-                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(move |_, window, cx| {
-                        cx.stop_propagation();
-                        window.focus(&input, cx);
-                    })
-            })
-            .style_part(
-                wp::controls::SegmentedControlPart::Item,
-                move |el, _, _, _| {
-                    crate::skin::ring(el.flex_none().rounded(px(SEGMENT / 2.)), theme.ink)
-                        .focus_from_keys_only()
-                        .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
-                            window.prevent_default()
-                        })
-                },
-            )
-            .render_item(move |snap, _, _| {
-                let mode = (snap.item.as_ref())
-                    .and_then(|item| FieldMode::ALL.into_iter().find(|m| *item.key == *m.label()));
-                match (mode, &snap.item) {
-                    (Some(mode), Some(item)) => {
-                        mode_face(theme, mode, item.selected, "field").into_any_element()
-                    }
-                    _ => gpui::Empty.into_any_element(),
-                }
-            })
-            .on_change(move |key, _, cx| {
-                let mode = FieldMode::ALL.into_iter().find(|m| **key == *m.label());
-                if let Some(mode) = mode {
-                    _ = entity.update(cx, |field, cx| field.set_mode(mode, cx));
-                }
-            })
+        mode_toggle(
+            theme,
+            self.mode,
+            self.input.focus_handle(cx),
+            move |mode, cx| {
+                _ = entity.update(cx, |field, cx| field.set_mode(mode, cx));
+            },
+        )
     }
 
     fn composer_pills(
@@ -988,58 +1140,88 @@ impl OneField {
                 .rounded(px(COMPOSER_DOCK / 2.))
                 .bg(glass::fill(theme, self.surface))
                 .shadow(glass::pill_shadows(theme))
-                .children(PILLS.into_iter().enumerate().map(|(at, pill)| {
-                    let label = self.composer.label(pill);
-                    let connect = pill == Pill::Model && self.composer.models.is_empty();
-                    let active = opened == Some(pill);
-                    #[cfg(test)]
-                    crate::button::BUILT.with_borrow_mut(|built| built.push(label.clone()));
-                    let badge = (provider.as_deref())
-                        .and_then(provider_color)
-                        .unwrap_or(theme.ink3);
-                    let probe_id = match (pill, connect) {
-                        (Pill::Model, true) => "composer-connect",
-                        (Pill::Model, false) => "composer-model",
-                        (Pill::Effort, _) => "composer-effort",
-                        (Pill::Tier, _) => "composer-tier",
-                    };
-                    let name = SharedString::from(label);
-                    let look_name = name.clone();
-                    let control = crate::skin::button(
-                        ("woven-composer", at),
-                        theme.ink,
-                        px(CHIP / 2.),
-                        move |_| {
-                            div()
-                                .relative()
-                                .children(crate::probe::track(probe_id, look_name.clone()))
-                                .h(px(CHIP))
-                                .px(px(10.))
-                                .flex()
-                                .items_center()
-                                .gap(px(6.))
-                                .rounded(px(CHIP / 2.))
-                                .when(active, |row| {
-                                    row.bg(rgba(theme.lift)).shadow(glass::lifted(theme))
-                                })
-                                .when(!active, |row| row.hover(|row| row.bg(rgba(theme.fill))))
-                                .text_size(px(SEGMENT_TEXT))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgba(match connect || active {
-                                    true => theme.ink,
-                                    false => theme.ink2,
-                                }))
-                                .child(pill_lead(theme, pill, connect, badge))
-                                .child(look_name.clone())
-                                .when(!connect, |row| {
-                                    row.child(icon(Icon::ChevronDown, 10., theme.ink3))
-                                })
-                        },
-                    );
-                    crate::button::keys_only(control.aria_label(name))
-                        .press_scale(1.)
-                        .on_press(cx.listener(move |field, _, _, cx| field.toggle_menu(pill, cx)))
-                })),
+                .when(
+                    self.anchor() == FieldAnchor::Center && !self.private,
+                    |row| {
+                        row.child(
+                            crate::button::icon_button(
+                                "composer-add",
+                                theme,
+                                Icon::Plus,
+                                "Attachments and tools",
+                            )
+                            .on_press(cx.listener(|me, _, _, cx| {
+                                if !me.input.read(cx).composing() {
+                                    me.host.field(FieldAction::AddContext, cx);
+                                }
+                            })),
+                        )
+                    },
+                )
+                .children(
+                    PILLS
+                        .into_iter()
+                        .enumerate()
+                        .filter(|(_, pill)| {
+                            *pill != Pill::Effort || !self.composer.efforts().is_empty()
+                        })
+                        .map(|(at, pill)| {
+                            let label = self.composer.label(pill);
+                            let connect = pill == Pill::Model && self.composer.models.is_empty();
+                            let active = opened == Some(pill);
+                            #[cfg(test)]
+                            crate::button::BUILT.with_borrow_mut(|built| built.push(label.clone()));
+                            let badge = (provider.as_deref())
+                                .and_then(provider_color)
+                                .unwrap_or(theme.ink3);
+                            let probe_id = match (pill, connect) {
+                                (Pill::Model, true) => "composer-connect",
+                                (Pill::Model, false) => "composer-model",
+                                (Pill::Effort, _) => "composer-effort",
+                                (Pill::Tier, _) => "composer-tier",
+                            };
+                            let name = SharedString::from(label);
+                            let look_name = name.clone();
+                            let control = crate::skin::button(
+                                ("woven-composer", at),
+                                theme.ink,
+                                px(CHIP / 2.),
+                                move |_| {
+                                    div()
+                                        .relative()
+                                        .children(crate::probe::track(probe_id, look_name.clone()))
+                                        .h(px(CHIP))
+                                        .px(px(10.))
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.))
+                                        .rounded(px(CHIP / 2.))
+                                        .when(active, |row| {
+                                            row.bg(rgba(theme.lift)).shadow(glass::lifted(theme))
+                                        })
+                                        .when(!active, |row| {
+                                            row.hover(|row| row.bg(rgba(theme.fill)))
+                                        })
+                                        .text_size(px(SEGMENT_TEXT))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(rgba(match connect || active {
+                                            true => theme.ink,
+                                            false => theme.ink2,
+                                        }))
+                                        .child(pill_lead(theme, pill, connect, badge))
+                                        .child(look_name.clone())
+                                        .when(!connect, |row| {
+                                            row.child(icon(Icon::ChevronDown, 10., theme.ink3))
+                                        })
+                                },
+                            );
+                            crate::button::keys_only(control.aria_label(name))
+                                .press_scale(1.)
+                                .on_press(
+                                    cx.listener(move |field, _, _, cx| field.toggle_menu(pill, cx)),
+                                )
+                        }),
+                ),
         )
     }
 
@@ -1063,8 +1245,11 @@ impl OneField {
             .shadow(glass::shadows(theme))
             .children(self.composer.options(pill).into_iter().enumerate().map(
                 |(at, (label, detail))| {
+                    let id = gpui::ElementId::from(("woven-composer-option", at));
                     div()
-                        .id(("woven-composer-option", at))
+                        .id(id.clone())
+                        .relative()
+                        .children(crate::probe::track_id(&id, label.clone()))
                         .h(px(size::CELL - 4.))
                         .px(px(space::CELL_PAD))
                         .flex()
@@ -1082,7 +1267,10 @@ impl OneField {
                                 .text_color(rgba(theme.ink3))
                                 .child(detail),
                         )
-                        .on_click(cx.listener(move |field, _, _, cx| field.choose(pill, at, cx)))
+                        .on_click(cx.listener(move |field, _, window, cx| {
+                            field.choose(pill, at, cx);
+                            window.focus(&field.input.focus_handle(cx), cx);
+                        }))
                 },
             ))
     }
@@ -1093,14 +1281,7 @@ impl OneField {
         crate::button::BUILT.with_borrow_mut(|built| {
             built.push(format!("Send {}", if ready { "ready" } else { "dim" }))
         });
-        let control =
-            crate::skin::button("woven-field-send", theme.ink, px(SEND / 2.), move |_| {
-                send_button(theme, ready)
-            });
-        crate::button::keys_only(control.aria_label("Send"))
-            .press_scale(1.)
-            .disabled(!ready)
-            .on_press(cx.listener(|field, _, _, cx| field.enter(cx)))
+        send_control(theme, ready).on_press(cx.listener(|field, _, _, cx| field.enter(cx)))
     }
 
     fn suggestions(
@@ -1119,17 +1300,23 @@ impl OneField {
             .flex_col()
             .gap(px(space::LIST_GAP))
             .rounded(px(SUGGESTION_RADIUS))
-            .bg(glass::tint(theme))
+            .bg(rgba(theme.glass_solid))
             .shadow(glass::shadows(theme))
             .children(self.suggestions.iter().take(SUGGESTIONS).enumerate().map(
                 |(at, suggestion)| {
                     let url = suggestion.url.to_string();
+                    let command = suggestion.command;
                     let on = at == picked;
                     #[cfg(test)]
                     crate::button::BUILT
                         .with_borrow_mut(|built| built.push(suggestion.title.to_string()));
                     div()
                         .id(("woven-field-suggestion", at))
+                        .relative()
+                        .children(crate::probe::track_id(
+                            &("woven-field-suggestion", at).into(),
+                            suggestion.title.to_string(),
+                        ))
                         .role(gpui::Role::ListBoxOption)
                         .aria_label(SharedString::from(suggestion.title.to_string()))
                         .aria_selected(on)
@@ -1184,7 +1371,9 @@ impl OneField {
                             )
                         })
                         .on_click(cx.listener(move |field, _, _, cx| {
-                            let go = FieldAction::Submit(Submit::Search(url.clone()));
+                            let go = command.map(FieldAction::Command).unwrap_or_else(|| {
+                                FieldAction::Submit(Submit::Search(url.clone()))
+                            });
                             field.host.field(go, cx)
                         }))
                 },
@@ -1230,7 +1419,7 @@ impl OneField {
 
 fn pill_lead(theme: &Theme, pill: Pill, connect: bool, badge: u32) -> gpui::AnyElement {
     match (pill, connect) {
-        (_, true) => icon(Icon::Plus, 11., theme.ink2).into_any_element(),
+        (_, true) => icon(Icon::Agent, 13., theme.ink2).into_any_element(),
         (Pill::Model, false) => div()
             .flex_none()
             .size(px(15.))
@@ -1254,16 +1443,21 @@ impl Focusable for OneField {
 
 impl Render for OneField {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = theme_of(window);
+        let theme = if self.private {
+            Theme::of(true)
+        } else {
+            theme_of(window, cx)
+        };
         placeholder_ink(&self.input, theme, cx);
+        let home = self.anchor() == FieldAnchor::Center;
         let field = bar(theme)
+            .when(!home, |bar| {
+                bar.rounded(px(12.))
+                    .bg(rgba(theme.page))
+                    .border_1()
+                    .border_color(rgba(theme.hair))
+            })
             .children(crate::probe::track("field-bar", self.mode.label()))
-            .when(glass::translucent(self.surface), |bar| {
-                bar.child(glass::plate(radius::FIELD, glass::dark(theme)))
-            })
-            .when(!glass::translucent(self.surface), |bar| {
-                bar.bg(rgba(theme.glass_solid))
-            })
             .child(icon(self.mode.icon(), BAR_GLYPH, theme.ink3))
             .child(
                 div()
@@ -1273,11 +1467,13 @@ impl Render for OneField {
                     .text_color(rgba(theme.ink))
                     .child(self.input.clone()),
             )
-            .when(!self.private, |bar| {
+            .when(!self.private && self.placement != Placement::Tabs, |bar| {
                 bar.child(keycap(theme, "Tab"))
                     .child(self.toggle(theme, cx))
             })
-            .child(self.send(theme, cx));
+            .when(self.placement != Placement::Tabs, |bar| {
+                bar.child(self.send(theme, cx))
+            });
         let asking = self.mode == FieldMode::Ask;
         let menu = (self
             .composer
@@ -1286,10 +1482,11 @@ impl Render for OneField {
         .map(|pill| self.menu(theme, pill, cx));
         let empty_space = self.placement == Placement::EmptySpace;
         let chips =
-            (empty_space && !asking && !self.pinned.is_empty()).then(|| self.chips(theme, cx));
-        let suggestions = (self.anchor() == FieldAnchor::Top && !self.suggestions.is_empty())
-            .then(|| self.suggestions(theme, cx));
-        let knot = empty_space.then(|| {
+            (empty_space && !asking && self.suggestions.is_empty() && !self.pinned.is_empty())
+                .then(|| self.chips(theme, cx));
+        let suggestions =
+            (!asking && !self.suggestions.is_empty()).then(|| self.suggestions(theme, cx));
+        let knot = (home && !self.private).then(|| {
             #[cfg(test)]
             crate::button::BUILT.with_borrow_mut(|built| built.push("trefoil".into()));
             div()
@@ -1312,6 +1509,21 @@ impl Render for OneField {
             .children(knot)
             .child(field)
             .children(suggestions)
+            .when(
+                self.placement == Placement::Tabs && self.suggestions.is_empty(),
+                |field| {
+                    field.child(
+                        div()
+                            .mt(px(8.))
+                            .rounded(px(12.))
+                            .p(px(15.))
+                            .bg(rgba(theme.glass_solid))
+                            .text_size(px(13.))
+                            .text_color(rgba(theme.ink2))
+                            .child("No matches"),
+                    )
+                },
+            )
             .when(asking, |field| field.child(self.composer_pills(theme, cx)))
             .children(menu)
             .children(chips)
@@ -1330,11 +1542,13 @@ mod tests {
         vec![
             ModelChoice {
                 provider: "Anthropic".into(),
+                efforts: Effort::supported(["low", "medium", "high"]),
                 id: "claude-opus-5-5".into(),
                 label: "Opus 5.5".into(),
             },
             ModelChoice {
                 provider: "OpenAI".into(),
+                efforts: Effort::supported(["low", "medium", "high"]),
                 id: "gpt-6".into(),
                 label: "GPT-6".into(),
             },
@@ -1380,6 +1594,40 @@ mod tests {
         assert_eq!(state.composer.effort, Effort::High);
         assert!(state.choose(Pill::Tier, 0));
         assert_eq!(state.composer.tier, Tier::Look);
+    }
+
+    #[test]
+    fn effort_comes_from_the_selected_model_and_missing_models_cannot_send() {
+        let mut choices = models();
+        choices[0].efforts = Effort::supported(["low", "xhigh", "xhigh", "unknown"]);
+        choices[1].efforts.clear();
+        let mut state = ComposerState::new(choices, Composer::default());
+        assert_eq!(state.label(Pill::Effort), "Default");
+        assert_eq!(
+            state.efforts(),
+            [Effort::Low, Effort::ExtraHigh, Effort::Auto]
+        );
+        assert!(!state.choose(Pill::Effort, 3));
+        assert!(state.choose(Pill::Effort, 1));
+        assert_eq!(state.label(Pill::Effort), "Extra high");
+        assert_eq!(state.composer.effort.code(), Some("xhigh"));
+        assert!(state.choose(Pill::Model, 1));
+        assert_eq!(state.composer.effort.code(), None);
+        assert!(state.options(Pill::Effort).is_empty());
+        assert!(!state.choose(Pill::Effort, 0));
+        let stale = ComposerState::new(
+            state.models,
+            Composer {
+                model: 4,
+                ..Default::default()
+            },
+        );
+        assert_eq!(stale.label(Pill::Model), "Choose a model");
+        assert_eq!(submit(FieldMode::Ask, "hold this", &stale), None);
+        assert_eq!(
+            submit(FieldMode::Search, "hold this", &stale),
+            Some(Submit::Search("hold this".into()))
+        );
     }
 
     #[test]
@@ -1576,8 +1824,8 @@ mod tests {
             field.show(Placement::NewTab, FieldMode::Search, window, cx)
         });
         assert!(
-            !drawn("trefoil", &field, cx),
-            "New Tab keeps the field alone"
+            drawn("trefoil", &field, cx),
+            "New Tab and empty Spaces share their mark"
         );
         assert!(
             drawn("Send dim", &field, cx),
@@ -1586,7 +1834,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn suggestions_hang_under_the_address_field_only(cx: &mut TestAppContext) {
+    fn switching_placement_clears_previous_suggestions(cx: &mut TestAppContext) {
         let (field, _, cx) = open(Placement::Address, cx);
         let suggestions = vec![Suggestion {
             title: "woven".into(),
@@ -1607,7 +1855,7 @@ mod tests {
     ) {
         let (field, host, cx) = open(Placement::EmptySpace, cx);
         field.update(cx, |field, cx| {
-            field.set_models(Vec::new(), cx);
+            field.set_composer(ComposerState::new(Vec::new(), Composer::default()), cx);
             field.set_mode(FieldMode::Ask, cx);
             field.toggle_menu(Pill::Model, cx);
         });
@@ -1685,6 +1933,31 @@ mod tests {
         let (x, y) = mark.center();
         cx.simulate_click(gpui::point(px(x), px(y)), gpui::Modifiers::none());
         cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn only_a_regular_new_tab_in_ask_mode_offers_context_without_submitting(
+        cx: &mut TestAppContext,
+    ) {
+        crate::probe::enable();
+        cx.update(crate::skin::init);
+        let (field, host, cx) = open(Placement::NewTab, cx);
+        assert!(!drawn("Attachments and tools", &field, cx));
+        cx.simulate_input("Review my notes");
+        cx.simulate_keystrokes("tab");
+        click("composer-add", cx);
+        assert_eq!(*host.actions.borrow(), [FieldAction::AddContext]);
+        field.read_with(cx, |field, cx| {
+            assert_eq!(field.input().read(cx).text(), "Review my notes");
+            assert_eq!(field.mode(), FieldMode::Ask);
+        });
+        field.update(cx, |field, cx| field.set_private(true, cx));
+        cx.run_until_parked();
+        assert!(!drawn("Attachments and tools", &field, cx));
+        assert_eq!(
+            field.read_with(cx, |field, _| field.mode()),
+            FieldMode::Search
+        );
     }
 
     #[gpui::test]
@@ -1820,6 +2093,12 @@ mod tests {
             input_focused(&field, cx),
             "the pill took the keyboard from the input"
         );
+        click("woven-composer-option-2", cx);
+        assert_eq!(
+            field.read_with(cx, |f, _| f.composer().composer.effort),
+            Effort::High
+        );
+        assert!(input_focused(&field, cx));
         cx.simulate_input("book it");
         click("field-send", cx);
         assert!(

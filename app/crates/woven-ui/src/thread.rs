@@ -90,11 +90,15 @@ pub struct Thread {
     pub running: Option<u64>,
     pub took: Option<u64>,
     pub site: Arc<str>,
+    pub guard_at: Option<std::time::Instant>,
+    pub allow_site: bool,
     pub space: Arc<str>,
     pub open_tabs: Vec<OpenTab>,
     pub messages: Vec<Message>,
     pub tiles: Vec<Tile>,
     pub saved_logins: bool,
+    pub document_bound_sign_in: bool,
+    pub speed: Option<Arc<str>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,7 +125,7 @@ pub enum ThreadAction {
         tier: Tier,
     },
     Tile(u64, Move),
-    Verdict(Verdict),
+    Verdict(Verdict, Option<std::time::Instant>),
     SavedLogins(bool),
     CollapseSidebar(bool),
     Stop,
@@ -130,6 +134,11 @@ pub enum ThreadAction {
 
 pub trait ThreadHost {
     fn thread(&self, agent: &str, action: ThreadAction, cx: &mut App);
+
+    fn submit(&self, agent: &str, send: ThreadAction, cx: &mut App) -> Result<(), &'static str> {
+        self.thread(agent, send, cx);
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -362,11 +371,7 @@ pub fn mode(tier: Tier) -> &'static str {
 }
 
 pub fn effort_label(effort: Effort) -> &'static str {
-    match effort {
-        Effort::Low => "Low",
-        Effort::Medium => "Medium",
-        Effort::High => "High",
-    }
+    effort.label()
 }
 
 pub fn provider_ink(provider: &str) -> u32 {
@@ -423,6 +428,7 @@ enum Look {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Act {
+    Review(Option<Verdict>),
     Verdict(Verdict),
     Handoff(Move),
     HandBack,
@@ -457,10 +463,14 @@ pub struct ThreadWorkspace {
     resizing: bool,
     docked: bool,
     pressed: Option<(f32, f32)>,
+    reviewing: Option<Verdict>,
     menu: Option<Menu>,
     hint: &'static str,
     input: Entity<TextInput>,
     composer: ComposerState,
+    current: crate::field::Composer,
+    pending_send: Option<ThreadAction>,
+    notice: Option<&'static str>,
     surface: SurfaceStyle,
     focus_handle: FocusHandle,
 }
@@ -473,6 +483,14 @@ impl ThreadWorkspace {
         cx: &mut Context<Self>,
     ) -> Self {
         let input = cx.new(|cx| TextInput::new(REPLY, cx).multi_line(4));
+        cx.observe(&input, |view: &mut Self, _, cx| {
+            if view.pending_send.is_some() && view.draft(cx) != view.pending_send {
+                view.pending_send = None;
+                view.notice = Some("Your draft changed. Review it again before sending.");
+                cx.notify();
+            }
+        })
+        .detach();
         let handoff = Handoff::follow(None, std::slice::from_ref(&thread.agent));
         Self {
             host,
@@ -486,9 +504,13 @@ impl ThreadWorkspace {
             resizing: false,
             docked: false,
             pressed: None,
+            reviewing: None,
             menu: None,
             hint: REPLY,
             input,
+            current: composer.composer,
+            pending_send: None,
+            notice: None,
             composer,
             surface: SurfaceStyle::default(),
             focus_handle: cx.focus_handle(),
@@ -571,7 +593,42 @@ impl ThreadWorkspace {
         }
     }
 
+    pub fn set_composer(&mut self, mut live: ComposerState, cx: &mut Context<Self>) {
+        self.pending_send = None;
+        self.menu = None;
+        self.current = live.composer;
+        if !self.input.read(cx).text().is_empty() {
+            let previous = self.composer.model();
+            if let Some(at) = live
+                .models
+                .iter()
+                .position(|choice| Some(choice) == previous)
+            {
+                live.composer.model = at;
+                live.composer.effort = self.composer.composer.effort;
+                live.reconcile_effort();
+                live.composer.tier = live.composer.tier.min(self.composer.composer.tier);
+            } else {
+                live.composer.model = live.models.len();
+                live.composer.effort = Effort::Auto;
+                self.notice = Some("This model changed. Choose a model before sending.");
+            }
+        }
+        self.composer = live;
+        cx.notify();
+    }
+
     pub fn set_thread(&mut self, thread: Thread, surface: SurfaceStyle, cx: &mut Context<Self>) {
+        if self.thread.speed != thread.speed || self.thread.agent.id != thread.agent.id {
+            self.pending_send = None;
+        }
+        if self.thread.guard_at != thread.guard_at
+            || self.thread.agent.ask != thread.agent.ask
+            || self.thread.agent.id != thread.agent.id
+            || self.thread.site != thread.site
+        {
+            self.reviewing = None;
+        }
         self.handoff = Handoff::follow(self.handoff.take(), std::slice::from_ref(&thread.agent));
         let tabs: Vec<u64> = thread.tiles.iter().map(|tile| tile.tab).collect();
         self.yours.retain(|tab| tabs.contains(tab));
@@ -663,8 +720,13 @@ impl ThreadWorkspace {
     }
 
     pub fn verdict(&mut self, verdict: Verdict, cx: &mut Context<Self>) {
-        if self.guard().is_some() {
-            self.tell(ThreadAction::Verdict(verdict), cx);
+        if self.guard().is_some()
+            && (verdict == Verdict::Deny || self.reviewing == Some(verdict))
+            && (verdict != Verdict::AlwaysOnSite || self.thread.allow_site)
+        {
+            self.reviewing = None;
+            self.tell(ThreadAction::Verdict(verdict, self.thread.guard_at), cx);
+            cx.notify();
         }
     }
 
@@ -683,6 +745,7 @@ impl ThreadWorkspace {
     }
 
     pub fn open_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
+        self.pending_send = None;
         self.menu = match self.menu == Some(menu) {
             true => None,
             false => Some(menu),
@@ -707,30 +770,50 @@ impl ThreadWorkspace {
         self.tell(ThreadAction::Close, cx);
     }
 
+    fn draft(&self, cx: &App) -> Option<ThreadAction> {
+        let prompt = self.input.read(cx).text().trim().to_owned();
+        if prompt.is_empty() || self.input.read(cx).composing() {
+            return None;
+        }
+        Some(ThreadAction::Send {
+            prompt,
+            model: self.composer.model()?.clone(),
+            effort: self.composer.composer.effort,
+            tier: self.composer.composer.tier,
+        })
+    }
+
     pub fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let typed = self.input.read(cx).text().trim().to_string();
-        let Some(model) = self.composer.model().cloned() else {
-            return;
-        };
-        if typed.is_empty() {
+        let Some(send) = self.draft(cx) else { return };
+        let chosen = self.composer.composer;
+        if chosen.model != self.current.model || chosen.tier > self.current.tier {
+            self.menu = None;
+            self.pending_send = Some(send);
+            self.notice = None;
+            cx.notify();
             return;
         }
-        let composer = self.composer.composer;
-        self.tell(
-            ThreadAction::Send {
-                prompt: typed,
-                model,
-                effort: composer.effort,
-                tier: composer.tier,
-            },
-            cx,
-        );
-        self.input
-            .update(cx, |input, cx| input.reset("".into(), window, cx));
+        self.deliver(send, window, cx);
+    }
+
+    fn deliver(&mut self, send: ThreadAction, window: &mut Window, cx: &mut Context<Self>) {
+        self.pending_send = None;
+        if self.draft(cx).as_ref() != Some(&send) {
+            self.notice = Some("Your draft changed. Review it again before sending.");
+        } else if let Err(why) = self.host.submit(&self.thread.agent.id, send, cx) {
+            self.notice = Some(why);
+        } else {
+            self.notice = None;
+            self.input
+                .update(cx, |input, cx| input.reset("".into(), window, cx));
+        }
+        cx.notify();
     }
 
     pub fn choose(&mut self, pill: Pill, at: usize, cx: &mut Context<Self>) {
         self.composer.choose(pill, at);
+        self.pending_send = None;
+        self.notice = None;
         self.menu = None;
         cx.notify();
     }
@@ -748,7 +831,7 @@ impl ThreadWorkspace {
         let empty = self.input.read(cx).text().trim().is_empty();
         let paused = matches!(self.focus_state(), TileFocusState::InteractingPaused { .. });
         match () {
-            _ if empty && self.guard().is_some() => self.verdict(Verdict::Approve, cx),
+            _ if empty && self.guard().is_some() => {}
             _ if empty && self.asked_handoff().is_some() => self.handoff_move(Move::StepIn, cx),
             _ if empty && paused => self.hand_back(cx),
             _ => self.send(window, cx),
@@ -766,7 +849,12 @@ impl ThreadWorkspace {
                 self.menu = None;
                 cx.notify();
             }
+            ("escape", _) if self.pending_send.is_some() => {
+                self.pending_send = None;
+                cx.notify();
+            }
             ("escape", _) if self.focused.is_some() => self.leave_focus(cx),
+            ("escape", _) if self.reviewing.is_some() => self.act(Act::Review(None), cx),
             ("escape", _) if self.guard().is_some() => self.verdict(Verdict::Deny, cx),
             ("escape", _) => self.close(cx),
             _ => return,
@@ -776,6 +864,10 @@ impl ThreadWorkspace {
 
     fn act(&mut self, act: Act, cx: &mut Context<Self>) {
         match act {
+            Act::Review(review) => {
+                self.reviewing = review;
+                cx.notify();
+            }
             Act::Verdict(verdict) => self.verdict(verdict, cx),
             Act::Handoff(step) => self.handoff_move(step, cx),
             Act::HandBack => self.hand_back(cx),
@@ -1002,19 +1094,56 @@ impl ThreadWorkspace {
         if let Some(ask) = self.guard() {
             let (title, desc) = asked(&ask.line);
             let site = self.thread.site.to_string();
+            if let Some(review) = self.reviewing {
+                let (title, desc, confirm) = match review {
+                    Verdict::AlwaysOnSite if self.thread.allow_site => (
+                        format!("Always allow on {site}?"),
+                        "Allow this agent to click, type and download on this site across tasks. Sensitive sites and protected actions still have separate checks.".to_owned(),
+                        "Always allow".to_owned(),
+                    ),
+                    Verdict::Approve => (
+                        "Change access for this task?".to_owned(),
+                        format!("This applies across sites. {}", ask.lift.promise()),
+                        format!("Allow {}", ask.lift.label()),
+                    ),
+                    _ => return None,
+                };
+                return Some(Dock {
+                    title,
+                    desc,
+                    site,
+                    preview: String::new(),
+                    actions: vec![
+                        DockAction {
+                            label: confirm,
+                            kbd: None,
+                            look: Look::Primary,
+                            act: Act::Verdict(review),
+                            right: false,
+                        },
+                        DockAction {
+                            label: "Back".into(),
+                            kbd: Some("⎋"),
+                            look: Look::Plain,
+                            act: Act::Review(None),
+                            right: true,
+                        },
+                    ],
+                });
+            }
             let mut actions = vec![DockAction {
-                label: "Approve".into(),
-                kbd: Some("↩"),
+                label: "Review access…".into(),
+                kbd: None,
                 look: Look::Primary,
-                act: Act::Verdict(Verdict::Approve),
+                act: Act::Review(Some(Verdict::Approve)),
                 right: false,
             }];
-            if !site.is_empty() {
+            if self.thread.allow_site && !site.is_empty() {
                 actions.push(DockAction {
-                    label: format!("Always on {site}"),
+                    label: "Allow site…".into(),
                     kbd: None,
                     look: Look::Plain,
-                    act: Act::Verdict(Verdict::AlwaysOnSite),
+                    act: Act::Review(Some(Verdict::AlwaysOnSite)),
                     right: false,
                 });
             }
@@ -1120,6 +1249,7 @@ impl ThreadWorkspace {
         let mut right: Vec<Stateful<Div>> = Vec::new();
         for (at, action) in dock.actions.into_iter().enumerate() {
             let act = action.act;
+            let at_review = (self.thread.guard_at, self.reviewing);
             #[cfg(test)]
             crate::button::BUILT.with_borrow_mut(|built| built.push(action.label.clone()));
             let (bg, ink, weight) = match action.look {
@@ -1148,7 +1278,11 @@ impl ThreadWorkspace {
                 .whitespace_nowrap()
                 .child(SharedString::from(action.label))
                 .children((action.kbd).map(|key| kbd(theme, key, palette.kbd, ink, 4., 1.)))
-                .on_click(cx.listener(move |view, _, _, cx| view.act(act, cx)));
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if at_review == (view.thread.guard_at, view.reviewing) {
+                        view.act(act, cx)
+                    }
+                }));
             match action.right {
                 true => right.push(button),
                 false => left.push(button),
@@ -1265,6 +1399,30 @@ impl ThreadWorkspace {
             .on_click(cx.listener(move |view, _, _, cx| view.open_menu(menu, cx)))
     }
 
+    fn send_review(&self, theme: &'static Theme, send: &ThreadAction, cx: &Context<Self>) -> Div {
+        use crate::button::{Weight, button};
+        let ThreadAction::Send { model, tier, .. } = send else {
+            return div();
+        };
+        let change = self.composer.composer.model != self.current.model;
+        let increase = *tier > self.current.tier;
+        let approved = send.clone();
+        let same = self.draft(cx).as_ref() == Some(send);
+        div().flex().flex_col().gap(px(6.)).text_size(px(12.)).text_color(rgba(theme.ink))
+            .when(change, |d|d.child(format!("Switch to {} and send? This model may receive earlier messages, shared pages and tool results.",model.label)))
+            .when(increase, |d|d.child(format!("Allow {} for this task? {}",tier.mode(),tier.promise())))
+            .when(!same,|d|d.child("Your draft changed. Review it again before sending."))
+            .child(div().flex().justify_end().items_center().gap(px(6.))
+                .child(button("woven-thread-cancel-send",theme,"Cancel",Weight::Plain).on_press(cx.listener(|me,_,window,cx|{
+                    me.pending_send=None;
+                    window.focus(&me.input.focus_handle(cx),cx);
+                    cx.notify();
+                })))
+                .child(button("woven-thread-confirm-send",theme,"Confirm and send",Weight::Quiet).disabled(!same).on_press(cx.listener(move|me,_,window,cx|{
+                    if me.pending_send.as_ref()==Some(&approved){me.deliver(approved.clone(),window,cx);}
+                }))))
+    }
+
     fn composer(
         &self,
         theme: &'static Theme,
@@ -1276,8 +1434,23 @@ impl ThreadWorkspace {
         let tier = composer.tier;
         let model = self.composer.model().cloned();
         let model_label = model.as_ref().map_or_else(
-            || "Connect a provider".to_string(),
-            |model| model.label.to_string(),
+            || {
+                if self.composer.models.is_empty() {
+                    "Connect a provider"
+                } else {
+                    "Choose a model"
+                }
+                .to_owned()
+            },
+            |model| match self
+                .thread
+                .speed
+                .as_deref()
+                .filter(|_| composer.model == self.current.model)
+            {
+                Some(speed) => format!("{speed} · {}", model.label),
+                None => model.label.to_string(),
+            },
         );
         let effort = effort_label(composer.effort);
         #[cfg(test)]
@@ -1319,18 +1492,36 @@ impl ThreadWorkspace {
             .child(icon(Icon::ChevronDown, 10., theme.ink3));
         let model_button = self
             .bar_button("woven-thread-model", theme, Menu::Model, cx)
+            .min_w_0()
+            .flex_shrink(1.)
+            .overflow_hidden()
+            .relative()
+            .children(crate::probe::track(
+                "woven-thread-model",
+                model_label.clone(),
+            ))
             .when_some(model.as_ref(), |button, model| {
                 button.child(badge(&model.provider, 13.))
             })
-            .child(SharedString::from(model_label))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(SharedString::from(model_label)),
+            )
             .child(icon(Icon::ChevronDown, 10., theme.ink3));
-        let effort_button = (!side).then(|| {
+        let effort_button = (!side && !self.composer.efforts().is_empty()).then(|| {
             self.bar_button("woven-thread-effort", theme, Menu::Effort, cx)
                 .child(effort)
                 .child(icon(Icon::ChevronDown, 10., theme.ink3))
         });
         let send = div()
             .id("woven-thread-send")
+            .relative()
+            .children(crate::probe::track(
+                "woven-thread-send",
+                if circle_stops { "Stop" } else { "Send" },
+            ))
             .flex_none()
             .size(px(SEND))
             .flex()
@@ -1362,9 +1553,22 @@ impl ThreadWorkspace {
                     .rounded(px(DOCK_RADIUS))
                     .bg(rgba(palette.composer))
                     .shadow(vec![line(palette.composer_line), cast(0x00000014, 6., 24.)])
+                    .when_some(self.notice, |el, reason| {
+                        el.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgba(theme.ink2))
+                                .child(reason),
+                        )
+                    })
+                    .when_some(self.pending_send.as_ref(), |el, pending| {
+                        el.child(self.send_review(theme, pending, cx))
+                    })
                     .child(
                         div()
                             .min_h(px(20.))
+                            .relative()
+                            .children(crate::probe::track("woven-thread-input", "Reply"))
                             .text_size(px(13.))
                             .text_color(rgba(theme.ink))
                             .child(self.input.clone()),
@@ -1455,16 +1659,26 @@ impl ThreadWorkspace {
                             .into_any_element()
                     }));
                     let saved = self.thread.saved_logins;
-                    rows.push(
-                        pop_row("woven-thread-saved-logins", false)
-                            .child(icon(Icon::Lock, 13., POP_INK2))
-                            .child(row_text(SAVED_LOGINS))
-                            .child(cue_text(if saved { "On" } else { "Off" }, POP_INK3))
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.tell(ThreadAction::SavedLogins(!saved), cx)
-                            }))
-                            .into_any_element(),
-                    );
+                    let supported = self.thread.document_bound_sign_in;
+                    if supported || saved {
+                        let label = if !supported {
+                            "Turn off"
+                        } else if saved {
+                            "On"
+                        } else {
+                            "Off"
+                        };
+                        rows.push(
+                            pop_row("woven-thread-saved-logins", false)
+                                .child(icon(Icon::Lock, 13., POP_INK2))
+                                .child(row_text(SAVED_LOGINS))
+                                .child(cue_text(label, POP_INK3))
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    view.tell(ThreadAction::SavedLogins(!saved), cx)
+                                }))
+                                .into_any_element(),
+                        );
+                    }
                     rows.push(
                         div()
                             .px(px(8.))
@@ -1472,7 +1686,11 @@ impl ThreadWorkspace {
                             .pb(px(4.))
                             .text_size(px(10.5))
                             .text_color(rgba(POP_INK3))
-                            .child(VAULT)
+                            .child(if supported {
+                                VAULT
+                            } else {
+                                "Sign in yourself on this engine."
+                            })
                             .into_any_element(),
                     );
                     rows
@@ -1498,10 +1716,14 @@ impl ThreadWorkspace {
                             pop_row(("woven-thread-model-row", at), on)
                                 .child(badge(&model.provider, 14.))
                                 .child(row_text(&model.label))
-                                .map(|row| match on {
-                                    true => row.child(icon(Icon::Check, 12., palette(theme).ok)),
-                                    false => row.child(cue_text(&model.provider, POP_INK3)),
+                                .when(on, |row| {
+                                    row.child(icon(Icon::Check, 12., palette(theme).ok))
                                 })
+                                .relative()
+                                .children(crate::probe::track_id(
+                                    &("woven-thread-model-row", at).into(),
+                                    model.label.to_string(),
+                                ))
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     view.choose(Pill::Model, at, cx)
                                 }))
@@ -1512,7 +1734,8 @@ impl ThreadWorkspace {
                 }
                 Menu::Effort => {
                     let chosen = self.composer.composer.effort;
-                    Effort::ALL
+                    self.composer
+                        .efforts()
                         .iter()
                         .enumerate()
                         .map(|(at, &effort)| {
@@ -2310,7 +2533,7 @@ impl Focusable for ThreadWorkspace {
 
 impl Render for ThreadWorkspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = theme_of(window);
+        let theme = theme_of(window, cx);
         placeholder_ink(&self.input, theme, cx);
         let placeholder = self.placeholder();
         if self.hint != placeholder {
@@ -2430,6 +2653,8 @@ mod tests {
                 .then_some("github.com")
                 .unwrap_or_default()
                 .into(),
+            guard_at: None,
+            allow_site: false,
             space: "Nordic Bank".into(),
             open_tabs: vec![OpenTab {
                 tab: 9,
@@ -2468,6 +2693,8 @@ mod tests {
                 },
             ],
             saved_logins: false,
+            document_bound_sign_in: true,
+            speed: None,
         }
     }
 
@@ -2475,11 +2702,13 @@ mod tests {
         ComposerState::new(
             vec![
                 ModelChoice {
+                    efforts: Effort::supported(["low", "medium", "high"]),
                     provider: "claude".into(),
                     id: "claude-opus-5-5".into(),
                     label: "Opus 5.5".into(),
                 },
                 ModelChoice {
+                    efforts: Effort::supported(["low", "medium", "high"]),
                     provider: "codex".into(),
                     id: "gpt-5.3-codex".into(),
                     label: "GPT-5.3-Codex".into(),
@@ -2576,10 +2805,23 @@ mod tests {
 
     #[derive(Default)]
     struct Recorder {
+        refuse: std::cell::Cell<bool>,
         actions: RefCell<Vec<ThreadAction>>,
     }
 
     impl ThreadHost for Recorder {
+        fn submit(
+            &self,
+            agent: &str,
+            send: ThreadAction,
+            cx: &mut App,
+        ) -> Result<(), &'static str> {
+            if self.refuse.get() {
+                return Err("Task changed");
+            }
+            self.thread(agent, send, cx);
+            Ok(())
+        }
         fn thread(&self, agent: &str, action: ThreadAction, _: &mut App) {
             assert_eq!(agent, "task-1");
             self.actions.borrow_mut().push(action);
@@ -2653,6 +2895,65 @@ mod tests {
         );
         cx.simulate_keystrokes("escape");
         assert_eq!(host.actions.borrow().last(), Some(&ThreadAction::Close));
+    }
+
+    #[gpui::test]
+    fn changing_the_destination_or_raising_access_requires_the_same_draft(cx: &mut TestAppContext) {
+        let (view, host, cx) = open(AgentState::Idle, cx);
+        cx.simulate_input("Review my list");
+        view.update(cx, |view, cx| view.choose(Pill::Model, 1, cx));
+        cx.simulate_keystrokes("enter");
+        assert!(host.actions.borrow().is_empty());
+        assert!(drawn("Confirm and send", &view, cx));
+        let approved = view.read_with(cx, |v, _| v.pending_send.clone().unwrap());
+        cx.simulate_input(" tomorrow");
+        view.update_in(cx, |v, w, cx| v.deliver(approved, w, cx));
+        assert!(host.actions.borrow().is_empty());
+        assert_eq!(
+            view.read_with(cx, |v, cx| v.input().read(cx).text().to_string()),
+            "Review my list tomorrow"
+        );
+        view.update(cx, |view, cx| {
+            view.choose(Pill::Model, 0, cx);
+            view.choose(Pill::Tier, 2, cx);
+        });
+        cx.simulate_keystrokes("enter");
+        assert!(drawn("Confirm and send", &view, cx));
+        cx.simulate_keystrokes("escape");
+        assert!(host.actions.borrow().is_empty());
+        assert!(!drawn("Confirm and send", &view, cx));
+        cx.simulate_keystrokes("enter");
+        view.update_in(cx, |v, w, cx| {
+            v.deliver(v.pending_send.clone().unwrap(), w, cx)
+        });
+        assert!(matches!(host.actions.borrow().as_slice(),
+            [ThreadAction::Send{prompt,tier:Tier::Full,..}] if prompt=="Review my list tomorrow"));
+        assert!(view.read_with(cx, |v, cx| v.input().read(cx).text().is_empty()));
+    }
+
+    #[gpui::test]
+    fn retired_models_and_a_refusal_keep_the_unsent_reply(cx: &mut TestAppContext) {
+        let (view, host, cx) = open(AgentState::Idle, cx);
+        cx.simulate_input("Do not lose this");
+        view.update(cx, |v, cx| {
+            let mut offered = composer();
+            offered.models.remove(0);
+            v.set_composer(offered, cx);
+            assert!(v.composer.model().is_none());
+        });
+        cx.simulate_keystrokes("enter");
+        assert!(host.actions.borrow().is_empty());
+        host.refuse.set(true);
+        view.update(cx, |v, cx| v.choose(Pill::Model, 0, cx));
+        cx.simulate_keystrokes("enter");
+        assert!(host.actions.borrow().is_empty());
+        view.read_with(cx, |v, cx| {
+            assert_eq!(v.notice, Some("Task changed"));
+            assert_eq!(v.input().read(cx).text(), "Do not lose this");
+        });
+        host.refuse.set(false);
+        cx.simulate_keystrokes("enter");
+        assert_eq!(host.actions.borrow().len(), 1);
     }
 
     #[gpui::test]
@@ -2856,23 +3157,34 @@ mod tests {
         let (view, host, cx) = open(AgentState::Waiting, cx);
         for label in [
             "Posting a comment on github.com?",
-            "Approve",
-            "Always on github.com",
+            "Review access…",
             "Deny",
             "3 live tiles · 1 needs you",
         ] {
             assert!(drawn(label, &view, cx), "{label} is missing");
         }
         assert_eq!(view.read_with(cx, |view, _| view.placeholder()), INSTEAD);
+        assert!(!drawn("Allow site…", &view, cx));
+        cx.simulate_keystrokes("enter");
+        assert!(host.actions.borrow().is_empty());
+        view.update(cx, |view, cx| {
+            view.act(Act::Review(Some(Verdict::Approve)), cx)
+        });
+        assert!(drawn("Allow Full access", &view, cx));
         cx.simulate_keystrokes("enter");
         cx.simulate_keystrokes("escape");
-        view.update(cx, |view, cx| view.verdict(Verdict::AlwaysOnSite, cx));
+        assert!(host.actions.borrow().is_empty());
+        view.update(cx, |view, cx| {
+            view.act(Act::Review(Some(Verdict::Approve)), cx);
+            view.verdict(Verdict::Approve, cx);
+            view.verdict(Verdict::AlwaysOnSite, cx);
+        });
+        cx.simulate_keystrokes("escape");
         assert_eq!(
             *host.actions.borrow(),
             [
-                ThreadAction::Verdict(Verdict::Approve),
-                ThreadAction::Verdict(Verdict::Deny),
-                ThreadAction::Verdict(Verdict::AlwaysOnSite),
+                ThreadAction::Verdict(Verdict::Approve, None),
+                ThreadAction::Verdict(Verdict::Deny, None)
             ]
         );
         cx.simulate_input("only the first one");
@@ -2888,10 +3200,10 @@ mod tests {
         view.update(cx, |view, cx| {
             view.set_thread(working, SurfaceStyle::Glass, cx)
         });
-        assert!(!drawn("Approve", &view, cx));
+        assert!(!drawn("Review access…", &view, cx));
         assert_eq!(view.read_with(cx, |view, _| view.placeholder()), REPLY);
         view.update(cx, |view, cx| view.verdict(Verdict::Approve, cx));
-        assert_eq!(host.actions.borrow().len(), 4, "no ask, no verdict");
+        assert_eq!(host.actions.borrow().len(), 3, "no ask, no verdict");
     }
 
     #[gpui::test]

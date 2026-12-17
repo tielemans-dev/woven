@@ -402,13 +402,10 @@ gfx::Rect Placed(VideoOverlayWindowViews* window,
   Settling().Stop();
   ++g_shows;
   g_pointer_in = false;
-  const std::optional<gfx::Rect> left = LastLeft();
-  const gfx::Rect on =
-      left ? display::Screen::Get()->GetDisplayMatching(*left).work_area() : work_area;
-  placed = FirstMiniPlayerPlace(bounds.size(), left, on);
+  placed = FirstMiniPlayerPlace(bounds.size(), LastLeft(), work_area);
   LOG(ERROR) << "browser: mini player placed at " << placed.x() << " " << placed.y() << " "
-             << placed.width() << " " << placed.height() << " on " << on.x() << " " << on.y()
-             << " " << on.width() << " " << on.height();
+             << placed.width() << " " << placed.height() << " on " << work_area.x() << " "
+             << work_area.y() << " " << work_area.width() << " " << work_area.height();
   return placed;
 }
 

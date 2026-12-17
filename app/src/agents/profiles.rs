@@ -80,6 +80,9 @@ struct Chosen {
 
 #[derive(Default)]
 pub(super) struct Profiles {
+    pub(super) command: Option<String>,
+    pub(super) save_command_tasks: bool,
+    after: u64,
     off: HashMap<String, BTreeSet<String>>,
     chosen: HashMap<(String, u64), Chosen>,
     picking: HashMap<u64, (Act, String)>,
@@ -115,6 +118,92 @@ fn list_key(agent: &str) -> &str {
 }
 
 impl Agents {
+    pub fn save_command_tasks(&self) -> bool {
+        self.profiles.save_command_tasks
+    }
+
+    pub fn set_save_command_tasks(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.profiles.save_command_tasks != on {
+            self.profiles.save_command_tasks = on;
+            self.save();
+            cx.notify();
+        }
+    }
+
+    pub fn command_profile(&self) -> Option<&str> {
+        self.profiles.command.as_deref()
+    }
+
+    pub fn set_command_profile(&mut self, profile: Option<&str>, cx: &mut Context<Self>) -> bool {
+        let key = super::Client::Command.id();
+        if self.command_profile() == profile {
+            return true;
+        }
+        if profile.is_some_and(|p| !self.allowed_profiles(key).iter().any(|a| a.folder == p)) {
+            return false;
+        }
+        self.profiles.after = super::server::next_call();
+        self.forget_waiting(key, None, cx);
+        self.cancel_agent_reviews(key, cx);
+        self.session_stopped(key, cx);
+        if let Some((server, _)) = &self.server {
+            server.disconnect(key);
+        }
+        self.current.retain(|(who, _), _| who != key);
+        self.profiles.chosen.retain(|(who, _), _| who != key);
+        self.profiles.command = profile.map(str::to_owned);
+        if let Some(sites) = self.grants.get_mut(key) {
+            sites.retain(|_, allow| !*allow);
+        }
+        if let Some(target) = profile {
+            for p in self.browser.profiles() {
+                if p.folder != target {
+                    self.hand_back_profile(key, &p.folder, cx);
+                }
+            }
+        }
+        self.note(key, 0, "command_profile", "", "");
+        self.save();
+        cx.notify();
+        true
+    }
+
+    pub(super) fn target_profiles(&self, agent: &str) -> Vec<Profile> {
+        let mut allowed = self.allowed_profiles(list_key(agent));
+        if agent == super::Client::Command.id()
+            && let Some(target) = self.command_profile()
+        {
+            allowed.retain(|p| p.folder == target);
+        }
+        allowed
+    }
+
+    pub(super) fn command_space_allowed(&self, agent: &str, space: u64) -> bool {
+        agent != super::Client::Command.id()
+            || self.command_profile().is_none_or(|target| {
+                space != 0
+                    && !self.browser.private_space(space)
+                    && self.browser.space_profile(space) == target
+            })
+    }
+
+    pub(super) fn check_command_target(&self, call: &super::Call, cx: &App) -> bool {
+        if call.agent != super::Client::Command.id() {
+            return true;
+        }
+        if call.id != 0 && call.id < self.profiles.after {
+            return false;
+        }
+        if self.command_profile().is_none() {
+            return true;
+        }
+        !self.target_profiles(&call.agent).is_empty()
+            && self
+                .tabs_of(call)
+                .iter()
+                .all(|tab| self.command_space_allowed(&call.agent, self.browser.space_of(*tab, cx)))
+    }
+
     pub fn several_profiles(&self) -> bool {
         self.browser.profiles().len() > 1
     }
@@ -142,6 +231,13 @@ impl Agents {
         }
     }
 
+    pub(super) fn threads_exclude(&self, folder: &str) -> bool {
+        self.profiles
+            .off
+            .get(THREADS)
+            .is_some_and(|off| off.contains(folder))
+    }
+
     pub fn set_profile_allowed(
         &mut self,
         key: &str,
@@ -160,6 +256,21 @@ impl Agents {
             false => off.insert(folder.to_string()),
         };
         if !on {
+            self.cancel_profile_reviews(key, folder, cx);
+            if key == THREADS {
+                self.clear_remote_options(Some(folder));
+                self.end_local_where(
+                    |p, scope| {
+                        p == folder
+                            && matches!(
+                                scope,
+                                super::LocalScope::Tasks | super::LocalScope::Trigger
+                            )
+                    },
+                    cx,
+                );
+                self.connectors.stop(Some(folder));
+            }
             self.hand_back_profile(key, folder, cx);
         }
         self.save();
@@ -193,7 +304,7 @@ impl Agents {
     }
 
     pub(super) fn profile_names(&self, agent: &str) -> String {
-        let names: Vec<String> = (self.allowed_profiles(list_key(agent)).into_iter())
+        let names: Vec<String> = (self.target_profiles(agent).into_iter())
             .map(|profile| profile.name)
             .collect();
         names.join("\n")
@@ -217,14 +328,27 @@ impl Agents {
         cx: &mut Context<Self>,
     ) {
         let thread = is_task(&act.agent);
-        let allowed = self.allowed_profiles(list_key(&act.agent));
+        let allowed = self.target_profiles(&act.agent);
+        if allowed.is_empty() {
+            return self.refuse(
+                act,
+                &host,
+                Refused::new("Choose an available profile in Settings › Developers."),
+                cx,
+            );
+        }
         match arguments.get("profile") {
             None | Some(Value::Null) => {}
             Some(Value::String(named)) => {
                 return match allowed.iter().find(|profile| profile.name == *named) {
                     Some(profile) => self.chosen(act, host, profile.clone(), Why::Asked, cx),
                     None => {
-                        let refused = Refused::new(cant_use(thread, named));
+                        let explanation = if act.agent == super::Client::Command.id() {
+                            "This command can’t use that profile. Check the target in Settings › Developers.".to_owned()
+                        } else {
+                            cant_use(thread, named)
+                        };
+                        let refused = Refused::new(explanation);
                         self.refuse(act, &host, refused, cx)
                     }
                 };
@@ -253,7 +377,9 @@ impl Agents {
                 };
             return self.chosen(act, host, profile, why, cx);
         }
-        if !self.several_profiles() {
+        if !self.several_profiles()
+            || (act.agent == super::Client::Command.id() && self.command_profile().is_some())
+        {
             let profile = allowed[0].clone();
             return self.chosen(act, host, profile, Why::Window, cx);
         }
@@ -274,7 +400,15 @@ impl Agents {
         let Some((act, host)) = self.profiles.picking.remove(&request) else {
             return;
         };
-        let allowed = self.allowed_profiles(list_key(&act.agent));
+        let allowed = self.target_profiles(&act.agent);
+        if allowed.is_empty() {
+            return self.refuse(
+                act,
+                &host,
+                Refused::new("Choose an available profile in Settings › Developers."),
+                cx,
+            );
+        }
         let picked = allowed
             .iter()
             .find(|each| profile != 0 && each.id == profile);
@@ -323,9 +457,18 @@ impl Agents {
     pub(super) fn open_chosen(&mut self, act: &Act, cx: &mut Context<Self>) -> Option<u64> {
         let key = (act.agent.clone(), act.call);
         let Some(chosen) = self.profiles.chosen.get(&key).cloned() else {
+            if act.agent == super::Client::Command.id() && self.command_profile().is_some() {
+                return None;
+            }
             self.space(&act.agent, cx);
             return Some(self.browser.open_tab(&act.agent, 0, &act.url, cx));
         };
+        if act.agent == super::Client::Command.id()
+            && self.command_profile().is_some()
+            && !self.target_profiles(&act.agent).contains(&chosen.profile)
+        {
+            return None;
+        }
         let space = self.space_in(&act.agent, &chosen.profile, cx);
         let tab = self
             .browser

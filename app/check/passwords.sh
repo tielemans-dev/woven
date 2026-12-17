@@ -40,7 +40,7 @@ log_in() {
   send key return
 }
 offered() {
-  expect "^browser: offer $tab $1 check@example.test " "the login brought no offer to $1"
+  expect "^browser: offer $tab $1 [0-9][0-9]*\$" "the login brought no offer to $1"
   expect '^browser: offer shown$' "the offer to $1 wasn't shown"
   expect "^browser: offer $tab takes input\$" "the offer to $1 never took input"
   offer_place
@@ -115,7 +115,7 @@ offered save
 skip_on_sway_xwayland "the offer's keys and the steps after them"
 send click $(offer_field)
 send key escape
-expect "^browser: offer $tab answered NotNow check@example.test\$" \
+expect "^browser: offer $tab answered NotNow\$" \
   "escape didn't decline the offer the key brought back"
 expect '^browser: offer hidden$' "declining didn't hide the offer the key brought back"
 go_from_bar "${site#http://}login.html"
@@ -140,7 +140,7 @@ send ime off
 send key a cmd
 send type check@example.test
 send key return
-expect "^browser: offer $tab answered Accept check@example.test\$" "return didn't save"
+expect "^browser: offer $tab answered Accept\$" "return didn't save"
 [ "$(since "$committed" | grep -c "^browser: offer $tab answered")" = 1 ] ||
   fail "return committing the composition answered"
 expect '^browser: offer hidden$' "saving didn't hide the offer"
@@ -227,7 +227,7 @@ offered update
 send click $(offer_field)
 in_offer "after a click in the update offer"
 send key escape
-expect "^browser: offer $tab answered NotNow check@example.test\$" "escape didn't decline"
+expect "^browser: offer $tab answered NotNow\$" "escape didn't decline"
 expect '^browser: offer hidden$' "declining didn't hide the offer"
 
 go_from_bar "localhost:$port/login.html"
@@ -236,7 +236,7 @@ send click 600 60
 log_in hunter2.check
 offered save
 send click $(offer_never)
-expect "^browser: offer $tab answered Never check@example.test\$" "Never didn't answer"
+expect "^browser: offer $tab answered Never\$" "Never didn't answer"
 expect '^browser: offer hidden$' "Never didn't hide the offer"
 
 last_controls() { grep '^browser: site controls http' "$log" | tail -1; }
@@ -454,7 +454,7 @@ submit_form 'Ada Lovelace' '1 Check Street' Springfield IL 62701 'United States'
 offered_to_save address
 ../tools/window-screenshot.sh "$pid" "$out/address-offer.png" || fail "no window to capture"
 send key return
-expect "^browser: offer $tab answered Accept \$" "return didn't save the address"
+expect "^browser: offer $tab answered Accept\$" "return didn't save the address"
 expect "^browser: offer $tab gone\$" "saving the address left Chrome's offer open"
 go_from_bar "${site#http://}address.html"
 expect "^browser: title $tab address\$" "the address page didn't load again"
@@ -472,7 +472,7 @@ submit_form 'Ada Lovelace' 4111111111111111 12 2030
 offered_to_save card
 ../tools/window-screenshot.sh "$pid" "$out/card-offer.png" || fail "no window to capture"
 send key escape
-expect "^browser: offer $tab answered NotNow \$" "escape didn't decline the card"
+expect "^browser: offer $tab answered NotNow\$" "escape didn't decline the card"
 expect "^browser: offer $tab gone\$" "declining the card left Chrome's offer open"
 
 if [ "$(uname)" = Darwin ]; then
@@ -549,7 +549,7 @@ expect "^browser: title $tab card\$" "the card page didn't load again"
 submit_form 'Grace Hopper' 5555555555554444 11 2031
 offered_to_save card
 send key return
-expect "^browser: offer $tab answered Accept \$" "return didn't save the card"
+expect "^browser: offer $tab answered Accept\$" "return didn't save the card"
 expect "^browser: offer $tab gone\$" "saving the card left Chrome's offer open"
 send click $page_point
 send key , cmd

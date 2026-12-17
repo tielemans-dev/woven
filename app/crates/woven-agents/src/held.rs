@@ -17,6 +17,7 @@ impl Life {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Event {
     HandOff,
+    Take,
     Passkey,
     Ask { holder: bool },
     HandBack,
@@ -35,6 +36,7 @@ pub enum Event {
 impl Event {
     pub fn way(self) -> &'static str {
         match self {
+            Event::Take => "taken over",
             Event::HandBack => "handed back",
             Event::MovedOn => super::tools::MOVED_ON,
             Event::Keep => "kept",
@@ -98,7 +100,8 @@ pub fn step(life: Life, event: Event) -> (Life, Actions) {
     match (life, event) {
         (Free, HandOff) => (HandedOff, A::TIMER | A::CARD),
         (Free, Passkey) => (Held, A::NONE),
-        (_, HandOff | Passkey) => (life, A::NONE),
+        (Free, Take) => (Held, A::NOTE | A::CARD),
+        (_, HandOff | Passkey | Take) => (life, A::NONE),
         (Free, Ask { .. }) | (_, Ask { holder: false }) => (life, A::NOT_HELD),
         (Held, Ask { holder: true }) => (Asked, A::CARD),
         (HandedOff | Asked, Ask { holder: true }) => (life, A::WAITING),

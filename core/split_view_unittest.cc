@@ -1,5 +1,6 @@
 #include "browser_core/split_view.h"
 
+#include <limits>
 #include <map>
 #include <string>
 #include <vector>
@@ -23,6 +24,71 @@ TEST(SplitViewTest, SharesAddUpToOneOrAreEven) {
   EXPECT_EQ(ScaledShares({}, 3), std::vector<double>());
   EXPECT_FALSE(ScaledShares({1, 1}, 3));
   EXPECT_FALSE(ScaledShares({1, 0}, 2));
+  EXPECT_FALSE(ScaledShares({1, std::numeric_limits<double>::infinity()}, 2));
+  EXPECT_FALSE(
+      ScaledShares({std::numeric_limits<double>::max(), std::numeric_limits<double>::max()}, 2));
+}
+
+TEST(SplitViewTest, MixedDirectionsRetainTheSiblingSizeAndRotate) {
+  SplitView panes{.tabs = {1, 2}, .shares = {0.6, 0.4}};
+  EXPECT_EQ(panes.Insert(3, 2, false, true), 2u);
+  EXPECT_EQ(panes.layout, "H.V..");
+  EXPECT_EQ(panes.shares, (std::vector<double>{0.6, 0.2, 0.2}));
+  EXPECT_EQ(panes.Insert(4, 1, true, true), 0u);
+  EXPECT_EQ(panes.layout, "HV..V..");
+  EXPECT_EQ(panes.tabs, (Tabs{4, 1, 2, 3}));
+  auto frames = SplitFrames(panes.layout, panes.shares, {20, 33, 990, 690}, 10);
+  ASSERT_EQ(frames.size(), 4u);
+  EXPECT_EQ(frames[0].width, 590);
+  EXPECT_EQ(frames[1].y, 383);
+  EXPECT_EQ(frames[2].x, 620);
+  EXPECT_EQ(frames[2].width, 390);
+  EXPECT_EQ(frames[3].height, 340);
+  panes.Remove(2);
+  EXPECT_EQ(panes.layout, "HV...");
+  EXPECT_EQ(panes.shares, (std::vector<double>{0.3, 0.3, 0.4}));
+  panes.RotateTo(true);
+  EXPECT_EQ(panes.layout, "VH...");
+  panes.Remove(3);
+  EXPECT_FALSE(panes.stacked);
+  EXPECT_TRUE(panes.layout.empty());
+  EXPECT_EQ(panes.shares, (std::vector<double>{0.5, 0.5}));
+}
+
+TEST(SplitViewTest, EveryValidFourPaneTreeSurvivesDroppingAnyLeaf) {
+  size_t valid = 0;
+  for (int code = 0; code < 2187; ++code) {
+    std::string layout;
+    for (int v = code; layout.size() < 7; v /= 3) {
+      layout.push_back(std::string_view(".HV")[v % 3]);
+    }
+    SplitView panes{.tabs = {1, 2, 3, 4}, .shares = {0.1, 0.2, 0.3, 0.4}};
+    if (!panes.SetLayout(layout)) {
+      EXPECT_TRUE(panes.layout.empty());
+      continue;
+    }
+    ++valid;
+    for (bc_id id : panes.tabs) {
+      SplitView smaller = panes;
+      smaller.Remove(id);
+      EXPECT_EQ(smaller.tabs.size(), 3u);
+      ASSERT_EQ(smaller.shares.size(), 3u);
+      EXPECT_NEAR(smaller.shares[0] + smaller.shares[1] + smaller.shares[2], 1, 1e-10);
+      if (!smaller.layout.empty()) {
+        EXPECT_EQ(SplitFrames(smaller.layout, smaller.shares, {0, 0, 500, 700}, 10).size(), 3u);
+      }
+    }
+  }
+  EXPECT_EQ(valid, 40u);
+}
+
+TEST(SplitViewTest, BadSavedLayoutsCannotChangeTheSplit) {
+  SplitView panes{.tabs = {1, 2, 3}};
+  EXPECT_TRUE(panes.SetLayout("H.V.."));
+  for (const char* bad : {"V..", "X.V..", "..H.V", "V.H.H..", "V...H"}) {
+    EXPECT_FALSE(panes.SetLayout(bad));
+    EXPECT_EQ(panes.layout, "H.V..");
+  }
 }
 
 TEST(SplitViewTest, ListsTheSplitsOfAListByKey) {

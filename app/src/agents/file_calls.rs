@@ -25,9 +25,14 @@ pub(super) struct Putting {
 pub(super) const NO_FILES: &str =
     "Not done: this task has no file tools. Go on without the file, or ask the user for it.";
 
+pub(super) const REACH_CHANGED: &str = "Not done: the user changed what this task can reach \
+     while this was under way. Try again if you still need it.";
+
 impl Agents {
     pub(super) fn has_files(&self, agent: &str) -> bool {
-        self.task(agent).is_some_and(|task| task.cli().is_some())
+        self.task(agent).is_some_and(|task| {
+            task.cli().is_some() && task.folder_session.is_none() && !self.explicit_return(agent)
+        })
     }
 
     pub(super) fn read_pdf(
@@ -82,29 +87,43 @@ mod unix {
     use gpui::Context;
     use serde_json::Value;
 
-    use super::{NO_FILES, Putting};
+    use super::{NO_FILES, Putting, REACH_CHANGED};
     use crate::agents::files::give::words::{self as upload_words, NotUploaded};
     use crate::agents::files::give::{self, NotGiven, Reach};
     use crate::agents::files::resolve::NeverIds;
     use crate::agents::files::tool::{self, Got, NotRead};
-    use crate::agents::files::{Listed, Never, Op, Row, shown_name, words};
+    use crate::agents::files::{Listed, Never, Op, Refused, Row, shown_name, words};
     use crate::agents::tier::Tier;
+    use crate::agents::wall::Granted;
     use crate::agents::{Act, Agents, ToolResult, site};
 
+    #[derive(Clone, PartialEq)]
     pub(in crate::agents) struct Reaches {
         tier: Tier,
-        folders: Vec<Listed>,
+        folder: Option<Granted>,
+        row: Row,
+        version: u64,
         attached: Option<PathBuf>,
         tasks: PathBuf,
     }
 
     impl Reaches {
+        fn folders(&self) -> Vec<Listed> {
+            (self.folder.iter())
+                .map(|folder| Listed::of(folder, self.row))
+                .collect()
+        }
+
         fn with<T>(&self, with: impl FnOnce(&Reach) -> T) -> T {
             let never = Never::here(Some(self.tasks.clone()));
             let never_ids = NeverIds::of(&never.by_identity());
+            let folders: Vec<Listed> = (self.folder.iter())
+                .filter(|folder| folder.still_picked())
+                .map(|folder| Listed::of(folder, self.row))
+                .collect();
             let reach = Reach {
                 tier: self.tier,
-                folders: &self.folders,
+                folders: &folders,
                 attached: self.attached.as_deref(),
                 never: &never,
                 never_ids: &never_ids,
@@ -118,12 +137,21 @@ mod unix {
             let task = self.task(agent).filter(|_| self.has_files(agent))?;
             Some(Reaches {
                 tier: task.tier,
-                folders: (task.files.folder.iter())
-                    .map(|folder| Listed::of(folder, Row::Change))
-                    .collect(),
+                folder: task.files.folder.clone(),
+                row: task
+                    .files
+                    .folder
+                    .as_ref()
+                    .map_or(Row::Read, |folder| self.folder_row(folder)),
+                version: task.file_version,
                 attached: task.files.attached.clone(),
                 tasks: self.tasks_dir(),
             })
+        }
+
+        fn still_reaches(&self, agent: &str, began: &Reaches) -> bool {
+            self.reaches(agent).as_ref() == Some(began)
+                && began.folder.as_ref().is_none_or(Granted::still_picked)
         }
 
         pub(in crate::agents) fn read_file(
@@ -139,7 +167,7 @@ mod unix {
                 _ = reply.send(ToolResult::error(NO_FILES));
                 return;
             };
-            let asked = match tool::asked(arguments, &reaches.folders) {
+            let asked = match tool::asked(arguments, &reaches.folders()) {
                 Ok(asked) => asked,
                 Err(told) => {
                     _ = reply.send(ToolResult::error(told));
@@ -147,17 +175,29 @@ mod unix {
                 }
             };
             let (agent, first, count) = (agent.to_string(), asked.first, asked.count);
+            let began = reaches.clone();
             let reading = (cx.background_executor())
                 .spawn(async move { reaches.with(|reach| tool::read(&asked, reach)) });
             cx.spawn(async move |agents, cx| {
                 let read = reading.await;
                 _ = agents.update(cx, |agents, cx| {
                     let name = read.name.clone();
+                    if !agents.still_reaches(&agent, &began) {
+                        agents.read_stale(&agent, connection, call, &name, &reply);
+                        cx.notify();
+                        return;
+                    }
                     match read.got {
                         Ok(Got::Pdf(bytes)) => {
                             let reply_pdf = reply.clone();
                             let (agent_pdf, name_pdf) = (agent.clone(), name.clone());
+                            let began_pdf = began.clone();
                             let done = move |agents: &mut Agents, pdf, _: &mut Context<Agents>| {
+                                if !agents.still_reaches(&agent_pdf, &began_pdf) {
+                                    let (agent, name) = (&agent_pdf, &name_pdf);
+                                    agents.read_stale(agent, connection, call, name, &reply_pdf);
+                                    return;
+                                }
                                 let answer = tool::pdf_answer(&pdf, first).map_err(NotRead::Unread);
                                 let ended =
                                     answer.as_ref().map(|read| read.cut).map_err(|not| *not);
@@ -210,6 +250,19 @@ mod unix {
             .detach();
         }
 
+        fn read_stale(
+            &mut self,
+            agent: &str,
+            connection: u64,
+            call: u64,
+            name: &str,
+            reply: &mpsc::Sender<ToolResult>,
+        ) {
+            self.name_step(agent, call, name, words::failed(words::Step::Read(name)));
+            self.note(agent, connection, "read_file", "", REACH_CHANGED);
+            _ = reply.send(ToolResult::error(REACH_CHANGED));
+        }
+
         fn read_ended(
             &mut self,
             agent: &str,
@@ -256,7 +309,8 @@ mod unix {
             };
             self.uploads += 1;
             let into = tool::uploads(&reaches.tasks, &act.agent).join(self.uploads.to_string());
-            let folders = reaches.folders.clone();
+            let folders = reaches.folders();
+            let began = reaches.clone();
             let paths: Vec<PathBuf> = (act.give.iter())
                 .map(|path| match Path::new(path).is_absolute() {
                     true => PathBuf::from(path),
@@ -265,6 +319,9 @@ mod unix {
                         .map_or(PathBuf::from(path), |folder| folder.root().join(path)),
                 })
                 .collect();
+            let request = self.next_request;
+            self.next_request += 1;
+            self.in_flight.describing.insert(request, act);
             let (copies_into, paths_in) = (into.clone(), paths.clone());
             let giving = (cx.background_executor()).spawn(async move {
                 reaches.with(|reach| give::give(&paths_in, many, reach, &copies_into))
@@ -272,6 +329,11 @@ mod unix {
             cx.spawn(async move |agents, cx| {
                 let given = giving.await;
                 _ = agents.update(cx, |agents, cx| {
+                    let Some(act) = agents.in_flight.describing.remove(&request) else {
+                        agents.browser.file_field_drop(field);
+                        give::forget(&into);
+                        return;
+                    };
                     let names = match &given {
                         Ok(copies) => copies.iter().map(|copy| shown_name(copy)).collect(),
                         Err(_) => paths.iter().map(|path| shown_name(path)).collect(),
@@ -282,6 +344,20 @@ mod unix {
                         site,
                         into,
                     };
+                    if !agents.upload_still_allowed(&putting.act, cx) {
+                        agents.not_put(putting, NotUploaded::FieldGone, field, cx);
+                        cx.notify();
+                        return;
+                    }
+                    if given.is_ok() && !agents.still_reaches(&putting.act.agent, &began) {
+                        let changed = NotGiven::File {
+                            index: 0,
+                            why: Refused::Changed,
+                        };
+                        agents.not_put(putting, NotUploaded::Given(changed), field, cx);
+                        cx.notify();
+                        return;
+                    }
                     match given {
                         Ok(copies) if agents.browser.file_field_put(field, &copies) => {
                             log!(
@@ -319,7 +395,7 @@ mod unix {
                         count => format!("{count} files"),
                     };
                     _ = putting.act.reply.send(ToolResult::text(format!(
-                        "Put {files} in the field. Take a snapshot to see what the page shows of them; nothing is sent until the page's form is."
+                        "Put {files} in the field. The site can read them now. Take a snapshot to check the page."
                     )));
                 }
                 LEFT => self.not_put(putting, NotUploaded::FieldGone, 0, cx),
@@ -359,6 +435,10 @@ mod unix {
                 NotUploaded::Given(NotGiven::Many) => {
                     "Not done: this field takes one file. Upload one.".into()
                 }
+                NotUploaded::Given(NotGiven::File {
+                    why: Refused::Changed,
+                    ..
+                }) => REACH_CHANGED.into(),
                 NotUploaded::Given(NotGiven::File { why, .. }) => words::told(Op::Read, why),
                 NotUploaded::Given(NotGiven::Copy { .. }) => {
                     "Not done: the file couldn't be copied for the page. Go on without it.".into()

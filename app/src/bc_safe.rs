@@ -265,7 +265,7 @@ pub fn tab_window(tab: Id) -> Id {
 }
 
 pub fn tab_split(tab: Id) -> Vec<Id> {
-    let mut split = [0; 3];
+    let mut split = [0; woven_state::panes::MAX_PANES];
     let count = unsafe { bc::bc_tab_split(tab, split.as_mut_ptr(), split.len()) };
     split[..count.min(split.len())].to_vec()
 }
@@ -549,6 +549,10 @@ pub fn tab_zoom(tab: Id, step: i32) -> i32 {
     unsafe { bc::bc_tab_zoom(tab, step) }
 }
 
+pub fn tab_picture_in_picture(tab: Id) {
+    unsafe { bc::bc_tab_picture_in_picture(tab) }
+}
+
 pub fn tab_set_site_permission(tab: Id, kind: i32, value: i32) {
     unsafe { bc::bc_tab_set_site_permission(tab, kind, value) }
 }
@@ -580,6 +584,24 @@ pub fn ad_block_filters_locked() -> bool {
 pub fn set_ad_block_filters(filters: &str) {
     let filters = c_text_or_blank(filters);
     unsafe { bc::bc_set_ad_block_filters(filters.as_ptr()) }
+}
+
+pub fn ad_block_lists() -> String {
+    text(bc::bc_ad_block_lists)
+}
+
+pub fn ad_block_lists_locked() -> bool {
+    unsafe { bc::bc_ad_block_lists_locked() }
+}
+
+pub fn set_ad_block_list(key: &str, on: bool) {
+    let key = c_text_or_blank(key);
+    unsafe { bc::bc_set_ad_block_list(key.as_ptr(), on) }
+}
+
+pub fn ad_blocking_turn_on_site(profile: Id, site: &str) {
+    let site = c_text_or_blank(site);
+    unsafe { bc::bc_ad_blocking_turn_on_site(profile, site.as_ptr()) }
 }
 
 pub fn tab_set_pinned_url(tab: Id, url: &str) {
@@ -710,6 +732,14 @@ pub fn profile_import_passwords(profile: Id, path: &str) -> Option<bool> {
 
 pub fn tab_show_in(tab: Id, view: *mut c_void, frame: Rect, corner_radius: f64) {
     unsafe { bc::bc_tab_show_in(tab, view, frame, corner_radius) }
+}
+
+pub fn tab_show_tile(tab: Id, view: *mut c_void, frame: Rect, corner_radius: f64) -> bool {
+    !view.is_null() && unsafe { bc::bc_tab_show_tile(tab, view, frame, corner_radius, false) }
+}
+
+pub fn tab_end_tile(tab: Id) {
+    unsafe { bc::bc_tab_end_tile(tab) }
 }
 
 pub fn tab_open_preview(opener: Id, url: &CStr, frame: Rect) -> Id {
@@ -1056,6 +1086,10 @@ pub fn tab_read_text(tab: Id, request: u64) {
     unsafe { bc::bc_tab_read_text(tab, request) }
 }
 
+pub fn tab_held(tab: Id) -> bool {
+    unsafe { bc::bc_tab_held(tab) }
+}
+
 pub fn tab_hand_back(tab: Id) -> bool {
     unsafe { bc::bc_tab_hand_back(tab) }
 }
@@ -1127,6 +1161,12 @@ pub fn profile_read(
 ) -> Option<()> {
     let url = c_text(url)?;
     unsafe { bc::bc_profile_read(profile, read, url.as_ptr(), max_bytes, timeout_ms) };
+    Some(())
+}
+
+pub fn agent_set_working(agent: &str, working: bool) -> Option<()> {
+    let agent = c_text(agent)?;
+    unsafe { bc::bc_agent_set_working(agent.as_ptr(), working) };
     Some(())
 }
 
@@ -1211,6 +1251,10 @@ pub fn agent_page(
     let text = text.split('\0').next().unwrap_or_default();
     let (agent, text) = (c_text(agent)?, c_text(text)?);
     unsafe { bc::bc_agent_page(agent.as_ptr(), tab, request, action, element, text.as_ptr()) };
+    if action == bc::BC_AGENT_PAGE_SIGN_IN as i32 {
+        use zeroize::Zeroize;
+        text.into_bytes_with_nul().zeroize();
+    }
     Some(())
 }
 
@@ -1744,6 +1788,10 @@ pub fn profile_set_secure_connections(profile: Id, on: bool) -> bool {
     unsafe { bc::bc_profile_set_secure_connections(profile, on) }
 }
 
+pub fn profile_archive_after(profile: Id) -> f64 {
+    unsafe { bc::bc_profile_archive_after(profile) }
+}
+
 pub fn profile_set_archive_after(profile: Id, seconds: f64) -> bool {
     unsafe { bc::bc_profile_set_archive_after(profile, seconds) }
 }
@@ -1824,6 +1872,17 @@ pub fn tab_show_autofill(tab: Id, logins: bool) -> bool {
     unsafe { bc::bc_tab_show_autofill(tab, logins) }
 }
 
+pub fn languages() -> String {
+    text(bc::bc_languages)
+}
+
+pub fn set_languages(languages: &str) -> bool {
+    let Some(languages) = c_text(languages) else {
+        return false;
+    };
+    unsafe { bc::bc_set_languages(languages.as_ptr()) }
+}
+
 macro_rules! prefs {
     ($($get:ident = $c_get:ident, $set:ident = $c_set:ident: $kind:ty;)*) => {$(
         pub fn $get() -> $kind {
@@ -1837,6 +1896,7 @@ macro_rules! prefs {
 }
 
 prefs! {
+    agent_tabs_close_after = bc_agent_tabs_close_after, set_agent_tabs_close_after = bc_set_agent_tabs_close_after: f64;
     archive_after = bc_archive_after, set_archive_after = bc_set_archive_after: f64;
     page_zoom = bc_page_zoom, set_page_zoom = bc_set_page_zoom: f64;
     appearance = bc_appearance, set_appearance = bc_set_appearance: i32;
@@ -1851,7 +1911,10 @@ prefs! {
     ad_blocking = bc_ad_blocking, set_ad_blocking = bc_set_ad_blocking: bool;
     notification_prompts = bc_notification_prompts,
         set_notification_prompts = bc_set_notification_prompts: bool;
+    relay_calls = bc_relay_calls, set_relay_calls = bc_set_relay_calls: bool;
     link_previews = bc_link_previews, set_link_previews = bc_set_link_previews: bool;
+    auto_picture_in_picture = bc_auto_picture_in_picture,
+        set_auto_picture_in_picture = bc_set_auto_picture_in_picture: bool;
     send_crash_reports = bc_send_crash_reports,
         set_send_crash_reports = bc_set_send_crash_reports: bool;
 }

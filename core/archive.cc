@@ -1,14 +1,18 @@
 #include "browser_core/archive.h"
 
 #include <algorithm>
+#include <map>
 #include <utility>
 
 #include "base/functional/bind.h"
 #include "base/no_destructor.h"
 #include "base/task/single_thread_task_runner.h"
+#include "browser_core/archive_rule.h"
 #include "browser_core/closed_rule.h"
 #include "browser_core/host.h"
+#include "browser_core/profiles.h"
 #include "browser_core/session.h"
+#include "browser_core/space.h"
 
 namespace browser_core {
 
@@ -38,19 +42,39 @@ bool g_report_posted = false;
 
 void Report() {
   g_report_posted = false;
-  if (!Host().archive_changed) {
+  if (!Host().archive_changed && !Host().archive_with_profiles) {
     return;
+  }
+  std::map<base::Uuid, const Space*> spaces;
+  for (const Space* space : Space::All()) {
+    if (!space->agent() && !space->own() && !space->private_session() &&
+        space->node().id.is_valid()) {
+      spaces.emplace(space->node().id, space);
+    }
   }
   std::vector<bc_archived_tab> tabs;
   tabs.reserve(Tabs().size());
+  std::vector<bc_id> profiles;
+  profiles.reserve(Tabs().size());
   for (const ArchivedTab& tab : Tabs()) {
+    const auto found = spaces.find(tab.space);
+    const Space* space = found == spaces.end() ? nullptr : found->second;
+    if (space && space->profile() != tab.profile) {
+      space = nullptr;
+    }
+    profiles.push_back(tab.profile.empty() ? 0 : ProfileId(tab.profile));
     tabs.push_back({.id = tab.id,
                     .url = tab.url.spec().c_str(),
                     .title = tab.title.c_str(),
                     .archived = tab.archived.InMillisecondsFSinceUnixEpochIgnoringNull(),
-                    .little = tab.little});
+                    .little = tab.little,
+                    .space = space ? space->id() : 0});
   }
-  Host().archive_changed(Host().context, tabs.data(), tabs.size());
+  if (Host().archive_with_profiles) {
+    Host().archive_with_profiles(Host().context, tabs.data(), profiles.data(), tabs.size());
+  } else {
+    Host().archive_changed(Host().context, tabs.data(), tabs.size());
+  }
 }
 
 void PostReport() {
@@ -191,6 +215,20 @@ bc_id RemoveAllArchived() {
   return Keep(std::move(removal));
 }
 
+bc_id RemoveArchivedOf(bc_id profile) {
+  if (!profile) {
+    return 0;
+  }
+  Removal removal;
+  removal.tabs = archive_rule::TakeOut(Tabs(), [profile](const ArchivedTab& tab) {
+    return !tab.profile.empty() && ProfileId(tab.profile) == profile;
+  });
+  if (removal.tabs.empty()) {
+    return 0;
+  }
+  return Keep(std::move(removal));
+}
+
 size_t UndoRemoved(bc_id removal_id) {
   auto found = std::ranges::find(Removals(), removal_id, &Removal::id);
   if (found == Removals().end()) {
@@ -199,9 +237,7 @@ size_t UndoRemoved(bc_id removal_id) {
   Removal removal = std::move(*found);
   Removals().erase(found);
   const size_t count = removal.tabs.size();
-  for (auto& [index, tab] : removal.tabs) {
-    Tabs().insert(Tabs().begin() + std::min(index, Tabs().size()), std::move(tab));
-  }
+  archive_rule::PutBack(Tabs(), std::move(removal.tabs));
   Changed();
   return count;
 }

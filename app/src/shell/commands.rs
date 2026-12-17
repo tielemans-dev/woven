@@ -22,7 +22,6 @@ use super::{
     drag::dropped_urls,
     drm_note, extensions, keys,
     little::little_runs,
-    panes::pane_frames,
     sidebar_keys,
     swap::{CHECK, LINK},
     trace, translate, user_keys,
@@ -31,13 +30,18 @@ use super::{
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Command {
     NewTab,
+    AdjacentTab,
+    AskPage,
+    NewTask,
     SearchTabs,
     NewWindow,
     NewPrivateWindow,
+    TemporarySignIn,
     NewLittleWindow,
     NewBlankWindow,
     MoveTabToWindow(u64),
     MergeAllWindows,
+    NameWindow,
     ShowWindow(u64),
     OpenInMainWindow,
     CloseWindow,
@@ -84,6 +88,7 @@ pub enum Command {
     SiteControls,
     Cast,
     CapturePortion,
+    CaptureVisible,
     CaptureFullPage,
     CapturePortrait,
     CapturePortraitNow,
@@ -141,6 +146,7 @@ pub enum Command {
     ViewBoosts,
     ViewBoards,
     AddSplit,
+    AddBelow,
     NewNote,
     NewNoteSplit,
     NewBoard,
@@ -170,6 +176,7 @@ pub enum Command {
     Welcome,
     Appearance(Appearance),
     ReportProblem,
+    Diagnostics,
     CopyBuildInfo,
     HelpCenter,
     WhatsNew,
@@ -177,13 +184,47 @@ pub enum Command {
     Quit,
 }
 
+pub(super) fn private_step_allows(command: Command) -> bool {
+    use Command::*;
+    matches!(
+        command,
+        CloseTab
+            | AskPage
+            | Stop
+            | NewTab
+            | NewTask
+            | SearchTabs
+            | EditUrl
+            | NewWindow
+            | NewPrivateWindow
+            | NewLittleWindow
+            | NewBlankWindow
+            | ShowWindow(_)
+            | CloseWindow
+            | Quit
+            | ToggleFullScreen
+            | Exit
+            | Settings
+            | KeyboardShortcuts
+            | About
+            | Diagnostics
+            | CheckForUpdates
+            | Appearance(_)
+            | StayOnTop
+    )
+}
+
 pub(super) const SHORTCUTS: &[(&str, Command, bool)] = &[
     ("cmd-t", Command::NewTab, true),
+    ("alt-cmd-t", Command::AdjacentTab, true),
+    ("cmd-e", Command::AskPage, true),
+    ("shift-cmd-e", Command::NewTask, true),
     ("cmd-w", Command::CloseTab, true),
     ("cmd-n", Command::NewWindow, true),
     ("shift-cmd-n", Command::NewPrivateWindow, true),
     ("alt-cmd-n", Command::NewLittleWindow, true),
     ("ctrl-cmd-n", Command::NewBlankWindow, true),
+    ("ctrl-cmd-f", Command::ToggleFullScreen, true),
     ("cmd-o", Command::OpenInMainWindow, false),
     ("shift-cmd-w", Command::CloseWindow, true),
     ("shift-cmd-t", Command::ReopenClosedTab, true),
@@ -247,13 +288,14 @@ pub(super) const SHORTCUTS: &[(&str, Command, bool)] = &[
     ("alt-cmd-j", Command::JavaScriptConsole, false),
     ("shift-escape", Command::TaskManager, false),
     ("ctrl-d", Command::ToggleDeveloperMode, false),
-    ("cmd-s", Command::ToggleSidebar, false),
+    ("cmd-s", Command::ToggleSidebar, true),
     ("f6", Command::FocusSidebar, false),
     ("f10", Command::FocusMenu, false),
     ("shift-cmd-l", Command::ViewLibrary, false),
     ("shift-cmd-j", Command::ViewDownloads, false),
     ("cmd-y", Command::ViewHistory, false),
     ("shift-cmd-backspace", Command::ClearBrowsingData, false),
+    ("ctrl-shift-h", Command::AddBelow, true),
     ("ctrl-+", Command::AddSplit, false),
     ("ctrl-shift-=", Command::AddSplit, false),
     ("ctrl-shift-+", Command::AddSplit, false),
@@ -309,6 +351,9 @@ const fn row(
 pub(super) const BAR_COMMANDS: &[(&str, Command, &[&str])] = &[
     (PIN_TAB, Command::TogglePin, &["unpin"]),
     row(Command::NextTab, &[]),
+    row(Command::AdjacentTab, &["new tab below", "next to", "right"]),
+    row(Command::AskPage, &["chat", "ask about this page"]),
+    row(Command::NewTask, &["chat", "task", "agent"]),
     row(Command::SearchTabs, &["switch tab", "open tabs"]),
     row(Command::CloseTab, &["close tab"]),
     row(Command::Clear, &["unpinned tabs"]),
@@ -353,8 +398,14 @@ pub(super) const BAR_COMMANDS: &[(&str, Command, &[&str])] = &[
     row(Command::NewWindow, &["duplicate", "copy"]),
     row(Command::DuplicateTab, &["copy"]),
     row(Command::NewPrivateWindow, &["private"]),
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    row(
+        Command::TemporarySignIn,
+        &["second account", "temporary", "private"],
+    ),
     row(Command::NewLittleWindow, &["little arc", "small window"]),
     row(Command::NewBlankWindow, &["empty window", "unsaved"]),
+    row(Command::NameWindow, &["rename", "title"]),
     row(Command::MergeAllWindows, &["combine", "join", "windows"]),
     row(Command::OpenInMainWindow, &["little", "move"]),
     row(Command::CloseWindow, &[]),
@@ -370,7 +421,8 @@ pub(super) const BAR_COMMANDS: &[(&str, Command, &[&str])] = &[
     row(Command::ZoomIn, &[]),
     row(Command::ZoomOut, &[]),
     row(Command::ActualSize, &["reset zoom"]),
-    row(Command::AddSplit, &["side by side"]),
+    row(Command::AddSplit, &["side by side", "split right"]),
+    row(Command::AddBelow, &["top and bottom", "split below"]),
     row(Command::CloseSplitPane, &[]),
     row(Command::SeparatePane, &[]),
     row(Command::ExpandSplit, &[]),
@@ -420,6 +472,7 @@ pub(super) const BAR_COMMANDS: &[(&str, Command, &[&str])] = &[
     ),
     (HIDE_SIDEBAR, Command::ToggleSidebar, &[]),
     row(Command::CapturePortion, &["screenshot"]),
+    row(Command::CaptureVisible, &["screenshot", "viewport"]),
     row(Command::CaptureFullPage, &["screenshot"]),
     row(Command::CapturePortrait, &["screenshot", "share"]),
     row(Command::SavePage, &[]),
@@ -486,7 +539,7 @@ pub(super) const BAR_COMMANDS: &[(&str, Command, &[&str])] = &[
     row(Command::NewBoost, &["zap", "css", "style"]),
     row(Command::EditBoost, &["zap", "css", "style"]),
     row(Command::ViewBoosts, &["zap", "css", "style"]),
-    row(Command::ViewHistory, &[]),
+    row(Command::ViewHistory, &["view history"]),
     row(Command::SiteSearchSettings, &["search engines", "keywords"]),
     row(Command::ClearBrowsingData, &["history", "cookies", "cache"]),
     row(Command::Settings, &["preferences"]),
@@ -510,6 +563,10 @@ pub(super) const BAR_COMMANDS: &[(&str, Command, &[&str])] = &[
     row(Command::WhatsNew, &["release notes", "changelog"]),
     row(Command::ReportProblem, &["bug", "feedback", "issue"]),
     row(Command::RestoreEarlierSidebar, &["backup", "restore data"]),
+    row(
+        Command::Diagnostics,
+        &["troubleshooting", "versions", "local report"],
+    ),
     row(Command::CopyBuildInfo, &["version"]),
     row(Command::Quit, &[]),
 ];
@@ -815,14 +872,92 @@ pub fn run_from_bar(command: Command, cx: &mut App) {
 }
 
 impl Command {
+    pub(super) fn needs_visible_page(self) -> bool {
+        use Command::*;
+        matches!(
+            self,
+            Share
+                | CapturePortion
+                | CaptureVisible
+                | CaptureFullPage
+                | CapturePortrait
+                | CapturePortraitNow
+                | SavePage
+                | Print
+                | CopyUrl
+                | CopyMarkdownLink
+                | Find
+                | FindNext
+                | FindPrevious
+                | JumpToSelection
+                | Reload
+                | ForceReload
+                | ClearCookiesAndRefresh
+                | ClearCacheAndRefresh
+                | AddSplit
+                | AddBelow
+                | ChangeOrientation
+                | FlipSplit
+                | SeparateSplit
+                | CloseSplitPane
+                | SeparatePane
+                | ExpandSplit
+                | ActualSize
+                | ZoomIn
+                | ZoomOut
+                | Cast
+                | ViewSource
+                | DevTools
+                | InspectElements
+                | JavaScriptConsole
+                | AdjacentTab
+                | RevealTab
+                | TogglePin
+                | FavoriteTab
+                | Back
+                | Forward
+                | TemporarySignIn
+        )
+    }
+
+    pub fn ignores_key_repeat(self) -> bool {
+        matches!(
+            self,
+            Self::NewTab
+                | Self::AdjacentTab
+                | Self::NewTask
+                | Self::AskPage
+                | Self::NewWindow
+                | Self::NewPrivateWindow
+                | Self::TemporarySignIn
+                | Self::NewLittleWindow
+                | Self::NewBlankWindow
+                | Self::CloseTab
+                | Self::CloseWindow
+                | Self::ReopenClosedTab
+                | Self::Quit
+                | Self::ToggleFullScreen
+                | Self::ToggleSidebar
+                | Self::TogglePin
+                | Self::AddSplit
+                | Self::AddBelow
+                | Self::CloseSplitPane
+                | Self::Clear
+        )
+    }
+
     pub fn opens_field(self) -> bool {
         matches!(
             self,
             Command::NewTab
+                | Command::AdjacentTab
+                | Command::AskPage
+                | Command::NewTask
                 | Command::SearchTabs
                 | Command::EditUrl
                 | Command::Find
                 | Command::AddSplit
+                | Command::AddBelow
         )
     }
 
@@ -838,12 +973,17 @@ impl Command {
     pub fn name(self) -> &'static str {
         match self {
             Command::NewTab => "new-tab",
+            Command::AdjacentTab => "new-adjacent-tab",
+            Command::AskPage => "ask-page",
+            Command::NewTask => "new-task",
             Command::SearchTabs => "search-tabs",
             Command::NewWindow => "new-window",
             Command::NewPrivateWindow => "new-private-window",
+            Command::TemporarySignIn => "temporary-sign-in",
             Command::NewLittleWindow => "new-little-window",
             Command::NewBlankWindow => "new-blank-window",
             Command::MoveTabToWindow(_) => "move-tab-to-window",
+            Command::NameWindow => "name-window",
             Command::MergeAllWindows => "merge-all-windows",
             Command::ShowWindow(_) => "show-window",
             Command::OpenInMainWindow => "open-in-main-window",
@@ -892,6 +1032,7 @@ impl Command {
             Command::SiteControls => "site-controls",
             Command::Cast => "cast",
             Command::CapturePortion => "capture",
+            Command::CaptureVisible => "capture-visible",
             Command::CaptureFullPage => "capture-full-page",
             Command::CapturePortrait => "capture-portrait",
             Command::CapturePortraitNow => "capture-portrait-now",
@@ -948,6 +1089,7 @@ impl Command {
             Command::EditBoost => "edit-boost",
             Command::ViewBoosts => "view-boosts",
             Command::AddSplit => "add-split",
+            Command::AddBelow => "split-below",
             Command::NewNote => "new-note",
             Command::NewNoteSplit => "new-note-split",
             Command::NewBoard => "new-board",
@@ -980,6 +1122,7 @@ impl Command {
             Command::AutoFillPasswords => "autofill-passwords",
             Command::Welcome => "welcome",
             Command::ReportProblem => "report-problem",
+            Command::Diagnostics => "diagnostics",
             Command::CopyBuildInfo => "copy-build-info",
             Command::HelpCenter => "help-center",
             Command::WhatsNew => "whats-new",
@@ -1066,6 +1209,7 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("enter", KeepName, Some("Naming")),
         KeyBinding::new("escape", CancelName, Some("Naming")),
+        super::ask::escape_binding(),
     ]);
     crate::selectable::bind_keys(cx);
     cx.on_action(|run: &Run, cx| {
@@ -1126,7 +1270,17 @@ pub fn menu_item(name: impl Into<SharedString>, command: Command) -> MenuItem {
 }
 
 impl Shell {
+    pub fn search_web(&mut self, cx: &mut Context<Self>) {
+        self.desktop.after = None;
+        self.leave_keys("web search", cx);
+        self.set_new_tab(true, cx);
+        self.browser.home_address(cx);
+    }
+
     pub(super) fn edit_url(&mut self, from: &str, cx: &mut Context<Self>) {
+        if self.desktop.active && (self.new_tab || self.field_tab() == 0) {
+            return self.browser.home_address(cx);
+        }
         self.set_new_tab(false, cx);
         let tab = self.field_tab();
         let editing = (tab != 0).then(|| (tab, self.url(tab)));
@@ -1169,6 +1323,28 @@ impl Shell {
     pub fn run(&mut self, command: Command, from: &str, cx: &mut Context<Self>) {
         log!("browser: command {} via {from}", command.name());
         self.edit_url_waits = None;
+        if self.desktop.active
+            && self.new_tab
+            && matches!(from, "ui" | "page")
+            && command.needs_visible_page()
+        {
+            return;
+        }
+        if self.desktop.ask.private_step(cx).is_some() {
+            match command {
+                Command::CloseTab | Command::AskPage | Command::Stop
+                    if self.keyed_menu.is_none() =>
+                {
+                    self.end_private_step(true, cx);
+                    return;
+                }
+                Command::NewTab | Command::NewTask | Command::SearchTabs | Command::EditUrl => {
+                    self.end_private_step(false, cx);
+                }
+                _ if !private_step_allows(command) => return,
+                _ => {}
+            }
+        }
         if !matches!(command, Command::CloseTab) {
             self.close_waits = None;
         }
@@ -1176,7 +1352,7 @@ impl Shell {
             return;
         }
         let command = match command {
-            Command::NewTab if self.little.is_some() => Command::EditUrl,
+            Command::NewTab | Command::AdjacentTab if self.little.is_some() => Command::EditUrl,
             command => command,
         };
         if let (Command::MoveToSpace(space), Some(_)) = (command, &self.little) {
@@ -1197,6 +1373,9 @@ impl Shell {
         let put_back = |shell: &mut Self, cx: &mut Context<Self>| {
             shell.cancel_drag(cx) || shell.cancel_space_drag(cx) || shell.unchoose(cx)
         };
+        if command == Command::Stop && self.cancel_walk(cx) {
+            return;
+        }
         if matches!(command, Command::Stop) && put_back(self, cx) {
             return;
         }
@@ -1204,18 +1383,31 @@ impl Shell {
         if matches!(command, Command::Stop) && key && self.keyed_menu.is_some() {
             return self.give_back_menu_keys("escape", cx);
         }
+        if self.desktop.active
+            && self.new_tab
+            && matches!(command, Command::Stop | Command::CloseTab)
+        {
+            self.set_new_tab(false, cx);
+            return;
+        }
         if matches!(command, Command::Stop) && key && self.escape_unused(cx) {
             return;
         }
         if matches!(
             command,
-            Command::NewTab | Command::SearchTabs | Command::EditUrl | Command::AddSplit
+            Command::NewTab
+                | Command::AdjacentTab
+                | Command::SearchTabs
+                | Command::EditUrl
+                | Command::AddSplit
+                | Command::AddBelow
         ) {
             self.set_revealed(false, cx);
             self.read_bar_picks(cx);
         }
         let target = match command {
-            Command::NewTab => {
+            Command::NewTab | Command::AdjacentTab => {
+                self.desktop.after = (command == Command::AdjacentTab).then_some(self.selected);
                 self.leave_keys("new tab", cx);
                 self.set_new_tab(true, cx);
                 let shown = self.shown_urls();
@@ -1223,14 +1415,41 @@ impl Shell {
                     .browser
                     .command_bar(None, shown, self.bar_tabs(cx), None, cx);
             }
+            Command::AskPage | Command::NewTask => {
+                self.leave_keys("task", cx);
+                self.set_revealed(false, cx);
+                if !self.private
+                    && (command == Command::NewTask || self.new_tab || self.selected == 0)
+                {
+                    self.desktop.after = None;
+                    self.put_away_ask(cx);
+                    self.set_new_tab(true, cx);
+                    return self.browser.ask_field(cx);
+                }
+                self.set_new_tab(false, cx);
+                return self.open_page_ask(cx);
+            }
             Command::SearchTabs => {
                 self.set_new_tab(false, cx);
                 let shown = self.shown_urls();
                 let open = self.open_tabs(cx);
+                if self.browser.woven_active() {
+                    let searchable = self.searchable_tabs();
+                    return self.browser.search_tabs(
+                        open.into_iter()
+                            .filter(|tab| searchable.contains(&tab.tab))
+                            .collect(),
+                        cx,
+                    );
+                }
                 self.browser.search_tabs(open.clone(), cx);
                 return self.browser.command_bar(None, shown, open, None, cx);
             }
-            Command::EditUrl if self.field_tab() != 0 && !self.tab_open(self.field_tab()) => {
+            Command::EditUrl
+                if !(self.desktop.active && self.new_tab)
+                    && self.field_tab() != 0
+                    && !self.tab_open(self.field_tab()) =>
+            {
                 self.edit_url_waits = Some(from.to_string());
                 return;
             }
@@ -1244,12 +1463,19 @@ impl Shell {
             Command::CloseTab => return self.close_shown(cx),
             Command::NewWindow => return self.browser.new_window(cx),
             Command::NewPrivateWindow => return self.browser.new_private_window(cx),
+            Command::TemporarySignIn => {
+                if let Some(site) = self.temporary_site(self.selected) {
+                    self.browser.temporary_sign_in(self.selected, site, cx);
+                }
+                return;
+            }
             Command::NewLittleWindow if !self.little_windows => return,
             Command::NewNote | Command::NewNoteSplit if !self.new_note => return,
             Command::NewBlankWindow => return self.browser.new_blank_window(cx),
             Command::MoveTabToWindow(window) => {
                 return self.move_tab_to_window(self.selected, window, cx);
             }
+            Command::NameWindow => return self.name_window(cx),
             Command::MergeAllWindows => return self.merge_all_windows(cx),
             Command::ShowWindow(window) => return self.browser.show_window(window, cx),
             Command::NewLittleWindow => {
@@ -1294,8 +1520,12 @@ impl Shell {
             Command::MuteAll(muted) => return self.mute_all(muted, cx),
             Command::ToggleFullScreen => return self.browser.toggle_full_screen(cx),
             Command::Exit => return self.browser.toggle_full_screen(cx),
+            Command::Clear if self.desktop.active => {
+                return self.confirm_cleanup(0, woven_ui::view::TabOperation::Clear, cx);
+            }
             Command::Clear => return self.clear(cx),
             Command::SortBySite => return self.sort_by_site(cx),
+            Command::SortIntoFolders if self.desktop.active => return self.tidy_tabs(cx),
             Command::SortIntoFolders => {
                 if self.browser.broom().is_some_and(super::Broom::sorts) {
                     self.start_broom(cx);
@@ -1312,11 +1542,11 @@ impl Shell {
                 return;
             }
             Command::CopyUrl if !self.chosen.is_empty() => return self.copy_chosen(cx),
-            Command::CopyUrl => return self.copy_url(false, cx),
+            Command::CopyUrl => return self.copy_url(self.field_tab(), false, cx),
             Command::TurnOffBatterySaver => return self.turn_off_battery_saver(cx),
             Command::TranslatePage => return self.translate_page(cx),
             Command::UseOriginal => return self.use_original(cx),
-            Command::CopyMarkdownLink => return self.copy_url(true, cx),
+            Command::CopyMarkdownLink => return self.copy_url(self.field_tab(), true, cx),
             Command::PasteUrlAsTab => return self.paste_url_as_tab(cx),
             Command::Share => return self.share_page(cx),
             Command::ReopenClosedTab => return self.reopen_closed(cx),
@@ -1325,10 +1555,10 @@ impl Shell {
             Command::Reload => return self.browser.reload(self.selected, false, cx),
             Command::ForceReload => return self.browser.reload(self.selected, true, cx),
             Command::ClearCacheAndRefresh => {
-                return self.browser.clear_site(self.selected, false, cx);
+                return self.review_refresh(false, cx);
             }
             Command::ClearCookiesAndRefresh => {
-                return self.browser.clear_site(self.selected, true, cx);
+                return self.review_refresh(true, cx);
             }
             Command::Stop if self.library_open => return self.escape_library(cx),
             Command::Stop if self.full_screen && !self.page_fullscreen => {
@@ -1354,6 +1584,9 @@ impl Shell {
             }
             Command::StayOnTop => return self.toggle_on_top(cx),
             Command::MoveSidebar => {
+                if self.desktop.active {
+                    return;
+                }
                 return self
                     .browser
                     .keep_sidebar_right(!super::sidebar_right(cx), cx);
@@ -1382,6 +1615,7 @@ impl Shell {
             }
             Command::Welcome => return self.browser.welcome(cx),
             Command::ReportProblem => return self.report_problem(cx),
+            Command::Diagnostics => return self.browser.diagnostics(cx),
             Command::CopyBuildInfo => {
                 return self.copy(&BuildInfo::here(cx).text(), "Copied Build Info", cx);
             }
@@ -1389,6 +1623,13 @@ impl Shell {
             Command::WhatsNew => return self.browser.open_page(build_info::WHATS_NEW, cx),
             Command::PrivacyPolicy => {
                 return self.browser.open_page(build_info::PRIVACY_POLICY, cx);
+            }
+            Command::ViewHistory | Command::ViewArchive
+                if self
+                    .browser
+                    .open_history_panel(command == Command::ViewArchive, cx) =>
+            {
+                return;
             }
             Command::ViewHistory => {
                 if !self.url(self.selected).starts_with("chrome://history") {
@@ -1399,7 +1640,9 @@ impl Shell {
             Command::Quit => {
                 return self.browser.quit(cx);
             }
-            Command::AddSplit => return self.add_pane(cx),
+            Command::AddSplit | Command::AddBelow => {
+                return self.add_pane(command == Command::AddBelow, cx);
+            }
             Command::NewNote => return self.browser.new_note(self.space, None, cx),
             Command::NewBoard => return self.new_board(cx),
             Command::DuplicateBoard => {
@@ -1527,8 +1770,13 @@ impl Shell {
             Command::Find => return self.browser.find(self.selected, cx),
             Command::SiteControls => return self.site_controls(cx),
             Command::Cast => return self.cast(cx),
-            Command::CapturePortion => return self.capture(false, cx),
-            Command::CaptureFullPage => return self.capture(true, cx),
+            Command::CapturePortion => return self.capture(None, cx),
+            Command::CaptureVisible => {
+                return self.capture(Some(crate::capture::Whole::Visible), cx);
+            }
+            Command::CaptureFullPage => {
+                return self.capture(Some(crate::capture::Whole::FullPage), cx);
+            }
             Command::CapturePortrait => return self.capture_in_portrait_mode(cx),
             Command::CapturePortraitNow => return self.capture_portrait_now(cx),
             Command::FindNext => return self.browser.find_next(self.selected, true, cx),
@@ -1590,8 +1838,7 @@ impl Shell {
         done
     }
 
-    fn copy_url(&mut self, markdown: bool, cx: &mut Context<Self>) {
-        let tab = self.field_tab();
+    pub(super) fn copy_url(&mut self, tab: u64, markdown: bool, cx: &mut Context<Self>) {
         let Some((text, toast)) = self.link_to_copy(tab, markdown) else {
             return;
         };
@@ -1727,6 +1974,70 @@ impl Shell {
         self.as_bar_tabs(self.recent_first(tabs), cx)
     }
 
+    pub fn searchable_tab(&self, tab: u64) -> bool {
+        let Some(current) = self.spaces.iter().find(|space| space.id == self.space) else {
+            return false;
+        };
+        (!self.private && self.favorites.contains(&tab))
+            || self.spaces.iter().any(|space| {
+                space.profile == current.profile
+                    && space.agent.is_empty()
+                    && space_tabs(space).any(|id| id == tab)
+            })
+    }
+
+    fn searchable_tabs(&self) -> std::collections::HashSet<u64> {
+        let Some(current) = self.spaces.iter().find(|space| space.id == self.space) else {
+            return Default::default();
+        };
+        let favorites = self.favorites.iter().copied().filter(|_| !self.private);
+        let spaces = self
+            .spaces
+            .iter()
+            .filter(|space| space.profile == current.profile && space.agent.is_empty());
+        favorites.chain(spaces.flat_map(space_tabs)).collect()
+    }
+
+    pub fn search_labels(&self) -> std::collections::HashMap<u64, String> {
+        self.tab_labels(false)
+    }
+
+    pub(super) fn tab_labels(&self, numbered: bool) -> std::collections::HashMap<u64, String> {
+        let mut labels = std::collections::HashMap::new();
+        let Some(current) = self.shown_space() else {
+            return labels;
+        };
+        let section = |kind: &str, i: usize| {
+            if numbered {
+                format!("{kind} {}", i + 1)
+            } else {
+                kind.to_string()
+            }
+        };
+        if !self.private {
+            for (i, &id) in self.favorites.iter().enumerate() {
+                labels.insert(id, section("Favorite", i));
+            }
+        }
+        for space in self
+            .spaces
+            .iter()
+            .filter(|s| s.profile == current.profile && s.agent.is_empty())
+        {
+            for (items, kind) in [(&space.today, "Tab"), (&space.pinned, "Pinned")] {
+                for (i, &id) in items.iter().filter(|id| !space.is_folder(**id)).enumerate() {
+                    let mut label = format!("{} · {}", section(kind, i), space.name);
+                    if let Some((folder, _)) = space.folders.folders.get(&space.folder_of(id)) {
+                        label.push_str(" / ");
+                        label.push_str(folder);
+                    }
+                    labels.insert(id, label);
+                }
+            }
+        }
+        labels
+    }
+
     pub(super) fn open_tabs(&self, cx: &App) -> Vec<BarTab> {
         let others = self.spaces.iter().filter(|space| space.id != self.space);
         let others = self.recent_first(others.flat_map(space_tabs).collect());
@@ -1769,23 +2080,26 @@ impl Shell {
         pages.filter(|url| !url.is_empty()).collect()
     }
 
-    fn capture(&mut self, full_page: bool, cx: &mut Context<Self>) {
-        self.capture_pane(self.selected, full_page, None, cx);
+    fn capture(&mut self, whole: Option<crate::capture::Whole>, cx: &mut Context<Self>) {
+        self.capture_pane(self.selected, whole, None, cx);
     }
 
     pub fn capture_pane(
         &mut self,
         tab: u64,
-        full_page: bool,
+        whole: Option<crate::capture::Whole>,
         press: Option<Point<Pixels>>,
         cx: &mut Context<Self>,
     ) -> bool {
+        if !self.offers(Command::CapturePortion) || (whole.is_some() && self.selected != tab) {
+            return false;
+        }
         let Some((pane, radius)) = self.pane_frame(tab) else {
             return false;
         };
         let (look, library) = (self.menu_look(), !self.private);
         self.browser
-            .capture(tab, pane, radius, full_page, press, library, look, cx);
+            .capture(tab, pane, radius, whole, press, library, look, cx);
         true
     }
 
@@ -1797,11 +2111,28 @@ impl Shell {
         let panes = self.panes(self.selected);
         let index = panes.iter().position(|&pane| pane == tab);
         let index = index.or((tab == self.selected).then_some(0))?;
-        let (stacked, shares) = (self.stacked(self.selected), self.shares(self.selected));
-        Some((
-            pane_frames(frame, panes.len(), stacked, &shares)[index],
-            radius,
-        ))
+        Some((self.current_frames(frame)[index], radius))
+    }
+
+    fn temporary_url(&self, tab: u64) -> Option<url::Url> {
+        if !cfg!(any(target_os = "macos", target_os = "linux"))
+            || self.selected != tab
+            || self.new_tab
+            || self.personal_profile().is_none()
+            || self.developer_mode(tab).is_none()
+            || crate::title_log::protected(tab)
+            || crate::agents::sign_in::quiet(tab)
+        {
+            return None;
+        }
+        let url = url::Url::parse(&self.page(tab).url).ok()?;
+        (url.host().is_some() && url.username().is_empty() && url.password().is_none())
+            .then_some(url)
+    }
+
+    pub fn temporary_site(&self, tab: u64) -> Option<String> {
+        self.temporary_url(tab)
+            .map(|url| url.origin().ascii_serialization())
     }
 
     pub(super) fn developer_mode(&self, tab: u64) -> Option<bool> {
@@ -1832,6 +2163,9 @@ impl Shell {
     }
 
     pub(super) fn offers(&self, command: Command) -> bool {
+        if self.desktop.ask.controlling() {
+            return private_step_allows(command);
+        }
         if self.one_space() && !private_runs(command) {
             return false;
         }
@@ -1842,8 +2176,15 @@ impl Shell {
             return false;
         }
         let page = self.page(self.selected);
-        let space = self.spaces.iter().position(|space| space.id == self.space);
+        let space = || self.spaces.iter().position(|space| space.id == self.space);
         match command {
+            Command::CapturePortion
+            | Command::CaptureVisible
+            | Command::CaptureFullPage
+            | Command::CapturePortrait
+            | Command::CapturePortraitNow => {
+                self.selected != 0 && !self.new_tab && !page.unloaded && !page.url.is_empty()
+            }
             Command::Back => page.can_go_back,
             Command::Forward => page.can_go_forward,
             Command::Stop => page.loading,
@@ -1852,6 +2193,9 @@ impl Shell {
             }
             Command::ToggleDeveloperMode => self.developer_mode(self.selected).is_some(),
             Command::BackToPinnedUrl => page.away_from_pinned_url,
+            Command::AddBelow | Command::AddSplit => {
+                self.can_add_pane(command == Command::AddBelow)
+            }
             Command::CloseSplitPane
             | Command::SeparatePane
             | Command::SeparateSplit
@@ -1873,11 +2217,16 @@ impl Shell {
                 })
             }
             Command::FocusSidebar => {
-                self.library.is_none() && !self.page_fullscreen && !self.sidebar_rows().is_empty()
+                self.library.is_none()
+                    && !self.page_fullscreen
+                    && self.sidebar_targets().next().is_some()
             }
             Command::FocusMenu => self.menu_reaches(),
             Command::Clear => !self.today().is_empty(),
             Command::SortBySite => self.sorted_by_site(self.space).is_some(),
+            Command::SortIntoFolders if self.desktop.active => {
+                self.personal_profile().is_some() && self.today().len() > 1
+            }
             Command::SortIntoFolders => self.browser.broom().is_some_and(super::Broom::sorts),
             Command::FavoriteTab => {
                 let tab = self.selected;
@@ -1886,9 +2235,9 @@ impl Shell {
             Command::Share => self.browser.has_share_sheet() && !self.url(self.selected).is_empty(),
             Command::RenameTab => {
                 let favorite = self.favorites.contains(&self.selected);
-                self.selected != 0 && !favorite && !self.sidebar_hidden
+                self.selected != 0 && !favorite && !self.menu_sidebar_hidden()
             }
-            Command::NextSpace => space.is_some_and(|index| index + 1 < self.spaces.len()),
+            Command::NextSpace => space().is_some_and(|index| index + 1 < self.spaces.len()),
             Command::TurnOffBatterySaver => self.battery_saver.is_some(),
             Command::TranslatePage | Command::UseOriginal => self.offers_translation(command),
             Command::NewBoost | Command::EditBoost | Command::ViewBoosts => {
@@ -1906,15 +2255,20 @@ impl Shell {
             Command::ClearHistory => self.learning_profile().is_some(),
             Command::RestoreEarlierSidebar => !self.shown_backups().is_empty(),
             Command::ReopenClosedTab => self.reopens_closed(),
-            Command::PreviousSpace => space.is_some_and(|index| index > 0),
-            Command::NextTab | Command::PreviousTab => self.sidebar_rows().len() > 1,
+            Command::PreviousSpace => space().is_some_and(|index| index > 0),
+            Command::NextTab | Command::PreviousTab => self.sidebar_targets().nth(1).is_some(),
             Command::OpenInMainWindow => self.little.is_some() && self.selected != 0,
             Command::MoveTabToWindow(window) => self.offers_move_to_window(Some(window)),
+            Command::NameWindow => !self.is_sign_in() && self.little.is_none(),
             Command::MergeAllWindows => self.offers_merge_windows(),
             Command::ShowWindow(window) => self.other_windows().iter().any(|(id, _)| *id == window),
             Command::NewLittleWindow => self.little_windows,
             Command::NewNote => self.new_note,
             Command::NewNoteSplit => self.new_note && self.selected != 0,
+            Command::AdjacentTab => self.little.is_none() && self.selected != 0,
+            Command::TemporarySignIn => self.temporary_url(self.selected).is_some(),
+            Command::AskPage | Command::NewTask => self.little.is_none() && !self.blank,
+            Command::MoveSidebar => !self.desktop.active,
             Command::NewFolder
             | Command::PasteUrlAsTab
             | Command::SearchTabs
@@ -1949,8 +2303,8 @@ impl Shell {
             | Command::Appearance(_)
             | Command::RecordTrace
             | Command::StayOnTop
-            | Command::MoveSidebar
             | Command::ReportProblem
+            | Command::Diagnostics
             | Command::CopyBuildInfo
             | Command::HelpCenter
             | Command::WhatsNew
@@ -2021,7 +2375,7 @@ impl Shell {
                     true => SIDEBAR_TO_LEFT,
                     false => SIDEBAR_TO_RIGHT,
                 };
-                (name == to).then_some(name)
+                (name == to && !self.desktop.active).then_some(name)
             }
             _ => Some(name),
         }

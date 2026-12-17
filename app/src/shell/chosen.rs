@@ -3,7 +3,7 @@ use gpui::{Context, SharedString};
 use super::{Edit, NEW_FOLDER, Shell, What};
 
 impl Shell {
-    fn choosable_rows(&self) -> Vec<u64> {
+    pub(super) fn choosable_rows(&self) -> Vec<u64> {
         let (pinned, today) = self.rows();
         let space = self.shown_space();
         let shut = |row: u64| space.is_some_and(|space| space.shut(row));
@@ -35,7 +35,7 @@ impl Shell {
         }
     }
 
-    fn chosen_changed(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn chosen_changed(&mut self, cx: &mut Context<Self>) {
         if self.chosen == [self.row_of(self.selected)] {
             self.chosen.clear();
         }
@@ -231,7 +231,7 @@ impl Shell {
         }
     }
 
-    fn folder_name_for(&self, rows: &[u64]) -> SharedString {
+    pub(super) fn folder_name_for(&self, rows: &[u64]) -> SharedString {
         let tabs: Vec<(SharedString, SharedString)> = (self.tabs_of(rows).into_iter())
             .map(|tab| (self.page(tab).url.clone(), self.title(tab)))
             .collect();

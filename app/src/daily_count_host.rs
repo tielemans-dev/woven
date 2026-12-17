@@ -16,7 +16,7 @@ thread_local! {
 }
 
 pub(crate) fn prepare(given: &[String]) -> Option<String> {
-    let named = (cfg!(feature = "prod") && !cfg!(feature = "rework"))
+    let named = (cfg!(feature = "prod") && option_env!("APP_REWORK").is_none())
         .then(|| include_str!("../branding/daily-count"));
     let endpoint = daily_count::endpoint(given, named);
     let given_switch = given.iter().any(|arg| arg.starts_with(daily_count::SWITCH));

@@ -25,6 +25,18 @@ pub fn ended_left_logged(count: usize) -> String {
 }
 
 impl Agents {
+    pub(super) fn listed_runs(&self, cli: Cli) -> Runs {
+        #[cfg(test)]
+        return self.runs(cli);
+        #[cfg(not(test))]
+        wall::runs(cli, *self.tasks.box_available.get_or_init(wall::available))
+    }
+
+    pub(crate) fn refresh_runner_access(&mut self) {
+        #[cfg(not(test))]
+        self.tasks.box_available.take();
+    }
+
     pub(in crate::agents) fn runs(&self, cli: Cli) -> Runs {
         #[cfg(test)]
         return wall::runs(
@@ -44,7 +56,7 @@ impl Agents {
     ) -> Result<Option<Arc<Wall>>, ()> {
         let cli = self.task(agent).and_then(|task| task.cli()).ok_or(())?;
         match self.runs(cli) {
-            Runs::Unboxed => return Ok(None),
+            Runs::Unboxed => return self.command_allowed(cli).then_some(None).ok_or(()),
             Runs::Not => {
                 log!(
                     "browser: {run} couldn't start {}: no box on this system",

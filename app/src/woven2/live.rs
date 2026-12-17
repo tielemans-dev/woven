@@ -4,7 +4,7 @@ use std::sync::Arc;
 use browser::navigator::{Navigator, Security, Tabs};
 use browser::shell::{
     Archived as Closed, Browser, Command, Download as Fetch, DownloadAction, DownloadState,
-    Folders, MediaAction, Page, Shell, WindowButton,
+    Folders, Page, Shell, WindowButton,
 };
 use gpui::{App, Entity};
 use woven_ui::drag::Side;
@@ -90,8 +90,8 @@ pub(super) fn downloads(fetches: &[Fetch]) -> Vec<Download> {
         .collect()
 }
 
-pub(super) fn archive(closed: &[Closed]) -> Vec<Archived> {
-    (closed.iter())
+pub(super) fn archive<'a>(closed: impl Iterator<Item = &'a Closed>) -> Vec<Archived> {
+    closed
         .filter(|tab| !tab.little)
         .take(size::TRAY_ROWS)
         .enumerate()
@@ -127,18 +127,26 @@ pub(super) fn folders(folders: &Folders, order: &[u64]) -> Vec<Folder> {
     listed
 }
 
-pub(super) fn media(tabs: &[(u64, &str, &Page)]) -> Option<Media> {
-    let (tab, title, page) = (tabs.iter())
-        .find(|(_, _, page)| page.media && page.media_playing)
-        .or_else(|| tabs.iter().find(|(_, _, page)| page.media))?;
-    Some(Media {
-        tab: *tab,
-        title: match page.media_title.is_empty() {
-            true => (*title).into(),
-            false => page.media_title.as_ref().into(),
+fn media(tab: u64, title: &str, page: &Page) -> Media {
+    let name = page.media_title.trim();
+    let title = if name.is_empty() { title.trim() } else { name };
+    Media {
+        tab,
+        title: if title.is_empty() {
+            "Media".into()
+        } else {
+            title.into()
         },
         playing: page.media_playing,
-    })
+        controllable: page.media,
+        previous: page.media_previous,
+        next: page.media_next,
+        float: page.media_picture_in_picture && page.media_playing && !page.system_engine,
+        muted: page.muted,
+        volume: (page.media && !page.system_engine)
+            .then(|| (page.volume.0.clamp(0., 1.) * 100.).round() as u8),
+        video: false,
+    }
 }
 
 pub(super) fn spaces(tabs: &Tabs, profile: impl Fn(u64) -> Arc<str>) -> Vec<SpaceSummary> {
@@ -147,20 +155,56 @@ pub(super) fn spaces(tabs: &Tabs, profile: impl Fn(u64) -> Arc<str>) -> Vec<Spac
             id: space.id,
             name: space.name.as_str().into(),
             profile: profile(space.id),
-            tabs: (space.tabs.iter())
-                .map(|tab| woven_ui::TabInfo {
-                    id: tab.id,
-                    title: tab.title.as_str().into(),
-                    url: tab.url.as_str().into(),
-                    pinned: tab.pinned,
-                })
-                .collect(),
-            selected: match space.id == tabs.space {
-                true => tabs.selected,
-                false => space.tabs.first().map_or(0, |tab| tab.id),
-            },
+            tab_count: space.tabs.len(),
         })
         .collect()
+}
+
+pub(super) fn preview_space(shell: &Shell, id: u64, cx: &App) -> Option<Snapshot> {
+    let layout = shell.space_layout(id)?;
+    let favorites = shell.script_favorites(id);
+    let order = shell.script_tabs(id);
+    let dark =
+        shell.private() || browser::shell::app_appearance(cx).is_dark(cx.window_appearance());
+    let mut snapshot = Snapshot {
+        private: shell.private(),
+        space: shell.script_space_name(id)?.as_ref().into(),
+        space_id: id,
+        selected: layout.shown,
+        mixed_splits: shell.browser().supports_mixed_splits(),
+        pins_closed: layout.folders.pinned_shut && !layout.pinned.is_empty(),
+        folders: folders(layout.folders, &order),
+        tab_groups: layout
+            .folders
+            .folders
+            .keys()
+            .copied()
+            .filter(|id| !layout.pinned.contains(id))
+            .collect(),
+        splits: layout
+            .splits
+            .iter()
+            .map(|split| split.tabs.clone())
+            .collect(),
+        tabs: favorites
+            .iter()
+            .chain(order.iter().filter(|id| !favorites.contains(id)))
+            .map(|&id| woven_ui::TabInfo {
+                id,
+                title: shell.title(id).as_ref().into(),
+                url: Default::default(),
+                pinned: favorites.contains(&id) || layout.pinned.contains(&id),
+            })
+            .collect(),
+        favicons: order
+            .iter()
+            .filter_map(|&id| shell.woven_favicon(id, dark).map(|icon| (id, icon)))
+            .collect(),
+        favorites,
+        ..Default::default()
+    };
+    keep_pinned_shut(&mut snapshot, layout.folders.pinned_shut, layout.pinned);
+    Some(snapshot)
 }
 
 pub(super) fn snapshot(
@@ -176,32 +220,55 @@ pub(super) fn snapshot(
     let pages: Vec<(u64, &str, &Page)> = (shown.iter())
         .map(|tab| (tab.id, tab.title.as_str(), shell.page(tab.id)))
         .collect();
-    let dark = matches!(
-        cx.window_appearance(),
-        gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
-    ) || shell.private();
+    let dark =
+        shell.private() || browser::shell::app_appearance(cx).is_dark(cx.window_appearance());
     let favicons: HashMap<u64, woven_ui::model::Favicon> = (order.iter())
         .filter_map(|&tab| shell.woven_favicon(tab, dark).map(|icon| (tab, icon)))
         .collect();
     let selected = shell.page(tabs.selected);
     let mark = shell.quiet_mark(tabs.selected);
-    let (blocked, sensitive) = browser::agents::global(cx)
-        .map(|agents| {
-            let agents = agents.read(cx);
-            let tab = tabs.selected;
-            let private = shell.private();
-            let marked = |on: Option<bool>| !private && on.unwrap_or(false);
-            (
-                marked(agents.tab_fenced(tab, cx)),
-                marked(agents.tab_sensitive(tab, cx)),
-            )
-        })
-        .unwrap_or_default();
+    let protections = browser::agents::global(cx)
+        .and_then(|agents| agents.read(cx).site_protections(tabs.space, &selected.url));
+    let (blocked, sensitive) = protections.filter(|_| !shell.private()).unwrap_or_default();
+    let tab_bar_color = if cx
+        .try_global::<browser::woven2_settings::Ui2Prefs>()
+        .is_some_and(|p| p.page_tint)
+    {
+        shell.tab_bar_color(tabs.selected, protections)
+    } else {
+        None
+    };
     let (extensions, pinned) = (shell.enabled_extensions(), shell.pinned_extensions());
     let viewport = shell.at_page_corner(0., 0., 0.).1;
     let profile = |space: u64| Arc::from(shell.script_space_profile(space).as_ref());
-    let shut = shell.folders().pinned_shut;
+    let grouping = shell.folders();
+    let personal_profile = shell.personal_profile().unwrap_or_default();
     let mut snapshot = Snapshot {
+        private: shell.private(),
+        chosen: shell.picked_tabs(),
+        tab_bar_color,
+        space_color: shell.chrome_color(),
+        window_corner: shell.window_corner(),
+        mixed_splits: engine.supports_mixed_splits(),
+        home_visible: shell.new_tab_visible(),
+        away_from_saved: pages
+            .iter()
+            .filter_map(|(id, _, page)| {
+                (page.away_from_pinned_url
+                    && !page.loading
+                    && !page.unloaded
+                    && (page.url.starts_with("https://") || page.url.starts_with("http://")))
+                .then_some(*id)
+            })
+            .collect(),
+        pins_closed: grouping.pinned_shut && !shell.pinned().is_empty(),
+        tab_groups: grouping
+            .folders
+            .keys()
+            .copied()
+            .filter(|id| !shell.pinned().contains(id))
+            .collect(),
+        personal_profile,
         space_id: tabs.space,
         spaces: spaces(&tabs, profile),
         calling: (pages.iter())
@@ -220,7 +287,7 @@ pub(super) fn snapshot(
             .filter(|tabs| tabs.len() > 1)
             .collect(),
         favicons,
-        folders: folders(&shell.folders(), &order),
+        folders: folders(&grouping, &order),
         page: PageState {
             asking_quietly: mark.notifications,
             blocked_popups: mark.popups,
@@ -234,50 +301,68 @@ pub(super) fn snapshot(
             )
         },
         downloads: downloads(shell.downloads()),
-        media: media(&pages),
-        archive: archive(shell.archive()),
+        media_notice: shell.media_notice(),
+        tab_sound: pages
+            .iter()
+            .filter_map(|(id, _, page)| (page.muted || page.audible).then_some((*id, page.muted)))
+            .collect(),
+        media: shell
+            .media_sources()
+            .map(|tab| {
+                let mut source = media(tab, &shell.title(tab), shell.page(tab));
+                source.video = shell.can_preview_media(tab, cx);
+                source
+            })
+            .collect(),
+        archive: archive(shell.profile_archive()),
         window_width: viewport.width.into(),
         window_buttons: shell.window_controls_wanted(),
         keyed: shell.keyed(),
         ..tabs.woven(agents)
     };
-    keep_pinned_shut(&mut snapshot, shut);
+    keep_pinned_shut(&mut snapshot, grouping.pinned_shut, shell.pinned());
     snapshot
 }
 
-pub(super) fn keep_pinned_shut(snapshot: &mut Snapshot, shut: bool) {
+pub(super) fn keep_pinned_shut(snapshot: &mut Snapshot, shut: bool, pinned: &[u64]) {
     if shut {
         let selected = snapshot.selected;
-        (snapshot.tabs).retain(|tab| !tab.pinned || tab.id == selected);
+        let favorites = &snapshot.favorites;
+        snapshot
+            .tabs
+            .retain(|tab| !tab.pinned || tab.id == selected || favorites.contains(&tab.id));
+        snapshot
+            .folders
+            .retain(|folder| !pinned.contains(&folder.id));
     }
 }
 
 pub(super) fn act(shell: &Entity<Shell>, engine: &Engine, action: SheetAction, cx: &mut App) {
+    use woven_ui::view::TabOperation;
+    let editing_sidebar = matches!(
+        action,
+        SheetAction::PinTab(_)
+            | SheetAction::FavoriteTab(_)
+            | SheetAction::Operate(_, TabOperation::PinSelection | TabOperation::SaveAddress)
+    );
     match action {
-        SheetAction::PinTab(tab) => {
-            let (favorite, pinned) = {
-                let shell = shell.read(cx);
-                (
-                    shell.favorites().contains(&tab),
-                    shell.pinned().contains(&tab),
-                )
-            };
-            match favorite {
-                true => engine.move_tab(tab, true, 0, usize::MAX, cx),
-                false => engine.set_pinned(tab, !pinned, cx),
-            }
+        SheetAction::DropOnRow { space, from, to } => {
+            shell.update(cx, |me, cx| me.drop_on_row(space, from, to, cx))
         }
-        SheetAction::CloseTab(tab) => Navigator::close_tab(engine, tab, cx),
+        SheetAction::Choose { tab, range, add } => {
+            shell.update(cx, |me, cx| me.choose_tab(tab, range, add, cx))
+        }
+        SheetAction::Operate(tab, op) => shell.update(cx, |me, cx| me.tab_operation(tab, op, cx)),
+        SheetAction::PinTab(tab) => run_on(shell, tab, Command::TogglePin, cx),
+        SheetAction::CloseTab(tab) => {
+            shell.update(cx, |shell, cx| shell.close_sidebar_tab(tab, cx))
+        }
         SheetAction::CloseSplit(tab) => shell.update(cx, |shell, cx| shell.close_split_of(tab, cx)),
         SheetAction::DuplicateTab(tab) => run_on(shell, tab, Command::DuplicateTab, cx),
         SheetAction::CopyUrl(tab) => run_on(shell, tab, Command::CopyUrl, cx),
         SheetAction::RenameTab(tab) => run_on(shell, tab, Command::RenameTab, cx),
         SheetAction::FavoriteTab(tab) => {
-            let favorite = shell.read(cx).favorites().contains(&tab);
-            match favorite {
-                true => engine.move_tab(tab, false, 0, usize::MAX, cx),
-                false => run_on(shell, tab, Command::FavoriteTab, cx),
-            }
+            shell.update(cx, |shell, cx| shell.toggle_sidebar_favorite(tab, cx))
         }
         SheetAction::MoveTab(tab, space) => {
             let (favorite, current) = {
@@ -296,25 +381,66 @@ pub(super) fn act(shell: &Entity<Shell>, engine: &Engine, action: SheetAction, c
         SheetAction::MoveTabToWindow(tab, window) => {
             run_on(shell, tab, Command::MoveTabToWindow(window), cx)
         }
-        SheetAction::SplitTab(tab) => {
-            let with = shell.read(cx).selected();
-            if with != 0 && with != tab {
-                engine.split_with(tab, with, false, cx);
+        SheetAction::SplitTab(tab) => shell.update(cx, |me, cx| me.join_pane(tab, Side::Right, cx)),
+        SheetAction::NewTab => Navigator::new_tab(engine, cx),
+        SheetAction::AdjacentTab(tab) => run_on(shell, tab, Command::AdjacentTab, cx),
+        SheetAction::Task {
+            space,
+            agent,
+            action,
+        } => shell.update(cx, |shell, cx| {
+            shell.sidebar_task(space, &agent, action, cx);
+        }),
+        SheetAction::SpaceColor(color) => shell.update(cx, |shell, cx| {
+            if shell.personal_profile().is_some() {
+                shell.set_chrome_color(color, cx)
+            }
+        }),
+        SheetAction::RenameSpace => shell.update(cx, |shell, cx| {
+            if shell.personal_profile().is_some() {
+                shell.run(Command::RenameSpace, "ui2", cx)
+            }
+        }),
+        SheetAction::Projects { space, project } => {
+            if !shell.read(cx).private() && shell.read(cx).space() == space {
+                cx.defer(move |cx| {
+                    crate::settings::woven2::open(
+                        Some(woven_ui::settings::SettingsRoom::Projects),
+                        cx,
+                    );
+                    browser::woven2_settings::inspect_project(space, project.as_deref(), cx);
+                });
             }
         }
-        SheetAction::NewTab => Navigator::new_tab(engine, cx),
+        SheetAction::MarkTasksRead(space) => {
+            if !shell.read(cx).private()
+                && shell.read(cx).space() == space
+                && let Some(a) = browser::agents::global(cx)
+            {
+                a.update(cx, |a, cx| a.mark_tasks_read(space, cx));
+            }
+        }
+        SheetAction::SetPinsOpen(open) => shell.update(cx, |me, cx| {
+            me.run(
+                if open {
+                    Command::ExpandPinned
+                } else {
+                    Command::CollapsePinned
+                },
+                "ui2",
+                cx,
+            )
+        }),
         SheetAction::NewSpace => {
             shell.update(cx, |shell, cx| shell.run(Command::NewSpace, "ui2", cx))
         }
         SheetAction::NewAgent => {
-            let window = engine.window;
-            cx.defer(move |cx| super::modal::field(window, None, cx));
+            shell.update(cx, |shell, cx| shell.run(Command::NewTask, "ui2", cx))
+        }
+        SheetAction::SearchTabs => {
+            shell.update(cx, |shell, cx| shell.run(Command::SearchTabs, "ui2", cx))
         }
         SheetAction::SwitchSpace(space) => Navigator::select_space(engine, space, cx),
-        SheetAction::StageOverview => {
-            let window = engine.window;
-            cx.defer(move |cx| super::modal::stage(window, cx));
-        }
         SheetAction::FocusPage => browser::bc_safe::window_focus_page(engine.window),
         SheetAction::ToggleFolder(folder) => {
             let open =
@@ -336,12 +462,13 @@ pub(super) fn act(shell: &Entity<Shell>, engine: &Engine, action: SheetAction, c
         SheetAction::History => {
             shell.update(cx, |shell, cx| shell.run(Command::ViewHistory, "ui2", cx))
         }
-        SheetAction::PlayPause(tab) => {
-            let step = match shell.read(cx).page(tab).media_playing {
-                true => MediaAction::Pause,
-                false => MediaAction::Play,
-            };
-            engine.media(tab, step, cx);
+        SheetAction::MediaNotice(notice, accept) => {
+            shell.update(cx, |shell, cx| {
+                shell.act_on_media_notice(notice, accept, cx)
+            });
+        }
+        SheetAction::Media(tab, op) => {
+            shell.update(cx, |shell, cx| shell.control_media(tab, op, cx));
         }
         SheetAction::Settings => crate::settings::show(cx),
         SheetAction::DropZone(side) => {
@@ -349,12 +476,7 @@ pub(super) fn act(shell: &Entity<Shell>, engine: &Engine, action: SheetAction, c
             let ui_view = engine.ui_view;
             cx.defer(move |cx| crate::drop_targets::zone(side, ui_view, cx));
         }
-        SheetAction::Split(tab, side) => {
-            let with = shell.read(cx).selected();
-            if with != 0 && with != tab {
-                engine.split_with(tab, with, side == Side::Left, cx);
-            }
-        }
+        SheetAction::Split(tab, side) => shell.update(cx, |me, cx| me.join_pane(tab, side, cx)),
         SheetAction::SaveSidebarWidth(width) => {
             shell.update(cx, |shell, cx| shell.save_rail_width(width, cx))
         }
@@ -366,6 +488,9 @@ pub(super) fn act(shell: &Entity<Shell>, engine: &Engine, action: SheetAction, c
             };
             shell.update(cx, |shell, cx| shell.press_window_button(button, cx));
         }
+    }
+    if editing_sidebar {
+        engine.focus_ui(cx);
     }
 }
 
@@ -476,9 +601,10 @@ mod tests {
                 archived: 1000. + id as f64,
                 little: id == 1,
                 space: 7,
+                profile: 1,
             })
             .collect();
-        let shown = archive(&closed);
+        let shown = archive(closed.iter());
         assert_eq!(shown.len(), size::TRAY_ROWS.min(19));
         assert_eq!((shown[0].tab, shown[1].tab), (0, 2));
         assert_eq!((shown[1].at, shown[1].space, shown[1].closed), (1, 7, 1002));
@@ -580,49 +706,65 @@ mod tests {
             pinned,
         };
         let mut snapshot = Snapshot {
-            tabs: vec![tab(1, true), tab(2, true), tab(3, false)],
+            tabs: vec![tab(1, true), tab(2, true), tab(3, false), tab(4, true)],
+            favorites: vec![4],
+            folders: vec![
+                Folder {
+                    id: 8,
+                    name: "Pinned".into(),
+                    tabs: vec![2],
+                    open: false,
+                },
+                Folder {
+                    id: 9,
+                    name: "Today".into(),
+                    tabs: vec![3],
+                    open: true,
+                },
+            ],
             selected: 2,
             ..Snapshot::default()
         };
-        keep_pinned_shut(&mut snapshot, false);
-        assert_eq!(snapshot.tabs.len(), 3);
-        keep_pinned_shut(&mut snapshot, true);
+        let pins = [1, 8, 2];
+        keep_pinned_shut(&mut snapshot, false, &pins);
+        assert_eq!(snapshot.tabs.len(), 4);
+        keep_pinned_shut(&mut snapshot, true, &pins);
         let ids: Vec<u64> = snapshot.tabs.iter().map(|tab| tab.id).collect();
-        assert_eq!(ids, [2, 3]);
+        assert_eq!(ids, [2, 3, 4]);
+        assert_eq!(snapshot.anchors().next().unwrap().id, 4);
+        assert_eq!(snapshot.space_pinned().next().unwrap().id, 2);
+        assert_eq!(snapshot.folders.len(), 1);
+        assert_eq!(snapshot.folders[0].id, 9);
     }
 
     #[test]
-    fn the_media_row_prefers_what_is_playing() {
-        let paused = Page {
+    fn media_buttons_follow_each_source_and_the_playback_engine() {
+        let mut page = Page {
             media: true,
             media_title: "Podcast".into(),
+            media_previous: true,
+            media_picture_in_picture: true,
+            volume: browser::shell::Volume(0.584),
             ..Page::default()
         };
-        let playing = Page {
-            media: true,
-            media_playing: true,
-            ..Page::default()
-        };
-        let quiet = Page::default();
-        let tabs = [
-            (1, "Quiet", &quiet),
-            (2, "Paused", &paused),
-            (3, "Song", &playing),
-        ];
-        assert_eq!(
-            media(&tabs),
-            Some(Media {
-                tab: 3,
-                title: "Song".into(),
-                playing: true
-            })
-        );
-        assert_eq!(media(&tabs[..2]).map(|m| m.title), Some("Podcast".into()));
-        assert_eq!(media(&tabs[..1]), None);
+        let paused = media(2, "Fallback", &page);
+        assert_eq!(paused.title.as_ref(), "Podcast");
+        assert_eq!(paused.volume, Some(58));
+        assert!(paused.previous && !paused.next && !paused.float);
+        page.media_playing = true;
+        page.media_title = "  ".into();
+        let playing = media(2, "Tab name", &page);
+        assert_eq!(playing.title.as_ref(), "Tab name");
+        assert!(playing.float);
+        page.system_engine = true;
+        let system = media(2, "", &page);
+        assert_eq!(system.volume, None);
+        assert!(!system.float);
+        assert_eq!(system.title.as_ref(), "Media");
     }
 
     #[test]
-    fn every_space_names_its_shown_tab() {
+    fn the_picker_keeps_tab_counts_and_profiles_for_all_spaces() {
         let tab = |id: u64| TabState {
             id,
             title: format!("Tab {id}"),
@@ -646,13 +788,9 @@ mod tests {
             selected: 11,
         };
         let profile = |space: u64| Arc::from(if space == 1 { "Personal" } else { "Work" });
-        let shown: Vec<(u64, u64, Arc<str>)> = (spaces(&tabs, profile).into_iter())
-            .map(|space| (space.id, space.selected, space.profile))
+        let shown: Vec<(u64, usize, Arc<str>)> = (spaces(&tabs, profile).into_iter())
+            .map(|space| (space.id, space.tab_count, space.profile))
             .collect();
-        assert_eq!(
-            shown,
-            [(1, 11, "Personal".into()), (2, 20, "Work".into())],
-            "each Space names its shown tab and its profile"
-        );
+        assert_eq!(shown, [(1, 2, "Personal".into()), (2, 1, "Work".into())]);
     }
 }

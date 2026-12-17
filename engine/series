@@ -105,6 +105,7 @@ ours/chromium-core-held-page.patch
 ours/chromium-core-product-name-quit.patch
 ours/chromium-alert-helper-name.patch
 ours/chromium-extensions-active-tab-none.patch
+ours/chromium-find-text-control.patch
 # mac/: applied only to the Mac's tree (setup.sh and build.sh say so), after the rest.
 mac/chromium-crashpad-mac-handler.patch
 mac/chromium-crashpad-mac-async-start.patch

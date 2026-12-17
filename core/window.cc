@@ -188,6 +188,8 @@ struct ClosedTab {
   bc_id split_with = 0;
   size_t split_index = 0;
   bool stacked = false;
+  std::string split_layout;
+  std::vector<double> split_shares;
   std::string split_name;
   std::string split_icon;
   bool little = false;
@@ -224,14 +226,15 @@ struct SplitLook {
   bool stacked = false;
   std::vector<double> shares;
   bc_id expanded = 0;
+  std::string layout;
 };
 
 SplitLook LookOf(bc_id tab) {
   if (const Space* space = Space::Holding(tab)) {
-    return {space->Stacked(tab), space->Shares(tab), space->Expanded(tab)};
+    return {space->Stacked(tab), space->Shares(tab), space->Expanded(tab), space->SplitLayout(tab)};
   }
   if (const SplitView* split = Favorites::SplitOf(tab)) {
-    return {split->stacked, split->shares, split->expanded};
+    return {split->stacked, split->shares, split->expanded, split->layout};
   }
   return {};
 }
@@ -324,6 +327,8 @@ void KeepClosed(bc_id id) {
                           .split_with = panes.size() < 2 ? 0 : panes[split_index == 0 ? 1 : 0],
                           .split_index = split_index,
                           .stacked = space->Stacked(id),
+                          .split_layout = space->SplitLayout(id),
+                          .split_shares = space->Shares(id),
                           .split_name = space->SplitName(id),
                           .split_icon = space->SplitIcon(id),
                           .little = space->little(),
@@ -351,6 +356,12 @@ std::optional<ClosedTab> TakeClosed(bc_id id) {
 }
 
 void RemakeSplit(Space& space, bc_id tab, const ClosedTab& closed) {
+  if (!closed.split_layout.empty()) {
+    space.SetSplitLayout(tab, closed.split_layout);
+  }
+  if (!closed.split_shares.empty()) {
+    space.SetShares(tab, closed.split_shares);
+  }
   if (closed.stacked) {
     space.SetStacked(tab, true);
   }
@@ -804,6 +815,7 @@ void Window::PanesChanged() {
     if (PanesWith(selected) != window->panes_) {
       window->Select(selected);
     } else if (look.stacked != window->stacked_ || look.expanded != window->expanded_ ||
+               look.layout != window->split_layout_ ||
                (!window->expanded_ && look.shares != window->shares_)) {
       window->LayOutPage();
     }
@@ -1334,7 +1346,8 @@ void Window::MoveSplitToFavorites(bc_id tab, size_t index) {
                   .expanded = space->Expanded(tab),
                   .name = space->SplitName(tab),
                   .icon = space->SplitIcon(tab),
-                  .focused = tab};
+                  .focused = tab,
+                  .layout = space->SplitLayout(tab)};
   for (Window* window : All()) {
     if (std::ranges::contains(panes, window->selected_)) {
       split.focused = window->selected_;
@@ -1448,6 +1461,7 @@ void Window::Unfavorite(bc_id tab, bool pinned, bc_id folder, size_t index) {
   }
   if (panes.size() > 1) {
     shown->SetStacked(tab, look.stacked);
+    shown->SetSplitLayout(tab, look.layout);
     shown->SetShares(tab, look.shares);
     if (look.expanded) {
       shown->SetExpanded(look.expanded, true);
@@ -2245,6 +2259,7 @@ void Window::LayOutPage() {
   }
   const SplitLook look = panes_.empty() ? SplitLook() : LookOf(panes_.front());
   stacked_ = look.stacked;
+  split_layout_ = look.layout;
   shares_ = look.shares;
   std::vector<platform::Pane> panes;
   size_t focused = 0;
@@ -2258,6 +2273,14 @@ void Window::LayOutPage() {
     shares_ = ExpandedShares(shown.size(), at - panes_.begin(), span - kSplitGap);
   }
   const bool even = shares_.size() != shown.size();
+  std::vector<bc_rect> mixed;
+  if (!split_layout_.empty() && shown.size() == panes_.size()) {
+    mixed = SplitFrames(
+        split_layout_, shares_,
+        {static_cast<double>(page_frame_.x()), static_cast<double>(page_frame_.y()),
+         static_cast<double>(page_frame_.width()), static_cast<double>(page_frame_.height())},
+        kSplitGap);
+  }
   auto edge = [&](int index) {
     return start + (even ? span * index / count
                          : base::ClampRound(span * std::accumulate(shares_.begin(),
@@ -2268,9 +2291,11 @@ void Window::LayOutPage() {
     Tab* tab = Tab::FromWebContents(contents);
     const int from = edge(i);
     const int to = edge(i + 1) - kSplitGap;
-    const gfx::Rect frame =
-        stacked_ ? gfx::Rect(page_frame_.x(), from, page_frame_.width(), to - from)
-                 : gfx::Rect(from, page_frame_.y(), to - from, page_frame_.height());
+    const gfx::Rect frame = mixed.size() == shown.size()
+                                ? gfx::Rect(mixed[i].x, mixed[i].y, mixed[i].width, mixed[i].height)
+                            : stacked_
+                                ? gfx::Rect(page_frame_.x(), from, page_frame_.width(), to - from)
+                                : gfx::Rect(from, page_frame_.y(), to - from, page_frame_.height());
     const bool died = tab && tab->crashed();
     if (contents == shown_.get()) {
       focused = died ? shown.size() : panes.size();
@@ -2894,20 +2919,22 @@ bc_id Window::ReopenClosedTab() {
 
 bc_id Window::ReopenClosed(bc_id id, bool show) {
   auto found = std::ranges::find(ClosedTabs(), id, &ClosedTab::id);
-  const Space* own = own_space_ ? Space::FromId(space_) : nullptr;
-  const bool fits =
-      found != ClosedTabs().end() &&
-      (own_space_ ? own && own->little() && found->little && own->today().empty()
-                  : !found->little);
+  const Space* current = Space::FromId(space_);
+  const bool fits = found != ClosedTabs().end() && current &&
+                    current->profile() == found->profile &&
+                    (own_space_ ? current->little() && found->little && current->today().empty()
+                                : !found->little);
   std::optional<ClosedTab> taken = fits ? TakeClosed(id) : std::nullopt;
   if (!taken) {
     return 0;
   }
   const ClosedTab closed = std::move(*taken);
-  const Space* by_node = closed.space ? nullptr : Space::WithNode(closed.space_node);
-  const bc_id tab = own_space_ ? Reopen(space_, 0, closed.saved)
-                               : Reopen(by_node ? by_node->id() : closed.space, closed.index,
-                                        closed.saved);
+  const Space* original =
+      closed.space ? Space::FromId(closed.space) : Space::WithNode(closed.space_node);
+  const bool in_place = !own_space_ && original && original->profile() == closed.profile &&
+                        !original->agent() && !original->own() && !original->off_the_record();
+  const bc_id tab =
+      Reopen(in_place ? original->id() : space_, in_place ? closed.index : 0, closed.saved);
   if (!tab) {
     return 0;
   }
@@ -2921,7 +2948,7 @@ bc_id Window::ReopenClosed(bc_id id, bool show) {
   if (space && closed.split_with &&
       space->Split(tab, closed.split_with, Tab::Get(tab)->Url(), false)) {
     space->MoveInSplit(tab, closed.split_index);
-    if (remade) {
+    if (remade || !closed.split_layout.empty()) {
       RemakeSplit(*space, tab, closed);
     }
     PanesChanged();
@@ -3088,7 +3115,10 @@ bool Window::RunExtensionCommand(const std::string& id, const std::string& name)
 }
 
 bc_id Window::RestoreArchived(bc_id id) {
-  if (own_space_) {
+  const Space* current = Space::FromId(space_);
+  const auto row = std::ranges::find(Archived(), id, &ArchivedTab::id);
+  if (own_space_ || !current || current->agent() || current->off_the_record() ||
+      row == Archived().end() || row->profile != current->profile()) {
     return 0;
   }
   std::optional<ArchivedTab> archived = TakeArchived(id);
@@ -3106,7 +3136,9 @@ bc_id Window::RestoreArchived(bc_id id) {
     page.set_title(base::UTF8ToUTF16(archived->title));
   }
   const Space* closed_in = Space::WithNode(archived->space);
-  const bc_id tab = Reopen(closed_in ? closed_in->id() : space_, 0, saved);
+  const bool in_place = closed_in && closed_in->profile() == archived->profile &&
+                        !closed_in->agent() && !closed_in->own() && !closed_in->off_the_record();
+  const bc_id tab = Reopen(in_place ? closed_in->id() : space_, 0, saved);
   Select(tab);
   return tab;
 }

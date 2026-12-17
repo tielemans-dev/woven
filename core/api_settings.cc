@@ -449,4 +449,8 @@ void SetRestorePinnedUrls(bool restore) {
   SessionChanged();
 }
 
+bc_id ArchiveClearProfile(bc_id profile) {
+  return RemoveArchivedOf(profile);
+}
+
 }

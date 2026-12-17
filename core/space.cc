@@ -5,7 +5,6 @@
 #include <iterator>
 #include <map>
 #include <memory>
-#include <numeric>
 #include <set>
 #include <type_traits>
 #include <utility>
@@ -847,7 +846,7 @@ void Space::TakeTodayFolder(Space& from, bc_id folder, const std::map<bc_id, bc_
   from.ReportChanged();
 }
 
-bool Space::Split(bc_id tab, bc_id with, GURL url, bool left) {
+bool Space::Split(bc_id tab, bc_id with, GURL url, bool left, std::optional<bool> stacked) {
   if (tab == with || !Has(tab) || !Has(with)) {
     return false;
   }
@@ -861,9 +860,15 @@ bool Space::Split(bc_id tab, bc_id with, GURL url, bool left) {
   std::erase(was_pinned ? pinned_ : today_, tab);
   const bool pinned = IsPinned(with);
   std::vector<bc_id>& list = pinned ? pinned_ : today_;
-  list.insert(left ? std::ranges::find(list, panes.front())
-                   : std::ranges::find(list, panes.back()) + 1,
-              tab);
+  const auto first = std::ranges::find(list, panes.front());
+  if (auto split = SplitOf(with); split != splits_.end()) {
+    const size_t at = split->Insert(tab, with, left, stacked);
+    list.insert(first + at, tab);
+  } else {
+    list.insert(first + (left ? 0 : 1), tab);
+    splits_.push_back({.tabs = left ? std::vector<bc_id>{tab, with} : std::vector<bc_id>{with, tab},
+                       .stacked = stacked.value_or(false)});
+  }
   if (pinned) {
     pinned_urls_[tab] = was_pinned ? pinned_url : std::move(url);
   } else {
@@ -875,14 +880,6 @@ bool Space::Split(bc_id tab, bc_id with, GURL url, bool left) {
     folder_of_.erase(tab);
   }
   ForgetOpener(tab);
-  if (auto split = SplitOf(with); split != splits_.end()) {
-    split->tabs.insert(left ? split->tabs.begin() : split->tabs.end(), tab);
-    split->shares.clear();
-    split->expanded = 0;
-  } else {
-    splits_.push_back(
-        {.tabs = left ? std::vector<bc_id>{tab, with} : std::vector<bc_id>{with, tab}});
-  }
   ReportChanged();
   return true;
 }
@@ -911,7 +908,21 @@ bool Space::SetStacked(bc_id tab, bool stacked) {
   if (split == splits_.end()) {
     return false;
   }
-  split->stacked = stacked;
+  split->RotateTo(stacked);
+  ReportChanged();
+  return true;
+}
+
+std::string Space::SplitLayout(bc_id tab) const {
+  auto split = SplitOf(tab);
+  return split != splits_.end() ? split->layout : std::string();
+}
+
+bool Space::SetSplitLayout(bc_id tab, std::string layout) {
+  auto split = SplitOf(tab);
+  if (split == splits_.end() || !split->SetLayout(std::move(layout))) {
+    return false;
+  }
   ReportChanged();
   return true;
 }
@@ -953,15 +964,12 @@ std::vector<double> Space::Shares(bc_id tab) const {
 
 bool Space::SetShares(bc_id tab, std::vector<double> shares) {
   auto split = SplitOf(tab);
-  if (split == splits_.end() || (!shares.empty() && shares.size() != split->tabs.size()) ||
-      std::ranges::any_of(shares, [](double share) { return !(share > 0); })) {
+  auto scaled =
+      split == splits_.end() ? std::nullopt : ScaledShares(std::move(shares), split->tabs.size());
+  if (!scaled) {
     return false;
   }
-  const double sum = std::accumulate(shares.begin(), shares.end(), 0.0);
-  for (double& share : shares) {
-    share /= sum;
-  }
-  split->shares = std::move(shares);
+  split->shares = std::move(*scaled);
   split->expanded = 0;
   ReportChanged();
   return true;
@@ -977,7 +985,9 @@ bool Space::SetExpanded(bc_id tab, bool expanded) {
   if (split == splits_.end()) {
     return false;
   }
-  split->shares.clear();
+  if (split->layout.empty()) {
+    split->shares.clear();
+  }
   split->expanded = expanded ? tab : 0;
   ReportChanged();
   return true;
@@ -988,9 +998,7 @@ void Space::Separate(bc_id tab) {
   if (split == splits_.end()) {
     return;
   }
-  std::erase(split->tabs, tab);
-  split->shares.clear();
-  split->expanded = 0;
+  split->Remove(tab);
   const bc_id last = split->tabs.back();
   if (split->tabs.size() < 2) {
     splits_.erase(split);
@@ -1190,9 +1198,7 @@ void Space::LeaveSplit(bc_id tab) {
   if (split == splits_.end()) {
     return;
   }
-  std::erase(split->tabs, tab);
-  split->shares.clear();
-  split->expanded = 0;
+  split->Remove(tab);
   if (split->tabs.size() < 2) {
     splits_.erase(split);
   }

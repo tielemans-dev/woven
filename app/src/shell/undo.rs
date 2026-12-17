@@ -7,6 +7,8 @@ use crate::link_preview::Closed;
 use super::{Shell, Space, live_folders::LiveSource};
 
 const OFFER_TIME: Duration = Duration::from_secs(5);
+const ARCHIVE_NOT_CLEARED: &str =
+    "This engine can’t clear one profile’s archive. Nothing was cleared.";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct What {
@@ -34,8 +36,11 @@ impl What {
     pub const PIN_TABS: What = What::quiet("Pin Tabs");
     pub const UNPIN_TABS: What = What::quiet("Unpin Tabs");
     pub const MOVE_TABS_TO_SPACE: What = What::said("Move to Space", "Tabs Moved to Space");
+    pub const UNGROUP: What = What::said("Ungroup", "Group removed");
     pub const NEW_FOLDER: What = What::quiet("New Folder");
     pub const ADD_FAVORITE: What = What::quiet("Add to Favorites");
+    pub const REMOVE_FAVORITE: What = What::quiet("Remove from Favorites");
+    pub const SAVE_ADDRESS: What = What::said("Change Saved Address", "Saved address updated");
     pub const MOVE_TAB: What = What::quiet("Move Tab");
     pub const MOVE_TO_WINDOW: What = What::quiet("Move Tab to Window");
     pub const MERGE_WINDOWS: What = What::quiet("Merge All Windows");
@@ -55,6 +60,7 @@ impl What {
     pub const CLEAR: What = What::quiet("Clear");
     pub const SORT_BY_SITE: What = What::quiet("Sort by Site");
     pub const SORT_TABS: What = What::quiet("Sort Tabs");
+    pub const REMOVE_ARCHIVED: What = What::quiet("Remove from Archive");
     pub const CLEAR_ARCHIVE: What = What::said("Clear Archive", "Archive Cleared");
     pub const DELETE_BOOST: What = What::said("Delete Boost", "Boost Deleted");
     pub const BACK_TO_PINNED_URL: What = What::quiet("Back to Pinned URL");
@@ -91,6 +97,7 @@ pub(super) struct Folder {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Prop {
     TabName(u64),
+    SavedAddress(u64),
     FolderName(u64),
     SplitName(u64),
     SpaceName(u64),
@@ -104,12 +111,29 @@ pub(super) enum Value {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Look {
     pub stacked: bool,
+    pub layout: SharedString,
+    pub shares: Vec<f64>,
+    pub middle: Option<usize>,
     pub name: SharedString,
     pub icon: SharedString,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum ArchiveScope {
+    Entry(u64),
+    Profile(u64),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Edit {
+    Batch {
+        space: u64,
+        tabs: Vec<u64>,
+        show: Option<u64>,
+        rows: Vec<u64>,
+        groups: Vec<Folder>,
+        reopen: bool,
+    },
     Reopen {
         tabs: Vec<u64>,
         show: Option<u64>,
@@ -209,9 +233,9 @@ pub(super) enum Edit {
     },
     UndoArchive {
         removal: u64,
-        id: Option<u64>,
+        scope: ArchiveScope,
     },
-    Archive(Option<u64>),
+    Archive(ArchiveScope),
     Many(Vec<Edit>),
     ReopenPreview(Closed),
     ClosePreview(Closed),
@@ -305,6 +329,23 @@ impl Edit {
         };
         let ids = |ids: &mut Vec<u64>| ids.iter_mut().for_each(|each| id_of(each, from, to));
         match self {
+            Edit::Batch {
+                tabs,
+                show,
+                rows,
+                groups,
+                ..
+            } => {
+                ids(tabs);
+                ids(rows);
+                if let Some(tab) = show {
+                    id(tab);
+                }
+                for group in groups {
+                    id(&mut group.id);
+                    ids(&mut group.children);
+                }
+            }
             Edit::Reopen { tabs, show } => {
                 ids(tabs);
                 show.iter_mut().for_each(|each| id_of(each, from, to));
@@ -374,7 +415,10 @@ impl Edit {
             | Edit::Wake { tab, .. }
             | Edit::Sleep(tab) => id(tab),
             Edit::Set(prop, _) => match prop {
-                Prop::TabName(each) | Prop::FolderName(each) | Prop::SplitName(each) => id(each),
+                Prop::TabName(each)
+                | Prop::SavedAddress(each)
+                | Prop::FolderName(each)
+                | Prop::SplitName(each) => id(each),
                 Prop::SpaceName(_) => {}
             },
             Edit::UndoClear { .. }
@@ -486,6 +530,95 @@ impl Edit {
                 Some(Edit::DeleteBoard { profile, id })
             }
             Edit::DeleteBoard { profile, id } => shell.take_board(profile, id, cx),
+            Edit::Batch {
+                space,
+                tabs,
+                show,
+                mut rows,
+                mut groups,
+                reopen,
+            } => {
+                if !reopen {
+                    if shell.space != space
+                        || tabs.iter().any(|&t| {
+                            !shell.today().contains(&t) || !shell.safe_for_bulk_close(t, cx)
+                        })
+                    {
+                        return None;
+                    }
+                    return shell.close_batch_now(tabs, cx);
+                }
+                let mut opened = Vec::new();
+                let mut focus = None;
+                for old in tabs {
+                    let tab = shell.browser.reopen_tab(old, cx);
+                    if tab == 0 {
+                        continue;
+                    }
+                    shell.history.rekey(old, tab);
+                    for row in &mut rows {
+                        id_of(row, old, tab);
+                    }
+                    for group in &mut groups {
+                        for child in &mut group.children {
+                            id_of(child, old, tab);
+                        }
+                    }
+                    if show == Some(old) {
+                        focus = Some(tab);
+                    }
+                    opened.push(tab);
+                }
+                if opened.is_empty() {
+                    return None;
+                }
+                for group in groups {
+                    if shell.is_folder_anywhere(group.id) {
+                        for (at, &tab) in group.children.iter().enumerate() {
+                            if opened.contains(&tab) {
+                                shell.browser.move_tab(tab, false, group.id, at, cx);
+                            }
+                        }
+                    } else {
+                        let children: Vec<_> = group
+                            .children
+                            .iter()
+                            .copied()
+                            .filter(|id| opened.contains(id))
+                            .collect();
+                        if children.len() < 2 {
+                            continue;
+                        }
+                        let new = shell.browser.create_today_folder(
+                            group.space,
+                            &group.name,
+                            &children,
+                            cx,
+                        );
+                        if new != 0 {
+                            shell.history.rekey(group.id, new);
+                            for row in &mut rows {
+                                id_of(row, group.id, new);
+                            }
+                            if !group.open {
+                                shell.browser.set_folder_open(new, false, cx);
+                            }
+                        }
+                    }
+                }
+                shell.browser.unsort_today(space, &[], &[], &rows, cx);
+                if let Some(tab) = focus {
+                    shell.select(tab, cx);
+                }
+                Some(Edit::Batch {
+                    space,
+                    tabs: opened,
+                    show: None,
+                    rows: Vec::new(),
+                    groups: Vec::new(),
+                    reopen: false,
+                })
+            }
             Edit::Reopen { tabs: closed, show } => {
                 let mut tabs = Vec::new();
                 let mut shown = None;
@@ -651,6 +784,9 @@ impl Edit {
                 }
                 let undo = shell.unsplit_of(tab, with)?;
                 shell.browser.split_with(tab, with, left, cx);
+                if let Some(index) = look.middle {
+                    shell.browser.move_in_split(tab, index, cx);
+                }
                 shell.give_look(with, &look, cx);
                 Some(undo)
             }
@@ -658,12 +794,11 @@ impl Edit {
                 let Some(Edit::Join { with, left, .. }) = shell.join_of(tab) else {
                     return None;
                 };
-                let (panes, look) = shell.split_of(tab)?;
-                let look = if panes.len() == 2 {
-                    look
-                } else {
-                    Look::default()
-                };
+                let (panes, mut look) = shell.split_of(tab)?;
+                look.middle = panes
+                    .iter()
+                    .position(|&id| id == tab)
+                    .filter(|i| *i > 0 && *i + 1 < panes.len());
                 let shown = shell.selected;
                 match *back {
                     join @ Edit::Join { .. } => {
@@ -778,15 +913,17 @@ impl Edit {
                 back.apply(shell, cx)?;
                 Some(Edit::Export { space, into })
             }
-            Edit::UndoArchive { removal, id } => {
-                (shell.browser.undo_archive_remove(removal, cx) > 0).then_some(Edit::Archive(id))
+            Edit::UndoArchive { removal, scope } => {
+                (shell.browser.undo_archive_remove(removal, cx) > 0).then_some(Edit::Archive(scope))
             }
-            Edit::Archive(id) => {
-                let removal = match id {
-                    Some(id) => shell.browser.remove_archived(id, cx),
-                    None => shell.browser.clear_archive(cx),
+            Edit::Archive(scope) => {
+                let removal = match scope {
+                    ArchiveScope::Entry(id) => shell.browser.remove_archived(id, cx),
+                    ArchiveScope::Profile(profile) => {
+                        (shell.browser.clear_profile_archive(profile, cx)).unwrap_or(0)
+                    }
                 };
-                (removal != 0).then_some(Edit::UndoArchive { removal, id })
+                (removal != 0).then_some(Edit::UndoArchive { removal, scope })
             }
             Edit::Many(mut edits) => {
                 edits.sort_by_key(Edit::order);
@@ -835,7 +972,10 @@ impl Shell {
         let reopens_nothing = |edit: &Edit| {
             matches!(
                 edit,
-                Edit::Reopen { .. } | Edit::Repin { .. } | Edit::UndoClear { .. }
+                Edit::Batch { reopen: true, .. }
+                    | Edit::Reopen { .. }
+                    | Edit::Repin { .. }
+                    | Edit::UndoClear { .. }
             )
         };
         if reopens_nothing(&edit)
@@ -852,6 +992,10 @@ impl Shell {
         self.send_edit_titles(false, cx);
     }
 
+    pub fn undo_offer_visible(&self, cx: &gpui::App) -> bool {
+        self.desktop.active && self.undo_offered && self.browser.undo_toast_showing(cx)
+    }
+
     pub(super) fn undo(&mut self, cx: &mut Context<Self>) -> bool {
         self.step(true, false, cx)
     }
@@ -863,6 +1007,14 @@ impl Shell {
     pub fn suggestion_removed(&mut self, removal: u64, cx: &mut Context<Self>) {
         let edit = (removal != 0).then_some(Edit::PutBackSuggestion(removal));
         self.keep(What::REMOVE_FROM_HISTORY, edit, cx);
+    }
+
+    pub(super) fn undo_journal(&mut self, removal: u64, cx: &mut Context<Self>) -> bool {
+        let own = self.history.stack.last(true).is_some_and(|entry| {
+            matches!(entry.edit,
+            Edit::UndoArchive{removal:id,scope:ArchiveScope::Entry(_)}|Edit::PutBackSuggestion(id) if removal==id)
+        });
+        own && self.undo(cx)
     }
 
     pub fn step_suggestion_removal(&mut self, undoing: bool, cx: &mut Context<Self>) -> bool {
@@ -1017,6 +1169,49 @@ impl Shell {
             url,
             show: self.shown_among(&[tab]).is_some(),
         })
+    }
+
+    fn close_batch_now(&mut self, tabs: Vec<u64>, cx: &mut Context<Self>) -> Option<Edit> {
+        let space = self.space;
+        let here = self.shown_space()?;
+        let rows: Vec<_> = self
+            .today_rows(space)
+            .into_iter()
+            .map(|(row, _)| row)
+            .collect();
+        let touched: std::collections::HashSet<_> = tabs
+            .iter()
+            .map(|&id| here.folder_of(id))
+            .filter(|&id| id != 0)
+            .collect();
+        let groups = touched
+            .into_iter()
+            .filter_map(|id| match self.folder_snapshot(id)? {
+                Edit::Restore(f) => Some(f),
+                _ => None,
+            })
+            .collect();
+        let show = self.shown_among(&tabs);
+        self.unchoose(cx);
+        for &tab in tabs.iter().rev() {
+            self.browser.close(tab, false, &|id| self.url(id), cx);
+        }
+        Some(Edit::Batch {
+            space,
+            tabs,
+            show,
+            rows,
+            groups,
+            reopen: true,
+        })
+    }
+
+    pub(super) fn close_regular_batch(&mut self, tabs: Vec<u64>, cx: &mut Context<Self>) {
+        if tabs.is_empty() {
+            return;
+        }
+        let edit = self.close_batch_now(tabs, cx);
+        self.keep(What::CLOSE_TABS, edit, cx);
     }
 
     pub(super) fn close_tab(&mut self, tab: u64, split: bool, cx: &mut Context<Self>) {
@@ -1226,8 +1421,13 @@ impl Shell {
     }
 
     fn give_look(&mut self, tab: u64, look: &Look, cx: &mut Context<Self>) {
-        if look.stacked {
+        if !look.layout.is_empty() {
+            self.browser.set_split_layout(tab, &look.layout, cx);
+        } else if look.stacked {
             self.browser.set_split_stacked(tab, true, cx);
+        }
+        if !look.shares.is_empty() {
+            self.browser.set_split_shares(tab, Some(&look.shares), cx);
         }
         if !look.name.is_empty() {
             self.browser.set_split_name(tab, &look.name, cx);
@@ -1239,7 +1439,11 @@ impl Shell {
 
     pub(super) fn separate_tab(&mut self, tab: u64, cx: &mut Context<Self>) {
         let join = match (self.join_of(tab), self.split_of(tab)) {
-            (Some(Edit::Join { tab, with, left }), Some((panes, look))) if panes.len() == 2 => {
+            (Some(Edit::Join { tab, with, left }), Some((panes, mut look))) => {
+                look.middle = panes
+                    .iter()
+                    .position(|&id| id == tab)
+                    .filter(|i| *i > 0 && *i + 1 < panes.len());
                 Some(Edit::Split {
                     tab,
                     with,
@@ -1258,6 +1462,9 @@ impl Shell {
         let tabs = split.tabs.clone();
         let look = Look {
             stacked: split.stacked,
+            layout: split.layout.clone(),
+            shares: split.shares.clone(),
+            middle: None,
             name: split.name.clone(),
             icon: split.icon.clone(),
         };
@@ -1329,6 +1536,7 @@ impl Shell {
         self.set_prop(prop, &value, cx);
         let what = match prop {
             Prop::TabName(_) => What::RENAME_TAB,
+            Prop::SavedAddress(_) => What::SAVE_ADDRESS,
             Prop::SplitName(_) => What::RENAME_SPLIT,
             Prop::FolderName(_) => What::RENAME_FOLDER,
             Prop::SpaceName(_) => What::RENAME_SPACE,
@@ -1382,11 +1590,19 @@ impl Shell {
     }
 
     pub(super) fn empty_archive(&mut self, cx: &mut Context<Self>) {
-        let removal = self.browser.clear_archive(cx);
-        let tabs = (removal != 0).then_some(Edit::UndoArchive { removal, id: None });
-        let tasks: Vec<SharedString> = self
-            .archived_tasks
-            .iter()
+        let Some(profile) = self.personal_profile() else {
+            return;
+        };
+        let Some(removal) = self.browser.clear_profile_archive(profile, cx) else {
+            log!("browser: archive not cleared, this engine clears every profile's");
+            return (self.browser).toast(ARCHIVE_NOT_CLEARED, None, OFFER_TIME, cx);
+        };
+        let scope = ArchiveScope::Profile(profile);
+        let tabs = (removal != 0).then_some(Edit::UndoArchive { removal, scope });
+        let tasks: Vec<SharedString> = (self.archived_tasks.iter())
+            .filter(|task| {
+                (self.spaces.iter()).any(|space| space.id == task.home && space.profile == profile)
+            })
             .map(|task| task.agent.clone())
             .collect();
         for agent in &tasks {
@@ -1433,6 +1649,53 @@ impl Shell {
         Some(Edit::Put { tab, spot, url })
     }
 
+    pub fn drop_on_row(&mut self, space: u64, from: u64, to: u64, cx: &mut Context<Self>) {
+        if space == 0
+            || self.space != space
+            || from == to
+            || self.is_folder(from)
+            || self.in_agent_use(from, cx)
+            || self.in_agent_use(to, cx)
+        {
+            return;
+        }
+        let Some(now) = self.spot_of(from).filter(|s| s.space == space) else {
+            return;
+        };
+        let Some(mut target) = self.spot_of(to).filter(|s| s.space == space) else {
+            return;
+        };
+        if self.is_folder(to) {
+            target.at = match target.at {
+                At::Pinned { .. } => At::Pinned {
+                    folder: to,
+                    index: 0,
+                },
+                At::Today { .. } => At::Today {
+                    folder: to,
+                    index: 0,
+                },
+                _ => return,
+            };
+        }
+        if target == now {
+            return;
+        }
+        if matches!(target.at, At::Favorite(_)) && (!self.has_room_for(from) || self.private) {
+            return;
+        }
+        if self.private && !matches!(target.at, At::Today { .. }) {
+            return;
+        }
+        if self.panes(from).len() > 1 && self.panes(from).contains(&to) {
+            return;
+        }
+        let before = self.put_back(from);
+        self.put(from, &now, &target, cx);
+        self.keep(What::MOVE_TAB, before, cx);
+        self.browser.focus_ui(cx);
+    }
+
     fn put(&mut self, tab: u64, now: &Spot, spot: &Spot, cx: &mut Context<Self>) {
         let favorite = |at: At| matches!(at, At::Favorite(_));
         if now.space != spot.space && !favorite(now.at) && !favorite(spot.at) {
@@ -1454,7 +1717,7 @@ impl Shell {
         }
     }
 
-    fn folder_snapshot(&self, folder: u64) -> Option<Edit> {
+    pub(super) fn folder_snapshot(&self, folder: u64) -> Option<Edit> {
         let space = self.spaces.iter().find(|space| space.is_folder(folder))?;
         let (name, open) = space.folders.folders.get(&folder)?.clone();
         if space.today_folder(folder) {
@@ -1599,7 +1862,7 @@ impl Shell {
         let panes = self
             .split_of(with)
             .map_or_else(|| vec![with], |(panes, _)| panes);
-        if panes.contains(&tab) || panes.len() >= super::MAX_PANES {
+        if panes.contains(&tab) || panes.len() >= self.pane_limit() {
             return None;
         }
         let back = self.join_of(tab).or_else(|| self.put_back(tab))?;
@@ -1617,6 +1880,9 @@ impl Shell {
                 .find(|split| split.tabs.contains(&tab))?;
             let look = Look {
                 stacked: split.stacked,
+                layout: split.layout.clone(),
+                shares: split.shares.clone(),
+                middle: None,
                 name: split.name.clone(),
                 icon: split.icon.clone(),
             };
@@ -1627,6 +1893,10 @@ impl Shell {
     fn value_of(&self, prop: Prop) -> Option<Value> {
         let space = |id: u64| self.spaces.iter().find(|space| space.id == id);
         Some(match prop {
+            Prop::SavedAddress(tab) => {
+                let url = self.browser.pinned_url(tab);
+                return (!url.is_empty()).then_some(Value::Text(url));
+            }
             Prop::TabName(tab) => {
                 self.has_tab(tab).then_some(())?;
                 Value::Text(self.browser.tab_name(tab))
@@ -1643,6 +1913,7 @@ impl Shell {
     fn set_prop(&mut self, prop: Prop, value: &Value, cx: &mut Context<Self>) {
         let browser = self.browser.clone();
         match (prop, value) {
+            (Prop::SavedAddress(tab), Value::Text(url)) => browser.set_pinned_url(tab, url, cx),
             (Prop::TabName(tab), Value::Text(name)) => {
                 browser.rename_tab(tab, name, cx);
                 self.keep_board_name(tab, name, cx);

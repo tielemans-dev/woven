@@ -46,6 +46,8 @@ void ClearArchive();
 
 bc_id RemoveArchived(bc_id id);
 bc_id RemoveAllArchived();
+// Every archived tab of |profile|, as one removal.
+bc_id RemoveArchivedOf(bc_id profile);
 
 size_t UndoRemoved(bc_id removal);
 

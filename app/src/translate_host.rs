@@ -2,12 +2,14 @@ use std::cell::OnceCell;
 
 use super::*;
 use browser::shell::Translation;
+use browser::woven2_settings::languages::{Translator, primary_code, read_languages};
 
 thread_local! {
     static READS: RefCell<HashMap<u64, Read>> = RefCell::default();
     static NEXT_READ: Cell<u64> = const { Cell::new(1) };
-    static TARGET: OnceCell<Option<String>> = const { OnceCell::new() };
-    static PREFERRED: OnceCell<Vec<String>> = const { OnceCell::new() };
+    static SYSTEM: OnceCell<Option<String>> = const { OnceCell::new() };
+    static CHOSEN: OnceCell<RefCell<Option<String>>> = const { OnceCell::new() };
+    static PREFERRED: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
 
 struct Read {
@@ -21,14 +23,84 @@ fn stand_in() -> bool {
         && std::env::var("BROWSER_TRANSLATE").as_deref() == Ok("stand-in")
 }
 
-pub(crate) fn target() -> Option<String> {
-    TARGET.with(|target| {
-        target
+pub(crate) fn system() -> Option<String> {
+    SYSTEM.with(|system| {
+        system
             .get_or_init(|| match stand_in() {
                 true => Some("en".into()),
                 false => system_target(),
             })
             .clone()
+    })
+}
+
+pub(crate) fn target() -> Option<String> {
+    let system = system()?;
+    Some(chosen().unwrap_or(system))
+}
+
+fn chosen_path() -> String {
+    format!("{}/Translate Into", crate::profile_dir())
+}
+
+fn with_chosen<R>(run: impl FnOnce(&RefCell<Option<String>>) -> R) -> R {
+    CHOSEN.with(|chosen| {
+        run(chosen.get_or_init(|| {
+            let text = std::fs::read_to_string(chosen_path()).unwrap_or_default();
+            RefCell::new(primary_code(&text))
+        }))
+    })
+}
+
+pub(crate) fn chosen() -> Option<String> {
+    with_chosen(|chosen| chosen.borrow().clone())
+}
+
+pub(crate) fn choose(language: Option<&str>) -> bool {
+    let code = match language {
+        Some(language) => match primary_code(language) {
+            Some(code) => Some(code),
+            None => return false,
+        },
+        None => None,
+    };
+    let written = match &code {
+        Some(code) => browser::agents::clients::write_private(
+            std::path::Path::new(&chosen_path()),
+            format!("{code}\n").as_bytes(),
+        ),
+        None => match std::fs::remove_file(chosen_path()) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            done => done,
+        },
+    };
+    if let Err(error) = written {
+        log!("couldn't keep the language pages translate into: {error}");
+        return false;
+    }
+    log!(
+        "browser: translate into {}",
+        code.as_deref().unwrap_or("system")
+    );
+    with_chosen(|chosen| *chosen.borrow_mut() = code);
+    forget_reads();
+    true
+}
+
+pub(crate) fn forget_reads() {
+    PREFERRED.with_borrow_mut(|preferred| *preferred = None);
+}
+
+pub(crate) fn reads(language: &str) -> bool {
+    PREFERRED.with_borrow_mut(|preferred| {
+        let preferred = preferred.get_or_insert_with(|| {
+            let listed = match stand_in() {
+                true => std::env::var("BROWSER_TRANSLATE_READS").unwrap_or_default(),
+                false => system_preferred(),
+            };
+            read_languages(&listed, &bc_safe::languages(), target())
+        });
+        preferred.iter().any(|code| code == language)
     })
 }
 
@@ -48,25 +120,8 @@ fn system_target() -> Option<String> {
     None
 }
 
-pub(crate) fn reads(language: &str) -> bool {
-    PREFERRED.with(|preferred| {
-        let preferred = preferred.get_or_init(|| {
-            let listed = match stand_in() {
-                true => std::env::var("BROWSER_TRANSLATE_READS").unwrap_or_default(),
-                false => system_preferred(),
-            };
-            (listed.split(','))
-                .map(|code| code.trim().to_ascii_lowercase())
-                .filter(|code| !code.is_empty())
-                .chain(target())
-                .collect()
-        });
-        preferred.iter().any(|code| code == language)
-    })
-}
-
 #[cfg(target_os = "macos")]
-fn system_preferred() -> String {
+pub(crate) fn system_preferred() -> String {
     let mut out = [0 as c_char; 512];
     match unsafe { platform::host_preferred_languages(out.as_mut_ptr(), out.len()) } {
         true => unsafe { CStr::from_ptr(out.as_ptr()) }
@@ -77,7 +132,7 @@ fn system_preferred() -> String {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn system_preferred() -> String {
+pub(crate) fn system_preferred() -> String {
     String::new()
 }
 
@@ -85,7 +140,17 @@ fn always_path() -> String {
     format!("{}/Always Translated", crate::profile_dir())
 }
 
-pub(crate) fn read_always(cx: &mut App) {
+pub(crate) fn initialize(cx: &mut App) {
+    cx.set_global(Translator {
+        system,
+        system_languages: system_preferred,
+        name: language_name,
+        chosen,
+        choose,
+        languages_changed: forget_reads,
+        open_settings,
+        save_always,
+    });
     let text = std::fs::read_to_string(always_path()).unwrap_or_default();
     let languages = (text.lines())
         .map(str::trim)
@@ -100,7 +165,10 @@ pub(crate) fn save_always(languages: &[SharedString]) {
         .iter()
         .map(|language| format!("{language}\n"))
         .collect();
-    if let Err(error) = std::fs::write(always_path(), text) {
+    if let Err(error) = browser::agents::clients::write_private(
+        std::path::Path::new(&always_path()),
+        text.as_bytes(),
+    ) {
         log!("couldn't save the languages always translated: {error}");
     }
 }
@@ -234,8 +302,43 @@ pub(crate) unsafe extern "C" fn tab_translate_texts(
 
 type Done = Box<dyn FnOnce(Result<String, Translation>)>;
 
+pub(crate) fn selection(from: &str, to: &str, text: &str, done: Done) {
+    let Ok(input) = serde_json::to_string(&[text]) else {
+        return done(Err(Translation::Failed));
+    };
+    translate_texts(
+        from,
+        to,
+        input,
+        Box::new(move |result| {
+            done(result.and_then(|out| {
+                let [translated]: [String; 1] =
+                    serde_json::from_str(&out).map_err(|_| Translation::Failed)?;
+                if translated.trim().is_empty() {
+                    return Err(Translation::Failed);
+                }
+                Ok(translated)
+            }));
+        }),
+    );
+}
+
 fn translate_texts(from: &str, to: &str, texts: String, done: Done) {
     if stand_in() {
+        #[cfg(not(feature = "prod"))]
+        {
+            static FAILED: std::sync::atomic::AtomicBool =
+                std::sync::atomic::AtomicBool::new(false);
+            if let Ok(why) = std::env::var("BROWSER_TRANSLATE_FAIL_ONCE")
+                && !FAILED.swap(true, std::sync::atomic::Ordering::Relaxed)
+            {
+                return done(Err(if why == "missing" {
+                    Translation::Missing
+                } else {
+                    Translation::Failed
+                }));
+            }
+        }
         let texts: Vec<String> = serde_json::from_str(&texts).unwrap_or_default();
         let marked: Vec<String> = (texts.into_iter())
             .map(|text| match text.is_empty() {

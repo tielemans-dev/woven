@@ -87,7 +87,9 @@ fn work_on_pages_runs_a_tool_and_its_answer_changes_no_access(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn an_order_like_tool_is_refused_at_work_on_pages_and_runs_at_full_access(cx: &mut TestAppContext) {
+fn an_order_like_tool_is_refused_at_work_on_pages_and_is_manual_at_full_access(
+    cx: &mut TestAppContext,
+) {
     let (agents, browser) = working(cx);
     give(&agents, Tier::Work, cx);
     let answer = use_tool(&agents, "checkout", json!({}), cx);
@@ -104,10 +106,10 @@ fn an_order_like_tool_is_refused_at_work_on_pages_and_runs_at_full_access(cx: &m
     assert_eq!(*browser.page_tool_runs.borrow(), []);
     give(&agents, Tier::Full, cx);
     let answer = use_tool(&agents, "checkout", json!({}), cx);
-    cx.run_until_parked();
-    let answer = answer.try_recv().expect("the tool answered");
-    assert!(!answer.error, "{}", answer.text);
-    assert_eq!(browser.page_tool_runs.borrow().len(), 1);
+    review(&agents, "Review on page", true, cx);
+    assert!(browser.held.borrow().contains(&20));
+    assert!(browser.page_tool_runs.borrow().is_empty());
+    assert!(answer.try_recv().is_err());
 }
 
 #[gpui::test]
@@ -226,4 +228,29 @@ fn with_the_setting_off_agents_neither_see_nor_call_page_tools(cx: &mut TestAppC
     agents.update(cx, |agents, cx| agents.set_page_tools(true, cx));
     let shown = agents.read_with(cx, |agents, _| agents.shown());
     assert!(tools::has("claude-code", USE, shown));
+}
+
+#[gpui::test]
+fn handoff_shows_safe_page_tool_details_without_putting_them_in_activity(cx: &mut TestAppContext) {
+    let (a, b) = working(cx);
+    give(&a, Tier::Full, cx);
+    for (input, shown) in [
+        (json!({"amount":72,"to":"Example shop"}), true),
+        (json!({"password":"synthetic-private-value"}), false),
+    ] {
+        let answer = use_tool(&a, "checkout", input, cx);
+        let detail = a.read_with(cx, |v, _| v.tool_reviews(None).remove(0).detail);
+        assert!(detail.contains("example.com"));
+        assert_eq!(
+            detail.contains("checkout") && detail.contains("Example shop"),
+            shown,
+            "{detail}"
+        );
+        assert!(!detail.contains("synthetic-private-value"));
+        review(&a, "Review on page", false, cx);
+        assert!(answer.try_recv().unwrap().error);
+        let log = format!("{:?}", log(&a, "claude-code", cx));
+        assert!(!log.contains("Example shop") && !log.contains("synthetic-private-value"));
+    }
+    assert!(b.page_tool_runs.borrow().is_empty());
 }

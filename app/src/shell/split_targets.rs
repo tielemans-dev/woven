@@ -1,8 +1,8 @@
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, Bounds, Context, FontWeight, Hsla, PathBuilder, Pixels, Point, Window,
-    WindowAppearance, canvas, div, point, prelude::*, px, rgb, rgba, size,
+    AnyElement, Bounds, Context, FontWeight, Hsla, PathBuilder, Pixels, Point, Window, canvas, div,
+    point, prelude::*, px, rgb, rgba, size,
 };
 
 use woven_ui::drag::Side;
@@ -208,7 +208,7 @@ impl Shell {
             return None;
         }
         let shown = self.panes(self.selected);
-        if self.selected == 0 || shown.len() >= super::MAX_PANES {
+        if self.selected == 0 || shown.len() >= self.pane_limit() {
             return None;
         }
         if *shown != [tab] {
@@ -321,7 +321,10 @@ impl Shell {
     }
 
     fn edges_for(&self, with: u64) -> Vec<Edge> {
-        match (self.panes(with).len() > 1, self.stacked(with)) {
+        match (
+            self.panes(with).len() > 1 && !self.browser.supports_mixed_splits(),
+            self.stacked(with),
+        ) {
             (false, _) => vec![Edge::Left, Edge::Right, Edge::Top, Edge::Bottom],
             (true, false) => vec![Edge::Left, Edge::Right],
             (true, true) => vec![Edge::Top, Edge::Bottom],
@@ -331,8 +334,7 @@ impl Shell {
     fn shown_pane(&self, tab: u64) -> Option<Bounds<Pixels>> {
         let panes = self.panes(self.selected);
         let (frame, _) = self.page_frame(self.viewport);
-        let (stacked, shares) = (self.stacked(self.selected), self.shares(self.selected));
-        let frames = super::pane_frames(frame, panes.len(), stacked, &shares);
+        let frames = self.current_frames(frame);
         panes
             .iter()
             .position(|&pane| pane == tab)
@@ -346,7 +348,7 @@ impl Shell {
         url: &str,
         cx: &mut Context<Self>,
     ) -> bool {
-        let room = self.selected != 0 && self.panes(self.selected).len() < super::MAX_PANES;
+        let room = self.selected != 0 && self.panes(self.selected).len() < self.pane_limit();
         let busy = self.drag.is_some() || self.adding_pane.is_some() || self.page_fullscreen;
         let Some(page) = self.shown_pane(tab).filter(|_| room && !busy) else {
             self.link_left_page(cx);
@@ -404,7 +406,7 @@ impl Shell {
         };
         log!("browser: link dropped {}", edge.name());
         let alone = self.panes(link.over.with).len() == 1;
-        let stacked = alone && edge.stacked();
+        let stacked = (alone || self.browser.supports_mixed_splits()) && edge.stacked();
         self.browser
             .open_split_at(&link.url, link.over.with, edge.first(), stacked, cx);
         true
@@ -417,11 +419,8 @@ impl Shell {
         }
     }
 
-    pub fn drop_zone(&self, side: Side, window: &Window) -> AnyElement {
-        let dark = matches!(
-            window.appearance(),
-            WindowAppearance::Dark | WindowAppearance::VibrantDark
-        );
+    pub fn drop_zone(&self, side: Side, window: &Window, cx: &gpui::App) -> AnyElement {
+        let dark = self.private || super::app_appearance(cx).is_dark(window.appearance());
         let theme = Theme::of(dark);
         let card = self.page_frame(self.viewport).0;
         let zone = zone_bounds(card, side);
@@ -474,13 +473,18 @@ impl Shell {
                     .text_size(px(ZONE_TITLE))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgba(theme.ink))
-                    .child("Drop to open in Split View"),
+                    .child(match side {
+                        Side::Top => "Open above",
+                        Side::Bottom => "Open below",
+                        Side::Left => "Open on the left",
+                        Side::Right => "Open on the right",
+                    }),
             )
             .child(
                 div()
                     .text_size(px(ZONE_NOTE))
                     .text_color(rgba(theme.ink3))
-                    .child("Activates only after leaving the sidebar with split intent (>120 ms dwell)"),
+                    .child("Release to split the view"),
             );
         div()
             .size_full()
@@ -553,12 +557,23 @@ impl Shell {
 
 fn zone_bounds(card: Bounds<Pixels>, side: Side) -> Bounds<Pixels> {
     let inset = px(ZONE_INSET);
-    let size = size(card.size.width * ZONE_SHARE, card.size.height - inset * 2.);
-    let x = match side {
-        Side::Left => card.left() + inset,
-        Side::Right => card.right() - inset - size.width,
+    let stacked = matches!(side, Side::Top | Side::Bottom);
+    let extent = if stacked {
+        size(card.size.width - inset * 2., card.size.height * ZONE_SHARE)
+    } else {
+        size(card.size.width * ZONE_SHARE, card.size.height - inset * 2.)
     };
-    Bounds::new(point(x, card.top() + inset), size)
+    let x = if side == Side::Right {
+        card.right() - inset - extent.width
+    } else {
+        card.left() + inset
+    };
+    let y = if side == Side::Bottom {
+        card.bottom() - inset - extent.height
+    } else {
+        card.top() + inset
+    };
+    Bounds::new(point(x, y), extent)
 }
 
 fn in_edge_zone(edges: &[Edge], card: Bounds<Pixels>, pointer: Point<Pixels>) -> bool {

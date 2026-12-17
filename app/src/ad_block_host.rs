@@ -70,6 +70,7 @@ pub(crate) unsafe extern "C" fn ad_block_use(
             .collect(),
         filters: text(filters),
     };
+    browser::woven2_settings::blocker::engine_used(&setup, CACHE.get().map(PathBuf::as_path));
     BLOCKER.use_setup(setup, CACHE.get().cloned());
 }
 

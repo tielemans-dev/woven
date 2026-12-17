@@ -3536,7 +3536,7 @@ PAGE
   send key a cmd
   send type hunter2.check
   send key return
-  expect "^browser: offer $opened_tab save check@example.test " "the user's login brought no offer to save"
+  expect "^browser: offer $opened_tab save [0-9][0-9]*\$" "the user's login brought no offer to save"
   expect '^browser: offer shown$' "the offer to save the login wasn't shown"
   expect "^browser: offer $opened_tab takes input\$" "the offer to save the login never took input"
   send layout
@@ -3548,7 +3548,7 @@ PAGE
   oy=${oy%% *}
   send click $((ox + 56)) $((oy + 70))
   send key return
-  expect "^browser: offer $opened_tab answered Accept check@example.test\$" "return didn't save the login"
+  expect "^browser: offer $opened_tab answered Accept\$" "return didn't save the login"
   moved_on "$opened_tab" "" "the sign-in that saved the login"
   sign_in_done "for the sign-in that saved the login"
 
