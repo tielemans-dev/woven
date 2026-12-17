@@ -45,7 +45,7 @@ const bc_api* bc_get_api(uint32_t* size) {
       .tab_split_beside = &browser_core::api::TabSplitBeside,
       .tab_menu_selection = &browser_core::api::TabMenuSelection,
       .page_protections = []() -> uint32_t {
-        return BC_PAGE_SIGN_IN_DOCUMENT | BC_PAGE_ARCHIVE_KEEPS_EDITS;
+        return BC_PAGE_SIGN_IN_DOCUMENT | BC_PAGE_ARCHIVE_KEEPS_EDITS | BC_PAGE_FIELD_FOCUS;
       },
   };
   if (size) {

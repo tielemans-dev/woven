@@ -194,6 +194,7 @@ impl TaskSpace {
 
 pub trait Browser {
     fn document_bound_sign_in(&self) -> bool;
+    fn field_focus(&self) -> bool;
     fn agent_spaces(&self, agent: &str) -> Vec<u64>;
     fn agent_space(&self, agent: &str) -> u64 {
         self.agent_spaces(agent).first().copied().unwrap_or(0)
@@ -224,6 +225,7 @@ pub trait Browser {
         off_limits(&self.tab(tab, cx).url, "")
     }
     fn space_of(&self, tab: u64, cx: &App) -> u64;
+    fn in_agent_space(&self, tab: u64, cx: &App) -> Option<bool>;
     fn may_act(
         &self,
         agent: &str,
@@ -618,6 +620,7 @@ pub struct Agents {
     stepping_from: HashMap<(String, u64), (u64, u64)>,
     held: HashMap<u64, Held>,
     in_field: HashSet<u64>,
+    page_fields: HashSet<u64>,
     unkept: kept::unkept::Unkept,
     dialogs: HashMap<u64, (DialogKind, String)>,
     signed_in: HashSet<u64>,
@@ -944,6 +947,7 @@ impl Agents {
             pins: HashMap::new(),
             held: HashMap::new(),
             in_field: HashSet::new(),
+            page_fields: HashSet::new(),
             library: library::Library::new(dir.as_deref()),
             connectors: connectors::Store::new(dir.as_deref()),
             timeline: timeline::Timeline::default(),
@@ -2341,6 +2345,18 @@ impl Agents {
         self.in_flight.typing.push((self.ctx.strand.clone(), call));
         cx.notify();
         None
+    }
+
+    pub fn page_field(&mut self, tab: u64, in_field: bool, cx: &mut Context<Self>) {
+        let agents = self.browser.in_agent_space(tab, cx);
+        match in_field && agents != Some(true) {
+            true => self.page_fields.insert(tab),
+            false => self.page_fields.remove(&tab),
+        };
+        if in_field && agents == Some(false) {
+            self.forget_context_text(tab, cx);
+        }
+        self.page_in_field(tab, in_field && agents != Some(false), cx);
     }
 
     pub fn page_in_field(&mut self, tab: u64, in_field: bool, cx: &mut Context<Self>) {

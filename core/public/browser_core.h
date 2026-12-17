@@ -960,6 +960,9 @@ typedef const bc_host* (*bc_app_entry)(int* argc, const char*** argv);
 
 #define BC_PAGE_SIGN_IN_DOCUMENT 1u
 #define BC_PAGE_ARCHIVE_KEEPS_EDITS 2u
+// tab_page_in_field reports every tab, not only Agent Space tabs, and reports a held field again
+// when its tab moves in or out of an Agent Space.
+#define BC_PAGE_FIELD_FOCUS 4u
 
 typedef struct bc_api {
   size_t (*profile_search_url)(bc_id profile, const char* text, char* url, size_t capacity);

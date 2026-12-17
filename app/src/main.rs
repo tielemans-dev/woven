@@ -787,7 +787,7 @@ unsafe extern "C" fn agent_close_answered(_: *mut c_void, tab: u64, answer: c_in
 }
 
 unsafe extern "C" fn tab_page_in_field(_: *mut c_void, tab: u64, in_field: bool) {
-    agents_core::update(move |agents, cx| agents.page_in_field(tab, in_field, cx));
+    agents_core::update(move |agents, cx| agents.page_field(tab, in_field, cx));
 }
 
 unsafe extern "C" fn agent_request_done(

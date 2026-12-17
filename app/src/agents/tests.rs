@@ -86,6 +86,7 @@ struct Made {
     page_tool_runs: RefCell<Vec<(u64, String, String)>>,
     default_browser: std::cell::Cell<bool>,
     legacy_sign_in: std::cell::Cell<bool>,
+    legacy_fields: std::cell::Cell<bool>,
 }
 
 impl Made {
@@ -110,6 +111,10 @@ impl Made {
 impl Browser for Made {
     fn document_bound_sign_in(&self) -> bool {
         !self.legacy_sign_in.get()
+    }
+
+    fn field_focus(&self) -> bool {
+        !self.legacy_fields.get()
     }
 
     fn context_tab(&self, automatic: bool) -> Option<u64> {
@@ -221,6 +226,15 @@ impl Browser for Made {
         tabs.iter()
             .find(|each| each.0 == tab)
             .map_or(0, |each| each.1)
+    }
+
+    fn in_agent_space(&self, tab: u64, cx: &App) -> Option<bool> {
+        let space = self.space_of(tab, cx);
+        (space != 0).then(|| {
+            self.agent_spaces.borrow().values().any(|&own| own == space)
+                || self.more_spaces.borrow().iter().any(|each| each.1 == space)
+                || self.task_spaces.borrow().contains(&space)
+        })
     }
 
     fn may_act(

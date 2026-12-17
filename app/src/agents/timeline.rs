@@ -685,7 +685,7 @@ impl Agents {
     ) -> Result<String, Error> {
         let active = self.timeline.open.as_ref().ok_or(INACTIVE)?;
         if active.error.is_some()
-            || self.in_field.contains(&tab)
+            || self.typing_in(tab)
             || self.browser.tab_held(tab)
             || self.browser.context_tab(automatic) != Some(tab)
         {
@@ -719,6 +719,7 @@ impl Agents {
             return Err(SKIP);
         }
         let host = self.allowed_history(tab, automatic, &url, cx)?;
+        let reads = self.field_focus();
         let active = self.timeline.open.as_mut().ok_or(INACTIVE)?;
         self.timeline.request = None;
         let now = Utc::now().timestamp();
@@ -728,7 +729,7 @@ impl Agents {
             active.data.add_visit(tab, host, now, Source::Search, text);
         } else {
             let visit = active.data.visit(tab, host, now);
-            if active.data.text {
+            if active.data.text && reads {
                 let request = self.next_request;
                 self.next_request += 1;
                 self.timeline.request = Some(Read {
@@ -755,13 +756,20 @@ impl Agents {
         {
             return;
         }
-        if let Some(active) = self.timeline.open.as_mut()
+        if self.field_focus()
+            && let Some(active) = self.timeline.open.as_mut()
             && active.data.text
             && let Some(v) = active.data.visits.iter_mut().find(|v| v.id == read.visit)
         {
             v.excerpt = excerpt(&text);
             self.persist_history(cx);
         }
+    }
+    pub fn field_focus(&self) -> bool {
+        self.browser.field_focus()
+    }
+    fn typing_in(&self, tab: u64) -> bool {
+        self.in_field.contains(&tab) || self.page_fields.contains(&tab)
     }
     pub(super) fn forget_context_text(&mut self, tab: u64, cx: &mut Context<Self>) {
         self.timeline.navigated(tab);

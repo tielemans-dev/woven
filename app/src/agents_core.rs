@@ -79,6 +79,10 @@ impl Browser for Core {
         crate::bc_api::has_page_protection(bc::BC_PAGE_SIGN_IN_DOCUMENT)
     }
 
+    fn field_focus(&self) -> bool {
+        crate::bc_api::has_page_protection(bc::BC_PAGE_FIELD_FOCUS)
+    }
+
     fn is_default_browser(&self) -> bool {
         unsafe { crate::platform::host_is_default_browser() }
     }
@@ -142,6 +146,11 @@ impl Browser for Core {
     fn space_of(&self, tab: u64, cx: &App) -> u64 {
         let mut spaces = bc_safe::spaces().into_iter();
         (spaces.find(|&space| self.space_tab_ids(space, cx).contains(&tab))).unwrap_or(0)
+    }
+
+    fn in_agent_space(&self, tab: u64, cx: &App) -> Option<bool> {
+        let space = self.space_of(tab, cx);
+        (space != 0).then(|| !bc_safe::space_agent(space).is_empty())
     }
 
     fn may_act(

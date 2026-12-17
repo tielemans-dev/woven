@@ -5,6 +5,9 @@
 
 namespace browser_core {
 
+// Whether the user is typing in a page's field, said for every tab as it changes, and said again
+// while it holds when the tab moves in or out of an Agent Space, so the host can tell agents' tabs
+// from the user's.
 class PageInField {
  public:
   struct Now {
@@ -19,6 +22,7 @@ class PageInField {
 
  private:
   bool said_ = false;
+  bool agents_ = false;
 };
 
 void PageInFieldsSpacesChanged();

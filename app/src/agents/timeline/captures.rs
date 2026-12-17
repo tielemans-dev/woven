@@ -106,7 +106,7 @@ impl Agents {
             || self.browser.front_space() != space
             || tab == 0
             || self.held.contains_key(&tab)
-            || self.in_field.contains(&tab)
+            || self.typing_in(tab)
             || url.len() > 4096
             || !eligible(text)
         {

@@ -316,3 +316,70 @@ fn recognizing_selected_text_is_independent_local_and_valid_only_during_review(
     change(&t, cx, Change::Lock);
     assert!(save(&key, "Locked", cx).is_err());
 }
+
+#[gpui::test]
+fn a_field_on_a_users_tab_pauses_capture_and_clears_text_without_reaching_agents(
+    cx: &mut TestAppContext,
+) {
+    let t = opened(cx);
+    change(&t, cx, Change::Text(true));
+    load(&t, cx);
+    let (_, id) = t.b.reads.borrow_mut().pop().unwrap();
+    t.a.update(cx, |v, cx| {
+        v.text_read(id, Some("A short guide".into()), cx)
+    });
+    assert_eq!(visits(&t, cx)[0].1, "A short guide");
+    let sets = |tab: u64, cx: &mut TestAppContext| {
+        t.a.read_with(cx, |v, _| {
+            (v.in_field.contains(&tab), v.page_fields.contains(&tab))
+        })
+    };
+    t.a.update(cx, |v, cx| v.page_field(10, true, cx));
+    assert_eq!(sets(10, cx), (false, true));
+    assert!(visits(&t, cx)[0].1.is_empty());
+    load(&t, cx);
+    assert!(t.b.reads.borrow().is_empty());
+    t.a.update(cx, |v, cx| v.page_field(10, false, cx));
+    assert_eq!(sets(10, cx), (false, false));
+    load(&t, cx);
+    assert_eq!(t.b.reads.borrow_mut().drain(..).count(), 1);
+
+    t.a.update(cx, |v, cx| v.page_field(20, true, cx));
+    assert_eq!(sets(20, cx), (true, false));
+    t.a.update(cx, |v, cx| v.page_field(20, false, cx));
+    assert_eq!(sets(20, cx), (false, false));
+
+    t.a.update(cx, |v, cx| v.page_field(10, true, cx));
+    t.b.tabs.borrow_mut()[0].1 = 2;
+    t.a.update(cx, |v, cx| v.page_field(10, true, cx));
+    assert_eq!(sets(10, cx), (true, false));
+    t.b.tabs.borrow_mut()[0].1 = 1;
+    t.a.update(cx, |v, cx| v.page_field(10, true, cx));
+    assert_eq!(sets(10, cx), (false, true));
+
+    t.a.update(cx, |v, cx| v.page_field(99, true, cx));
+    assert_eq!(sets(99, cx), (true, true));
+    t.a.update(cx, |v, cx| v.page_field(99, false, cx));
+    assert_eq!(sets(99, cx), (false, false));
+}
+
+#[gpui::test]
+fn an_engine_without_field_focus_keeps_domains_only(cx: &mut TestAppContext) {
+    let t = opened(cx);
+    t.b.legacy_fields.set(true);
+    assert!(!t.a.read_with(cx, |v, _| v.field_focus()));
+    change(&t, cx, Change::Text(true));
+    load(&t, cx);
+    change(&t, cx, Change::SavePage);
+    assert!(t.b.reads.borrow().is_empty());
+    assert_eq!(visits(&t, cx), [("docs.example.org".into(), String::new())]);
+
+    t.b.legacy_fields.set(false);
+    load(&t, cx);
+    let (_, id) = t.b.reads.borrow_mut().pop().unwrap();
+    t.b.legacy_fields.set(true);
+    t.a.update(cx, |v, cx| {
+        v.text_read(id, Some("A short guide".into()), cx)
+    });
+    assert!(visits(&t, cx).iter().all(|(_, text)| text.is_empty()));
+}

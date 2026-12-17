@@ -76,6 +76,22 @@ impl Confirm {
     }
 }
 
+const NO_FIELD_FOCUS: &str = "This engine can’t tell when you’re in a web field, so readable page text isn’t saved. Visits keep domains only.";
+fn skips(fields: bool) -> &'static str {
+    if fields {
+        "Saves the domain of the foreground page when it loads. Skips private windows, agent tabs, protected sites and active forms. Stored on this device. Sharing visits with a model requires your review each time."
+    } else {
+        "Saves the domain of the foreground page when it loads. Skips private windows, agent tabs and protected sites. Stored on this device. Sharing visits with a model requires your review each time."
+    }
+}
+fn never_records(fields: bool) -> &'static str {
+    if fields {
+        "Never records keystrokes, form values or screenshots. Focusing a field removes recent excerpts for that tab."
+    } else {
+        "Never records keystrokes, form values or screenshots."
+    }
+}
+
 impl Locked for Timeline {
     type Data = History;
     fn lock(&mut self) -> &mut Lock {
@@ -239,19 +255,40 @@ impl Timeline {
             }
         }
         let text = data.text;
-        let mut controls=panel(t)
-            .child(line().child(heading(format!("{name}  ·  {state}")))
-                .child(button("history-lock",t,"Lock and stop",Weight::Plain).on_press(cx.listener(|me,_,window,cx|{
-                    me.change(Change::Lock,cx);fill(&me.filter,"",window,cx);fill(&me.domain,"",window,cx);me.expanded=None;
-                }))))
-            .children(error.map(|e|note(t,e)))
-            .child(note(t,"Saves the domain of the foreground page when it loads. Skips private windows, agent tabs and protected sites. Stored on this device. Sharing visits with a model requires your review each time."))
+        let fields = agents::global(cx).is_some_and(|a| a.read(cx).field_focus());
+        let mut controls = panel(t)
+            .child(line().child(heading(format!("{name}  ·  {state}"))).child(
+                button("history-lock", t, "Lock and stop", Weight::Plain).on_press(cx.listener(
+                    |me, _, window, cx| {
+                        me.change(Change::Lock, cx);
+                        fill(&me.filter, "", window, cx);
+                        fill(&me.domain, "", window, cx);
+                        me.expanded = None;
+                    },
+                )),
+            ))
+            .children(error.map(|e| note(t, e)))
+            .child(note(t, skips(fields)))
             .child(pause)
-            .child(ruled(t).child(title("Readable page text"))
-                .child(button("history-save",t,"Save current page",Weight::Quiet).disabled(paused||error.is_some()).on_press(cx.listener(|me,_,_,cx|me.change(Change::SavePage,cx))))
-                .child(setting_switch(t,"history-text","Readable page text",text).on_change(cx.listener(move|me,_:&bool,_,cx|me.ask("Readable page text".into(),Confirm::Text(!text),cx)))))
-            .child(note(t,"Never records keystrokes, form values or screenshots."))
-            .children(self.status.map(|s|note(t,s)));
+            .child(
+                ruled(t)
+                    .child(title("Readable page text"))
+                    .child(
+                        button("history-save", t, "Save current page", Weight::Quiet)
+                            .disabled(paused || error.is_some())
+                            .on_press(cx.listener(|me, _, _, cx| me.change(Change::SavePage, cx))),
+                    )
+                    .child(
+                        setting_switch(t, "history-text", "Readable page text", text).on_change(
+                            cx.listener(move |me, _: &bool, _, cx| {
+                                me.ask("Readable page text".into(), Confirm::Text(!text), cx)
+                            }),
+                        ),
+                    ),
+            )
+            .children((!fields).then(|| note(t, NO_FIELD_FOCUS)))
+            .child(note(t, never_records(fields)))
+            .children(self.status.map(|s| note(t, s)));
         let searches = data.searches;
         controls = controls.child(ruled(t).child(title("Submitted web searches")).child(
             setting_switch(t, "history-searches", "Submitted web searches", searches).on_change(
@@ -539,5 +576,18 @@ impl Render for Timeline {
             Ok(Status::Ready(data,size,error))=>self.page(t,data,size,error,cx),
             Err(error)=>note(t,error).into_any_element(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn field_claims_show_only_when_the_engine_reports_field_focus() {
+        assert!(skips(true).contains("and active forms"));
+        assert!(!skips(false).contains("forms"));
+        assert!(never_records(true).contains("Focusing a field removes recent excerpts"));
+        assert!(!never_records(false).contains("Focusing"));
     }
 }
