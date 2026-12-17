@@ -285,6 +285,7 @@ enum Pick {
     OpenTask(std::sync::Arc<str>),
     Spaces(bool),
     Windows(bool),
+    Colors(bool),
 }
 
 struct MenuRow {
@@ -298,9 +299,17 @@ const BACK: MouseButton = MouseButton::Navigate(NavigationDirection::Back);
 const FORWARD: MouseButton = MouseButton::Navigate(NavigationDirection::Forward);
 pub(crate) const WHEEL_STEP: f32 = 40.;
 
-fn lifted(theme: &'static Theme) -> Vec<gpui::BoxShadow> {
-    vec![line(theme.lift_line)]
-}
+pub const SPACE_COLORS: [(&str, u32); 9] = [
+    ("Sand", 0xf0eae5),
+    ("Pink", 0xe59eba),
+    ("Plum", 0x9e749b),
+    ("Red", 0xe1676f),
+    ("Orange", 0xef8c63),
+    ("Yellow", 0xf2d46c),
+    ("Green", 0x73e49b),
+    ("Blue", 0x7eb6d5),
+    ("Indigo", 0x656786),
+];
 
 fn pinned_at(placement: Placement) -> PopperOptions {
     PopperOptions {
@@ -988,7 +997,7 @@ impl WovenShell {
     ) -> Stateful<gpui::Div> {
         let id = tab.id;
         let look = match snapshot.highlighted(tab.id) {
-            true => Look::Lifted,
+            true => Look::Lifted(snapshot.space_color.is_some()),
             false if snapshot.chosen.contains(&id) => Look::Well,
             false => Look::Plain,
         };
@@ -1065,6 +1074,7 @@ impl WovenShell {
         }
         let grid = rail::grid(morph.width, morph.t);
         let count = anchors.len();
+        let colored = self.snapshot().space_color.is_some();
         let cells = anchors.iter().enumerate().map(|(at, tab)| {
             let id = tab.id;
             let rect = grid.cell_rect_in(at, count);
@@ -1090,21 +1100,17 @@ impl WovenShell {
                 .text_size(px(12.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(rgba(theme.ink))
-                .when(morph.wide(), |cell| {
-                    cell.border_1()
-                        .border_color(rgba(if selected { theme.ink4 } else { theme.hair }))
-                        .bg(rgba(if selected { theme.fill2 } else { theme.lift }))
+                .when(morph.wide() || selected, |cell| {
+                    cell.bg(rgba(match selected {
+                        true => glass::selected(theme, colored),
+                        false => theme.fill2,
+                    }))
                 })
-                .hover(|cell| cell.bg(rgba(theme.fill2)))
-                .map(|cell| {
-                    let mut shadows = match selected {
-                        true => lifted(theme),
-                        false => Vec::new(),
-                    };
-                    if keyed {
-                        shadows.push(crate::skin::ring_shadow(theme.ink));
-                    }
-                    cell.when(!shadows.is_empty(), |cell| cell.shadow(shadows))
+                .when(!selected, |cell| {
+                    cell.hover(|cell| cell.bg(rgba(theme.ink4)))
+                })
+                .when(keyed, |cell| {
+                    cell.shadow(vec![crate::skin::ring_shadow(theme.ink)])
                 })
                 .child(tab_icon(
                     theme,
@@ -1329,7 +1335,7 @@ impl WovenShell {
                             && !snapshot.home_visible
                             && folder.tabs.contains(&snapshot.selected)
                         {
-                            Look::Lifted
+                            Look::Lifted(snapshot.space_color.is_some())
                         } else {
                             Look::Plain
                         },
@@ -2068,8 +2074,7 @@ impl WovenShell {
                     .text_size(px(12.5))
                     .map(|cell| match on {
                         true => cell
-                            .bg(rgba(theme.lift))
-                            .shadow(lifted(theme))
+                            .bg(rgba(glass::selected(theme, false)))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(rgba(theme.ink)),
                         false => cell
@@ -2337,6 +2342,25 @@ impl WovenShell {
                     SheetAction::SetPinsOpen(snapshot.pins_closed),
                 )];
             }
+            MenuTarget::Space | MenuTarget::Sidebar if menu.colors => {
+                let color = |name: &'static str, color: Option<u32>| {
+                    row(
+                        format!("space-color-{}", name.to_lowercase()).into(),
+                        name.into(),
+                        None,
+                        Pick::Act(SheetAction::SpaceColor(color)),
+                    )
+                };
+                let back = "‹ Space Color".into();
+                return [
+                    row("woven-menu-back".into(), back, None, Pick::Colors(false)),
+                    None,
+                    color("None", None),
+                ]
+                .into_iter()
+                .chain(SPACE_COLORS.map(|(name, rgb)| color(name, Some(rgb))))
+                .collect();
+            }
             MenuTarget::Space | MenuTarget::Sidebar => {
                 let mut rows = vec![];
                 if menu.target == MenuTarget::Sidebar || !personal {
@@ -2358,6 +2382,12 @@ impl WovenShell {
                         "sidebar-rename",
                         "Rename Space…",
                         SheetAction::RenameSpace,
+                    ));
+                    rows.push(row(
+                        "sidebar-space-color".into(),
+                        "Space Color".into(),
+                        None,
+                        Pick::Colors(true),
                     ));
                 }
                 rows.push(action(
@@ -2588,6 +2618,7 @@ impl WovenShell {
                             }
                             Pick::Spaces(spaces) => shell.menu_spaces(spaces, cx),
                             Pick::Windows(windows) => shell.menu_windows(windows, cx),
+                            Pick::Colors(colors) => shell.menu_colors(colors, cx),
                         }))
                         .ok();
                     });
@@ -2663,7 +2694,6 @@ impl WovenShell {
         cx: &mut Context<Self>,
     ) -> Stateful<gpui::Div> {
         let surface = layout::rail(morph.width, morph.height);
-        let style = self.snapshot().surface;
         let head = self.head(theme, morph, cx);
         let favorites = self.favorites(theme, morph, cx);
         let tabs = self.tabs(theme, morph, cx);
@@ -2683,18 +2713,11 @@ impl WovenShell {
             .w(px(surface.rect.width))
             .h(px(surface.rect.height))
             .overflow_hidden()
-            .when(glass::translucent(style), |rail| {
-                rail.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top_0()
-                        .h_full()
-                        .w(px(self.backing.width))
-                        .child(glass::plate(0., glass::dark(theme))),
-                )
-            })
-            .bg(glass::tab_bar(theme, style, self.snapshot().tab_bar_color))
+            .bg(rgba(glass::body(
+                theme,
+                self.snapshot().space_color,
+                self.snapshot().tab_bar_color,
+            )))
             .flex()
             .flex_col()
             .child(head)
@@ -2706,15 +2729,6 @@ impl WovenShell {
             .children(now)
             .child(rule(theme, morph.width).my(px(rail::lerp(7., 8., morph.t))))
             .child(utilities)
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .right_0()
-                    .w(px(HAIR))
-                    .h(px(morph.height))
-                    .bg(rgba(theme.hair)),
-            )
             .child(resize)
             .child(self.corner_bloom(theme, cx))
             .child(self.tray_popover(theme, morph, cx))
@@ -2787,8 +2801,7 @@ fn foot_button(
         .rounded(px(8.))
         .map(|button| match on {
             true => button
-                .bg(rgba(theme.lift))
-                .shadow(lifted(theme))
+                .bg(rgba(glass::selected(theme, false)))
                 .child(icon(shape, 14., theme.ink)),
             false => button
                 .hover(|button| button.bg(rgba(theme.fill)))

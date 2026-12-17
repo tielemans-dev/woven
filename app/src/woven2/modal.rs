@@ -570,6 +570,7 @@ impl Render for Modal {
                     && self.suggested == 0)
                     .then(|| self.recent_work(owner, theme, rect.bottom() + 56., cx));
                 root.relative()
+                    .rounded(px(browser::shell::CARD_RADIUS))
                     .when(home, |root| {
                         root.bg(rgba(if self.private {
                             theme.private_page
@@ -955,7 +956,7 @@ fn field_area(window: bc_safe::Id, placement: Placement, viewport: (f32, f32), c
         };
     }
     let x = shell.card_left().clamp(0., viewport.0);
-    let toolbar = shell.toolbar_height();
+    let (toolbar, rim) = (shell.toolbar_height(), shell.card_rim());
     let y = if placement == Placement::Address {
         (toolbar - 40.).max(0.)
     } else {
@@ -964,8 +965,8 @@ fn field_area(window: bc_safe::Id, placement: Placement, viewport: (f32, f32), c
     Rect {
         x,
         y,
-        width: (viewport.0 - x).max(1.),
-        height: (viewport.1 - y).max(1.),
+        width: (viewport.0 - x - rim).max(1.),
+        height: (viewport.1 - y - rim).max(1.),
     }
 }
 

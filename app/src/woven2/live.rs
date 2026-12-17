@@ -247,6 +247,7 @@ pub(super) fn snapshot(
         private: shell.private(),
         chosen: shell.picked_tabs(),
         tab_bar_color,
+        space_color: shell.chrome_color(),
         mixed_splits: engine.supports_mixed_splits(),
         home_visible: shell.new_tab_visible(),
         away_from_saved: pages
@@ -388,6 +389,11 @@ pub(super) fn act(shell: &Entity<Shell>, engine: &Engine, action: SheetAction, c
             action,
         } => shell.update(cx, |shell, cx| {
             shell.sidebar_task(space, &agent, action, cx);
+        }),
+        SheetAction::SpaceColor(color) => shell.update(cx, |shell, cx| {
+            if shell.personal_profile().is_some() {
+                shell.set_chrome_color(color, cx)
+            }
         }),
         SheetAction::RenameSpace => shell.update(cx, |shell, cx| {
             if shell.personal_profile().is_some() {

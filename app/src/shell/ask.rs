@@ -657,13 +657,15 @@ impl Shell {
                 });
             },
         );
+        let rim = self.card_rim();
         Some(
             div()
                 .absolute()
-                .right_0()
+                .right(px(rim))
                 .top(px(self.toolbar_height()))
-                .bottom_0()
-                .w(px(width))
+                .bottom(px(rim))
+                .w(px(width - rim))
+                .rounded(px(self.card_radius()))
                 .overflow_hidden()
                 .occlude()
                 .child(editor)

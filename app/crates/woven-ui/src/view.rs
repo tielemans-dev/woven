@@ -102,6 +102,7 @@ pub enum SheetAction {
         action: TaskOperation,
     },
     RenameSpace,
+    SpaceColor(Option<u32>),
     Projects {
         space: u64,
         project: Option<Arc<str>>,
@@ -199,6 +200,7 @@ pub struct TabMenu {
     pub at: Pt,
     pub spaces: bool,
     pub windows: bool,
+    pub colors: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -875,6 +877,7 @@ impl WovenShell {
             at,
             spaces: false,
             windows: false,
+            colors: false,
         });
         self.tray = None;
         self.clear_bloom();
@@ -885,6 +888,13 @@ impl WovenShell {
     pub fn menu_spaces(&mut self, spaces: bool, cx: &mut Context<Self>) {
         if let Some(menu) = self.menu.as_mut() {
             menu.spaces = spaces;
+            cx.notify();
+        }
+    }
+
+    pub fn menu_colors(&mut self, colors: bool, cx: &mut Context<Self>) {
+        if let Some(menu) = self.menu.as_mut() {
+            menu.colors = colors;
             cx.notify();
         }
     }
@@ -1380,8 +1390,7 @@ mod tests {
     use std::time::Duration;
 
     use gpui::{
-        Bounds, Modifiers, MouseDownEvent, MouseUpEvent, TestAppContext, VisualTestContext, point,
-        px, size,
+        Modifiers, MouseDownEvent, MouseUpEvent, TestAppContext, VisualTestContext, point, px,
     };
 
     use super::*;
@@ -1934,23 +1943,11 @@ mod tests {
     }
 
     #[gpui::test]
-    fn the_glass_plate_is_square_and_flush(cx: &mut TestAppContext) {
+    fn the_rail_is_part_of_the_body_and_asks_for_no_glass(cx: &mut TestAppContext) {
         glass::set_host(record);
         let (shell, _, cx) = open(cx, snapshot());
         frame(&shell, cx);
-        let height: f32 = cx.update(|window, _| window.viewport_size().height.into());
-        let plates = PLATES.take();
-        assert_eq!(
-            plates.last(),
-            Some(&Plate {
-                bounds: Bounds::new(
-                    point(px(0.), px(0.)),
-                    size(px(chrome::COLLAPSED), px(height))
-                ),
-                radius: 0.,
-                dark: false
-            })
-        );
+        assert_eq!(PLATES.take(), [], "the body is one opaque surface");
         let solid = Snapshot {
             surface: SurfaceStyle::Solid,
             selected: 2,
@@ -1958,9 +1955,8 @@ mod tests {
         };
         shell.update(cx, |shell, cx| shell.set_snapshot(solid, cx));
         cx.run_until_parked();
-        PLATES.take();
         frame(&shell, cx);
-        assert_eq!(PLATES.take(), [], "a solid surface asks for no glass");
+        assert_eq!(PLATES.take(), []);
     }
 
     fn working(tab: u64) -> Agent {

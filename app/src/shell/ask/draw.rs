@@ -1261,12 +1261,10 @@ impl Render for Composer {
                 .size_full()
                 .flex()
                 .flex_col()
+                .rounded(px(crate::shell::CARD_RADIUS))
                 .bg(rgba(t.page))
                 .text_color(rgba(t.ink))
                 .text_size(px(type_size::LABEL))
-                .when(!self.full(), |el| {
-                    el.border_l_1().border_color(rgba(t.hair))
-                })
                 .capture_key_down(cx.listener(Self::key))
                 .child(view)
                 .into_any_element();
@@ -1301,6 +1299,7 @@ impl Render for Composer {
             .size_full()
             .flex()
             .flex_col()
+            .rounded(px(crate::shell::CARD_RADIUS))
             .bg(rgba(t.page))
             .text_color(rgba(t.ink))
             .text_size(px(type_size::LABEL))
@@ -1312,9 +1311,6 @@ impl Render for Composer {
                 cx.stop_propagation();
                 me.attach_paths(files.paths().iter().take(501).cloned().collect(), false, cx);
             }))
-            .when(!self.full(), |el| {
-                el.border_l_1().border_color(rgba(t.hair))
-            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|me, _, _, cx| {

@@ -684,6 +684,7 @@ impl Render for WovenThreadHost {
             .flex()
             .flex_col()
             .items_center()
+            .rounded(gpui::px(crate::shell::CARD_RADIUS))
             .bg(rgba(t.page))
             .text_color(rgba(t.ink))
             .child(

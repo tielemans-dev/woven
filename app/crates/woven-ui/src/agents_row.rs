@@ -123,6 +123,7 @@ impl WovenShell {
         }
         let hidden = total - row.agents.len();
         let density = snapshot.task_density;
+        let colored = snapshot.space_color.is_some();
         let two_lines = density == TaskDensity::Preview && alpha > 0.;
         let height = if two_lines {
             48.
@@ -207,8 +208,7 @@ impl WovenShell {
                 .rounded(px(10.))
                 .cursor_pointer()
                 .when(lifted, |cell| {
-                    cell.bg(rgba(theme.lift))
-                        .shadow(vec![crate::cell::line(theme.lift_line)])
+                    cell.bg(rgba(crate::glass::selected(theme, colored)))
                 })
                 .when(!lifted, |cell| cell.hover(|cell| cell.bg(rgba(theme.fill))))
                 .text_size(px(12.5))

@@ -276,21 +276,31 @@ fn a_press_in_the_edge_strip_leaves_the_page_the_keyboard(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn a_woven_rail_puts_the_page_flush_beside_it_and_owns_the_window_buttons(cx: &mut TestAppContext) {
+fn a_woven_rail_floats_the_page_card_beside_it_and_owns_the_window_buttons(
+    cx: &mut TestAppContext,
+) {
     let shell = shell(cx);
     for width in [48., 260., 312.] {
         shell.update(cx, |shell, cx| shell.set_rail_width(width, false, cx));
         shell.read_with(cx, |shell, _| {
             assert_eq!(shell.card_left(), width);
-            assert_eq!(shell.card_rim(), 0., "no gutter around the page");
-            assert_eq!(shell.card_radius(), shell.window_corner());
+            assert_eq!(
+                shell.card_rim(),
+                CARD_INSET,
+                "the body shows around the page"
+            );
+            assert_eq!(shell.card_radius(), CARD_RADIUS);
             assert!(!shell.window_buttons_shown(), "the rail draws its own");
-            let (frame, _) = shell.page_frame(VIEWPORT);
+            let (frame, radius) = shell.page_frame(VIEWPORT);
+            assert_eq!(radius, CARD_RADIUS);
             assert_eq!(
                 frame,
                 Bounds::new(
-                    point(px(width), px(0.)),
-                    size(VIEWPORT.width - px(width), VIEWPORT.height)
+                    point(px(width), px(CARD_INSET)),
+                    size(
+                        VIEWPORT.width - px(width + CARD_INSET),
+                        VIEWPORT.height - px(2. * CARD_INSET)
+                    )
                 )
             );
         });

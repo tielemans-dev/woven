@@ -246,6 +246,7 @@ impl Render for Reader {
             .flex_col()
             .items_center()
             .size_full()
+            .rounded(px(browser::shell::CARD_RADIUS))
             .bg(rgba(t.page))
             .text_color(rgba(t.ink))
             .text_size(px(type_size::LABEL))

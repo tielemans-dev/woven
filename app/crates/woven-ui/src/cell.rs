@@ -72,7 +72,7 @@ pub const TILE_WIDTH: f32 = (LIST_WIDTH - space::GRID_GAP) / 2.;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Look {
     Plain,
-    Lifted,
+    Lifted(bool),
     Well,
     Quiet,
 }
@@ -200,7 +200,7 @@ impl RenderOnce for Cell {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let theme = self.theme;
         let (label_color, weight) = match self.look {
-            Look::Lifted | Look::Well => (theme.ink, FontWeight::MEDIUM),
+            Look::Lifted(_) | Look::Well => (theme.ink, FontWeight::MEDIUM),
             Look::Plain | Look::Quiet => (theme.ink2, FontWeight::NORMAL),
         };
         let reveal = self.reveal;
@@ -282,7 +282,10 @@ impl RenderOnce for Cell {
                 )
             });
         let (cell, mut shadows) = match self.look {
-            Look::Lifted => (cell.bg(rgba(theme.lift)), crate::glass::lifted(theme)),
+            Look::Lifted(colored) => (
+                cell.bg(rgba(crate::glass::selected(theme, colored))),
+                Vec::new(),
+            ),
             Look::Well => (cell.bg(rgba(theme.well)), crate::glass::recessed(theme)),
             Look::Plain | Look::Quiet => (cell, Vec::new()),
         };

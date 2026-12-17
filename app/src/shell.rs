@@ -1695,24 +1695,17 @@ impl Shell {
 
     pub fn card_radius(&self) -> f32 {
         if self.rail_width.is_some() {
-            return self.window_corner();
+            return CARD_RADIUS;
         }
         let rim = self.rim_shown();
         CARD_RADIUS * rim + self.window_corner() * (1. - rim)
     }
 
-    pub fn page_flush_left(&self) -> bool {
-        self.rail_width.is_some() && !self.page_fullscreen
-    }
-
-    fn flush_with_rail(&self, bounds: Bounds<Pixels>) -> bool {
-        self.page_flush_left() && f32::from(bounds.left()) <= self.card_left() + 0.5
-    }
-
     pub fn card_rim(&self) -> f32 {
-        match self.page_fullscreen || self.rail_width.is_some() {
-            true => 0.,
-            false => CARD_INSET * self.rim_shown(),
+        match (self.page_fullscreen, self.rail_width) {
+            (true, _) => 0.,
+            (false, Some(_)) => CARD_INSET,
+            (false, None) => CARD_INSET * self.rim_shown(),
         }
     }
 
@@ -3488,6 +3481,7 @@ impl Render for Shell {
                     .absolute()
                     .inset_0()
                     .child(self.window_background())
+                    .children(self.body(cx))
                     .child(self.leave_listener(cx))
                     .child(self.ui_press_listener(cx))
                     .children(self.cards())
@@ -3524,10 +3518,7 @@ impl Shell {
         if self.selected == 0 && self.adding_pane.is_none() {
             return vec![self.own_plane(scaled(frame))];
         }
-        let card = |bounds, fill| {
-            let flush = self.flush_with_rail(bounds);
-            square_left(card(scaled(bounds), radius, fill), flush)
-        };
+        let card = |bounds, fill| card(scaled(bounds), radius, fill);
         let outlined = self.card_left() > 0. && self.rail_width.is_none();
         let meets_sidebar = self.card_left() == self.width();
         let outline = |bounds| {
@@ -3648,9 +3639,6 @@ impl Shell {
                 .w(frame.size.width)
                 .h(frame.size.height)
                 .rounded(px(radius))
-                .when(self.page_flush_left(), |page| {
-                    page.rounded_tl(Pixels::ZERO).rounded_bl(Pixels::ZERO)
-                })
                 .overflow_hidden()
                 .bg(rgba(backdrop))
                 .children(content),
@@ -3670,7 +3658,7 @@ impl Shell {
                 f32::from(bounds.size.height)
             );
         }
-        square_left(card(bounds, radius, fill), self.flush_with_rail(bounds))
+        card(bounds, radius, fill)
     }
 
     pub(super) fn page_outline_ink(&self) -> Hsla {
@@ -3842,13 +3830,6 @@ fn card(bounds: Bounds<Pixels>, radius: f32, fill: Rgba) -> gpui::Div {
         .h(bounds.size.height)
         .rounded(px(radius))
         .bg(fill)
-}
-
-fn square_left(card: gpui::Div, flush: bool) -> gpui::Div {
-    match flush {
-        true => card.rounded_tl(Pixels::ZERO).rounded_bl(Pixels::ZERO),
-        false => card,
-    }
 }
 
 fn card_outline(bounds: Bounds<Pixels>, radius: f32, open: Option<bool>, color: Hsla) -> gpui::Div {

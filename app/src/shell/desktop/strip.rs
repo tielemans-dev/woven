@@ -210,16 +210,6 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let shrink = prefs.shrink_tabs;
-        let tint = if prefs.page_tint && !self.private {
-            let protections = crate::agents::global(cx).and_then(|agents| {
-                agents
-                    .read(cx)
-                    .site_protections(self.space(), &self.page(self.selected).url)
-            });
-            self.tab_bar_color(self.selected, protections)
-        } else {
-            None
-        };
         let rows: Vec<_> = self
             .shown_space()
             .into_iter()
@@ -232,6 +222,7 @@ impl Shell {
             })
             .collect();
         let size = sizing(width, rows.len(), shrink);
+        let colored = self.chrome_color().is_some();
         let selected = self.row_of(self.selected);
         let strip = &self.desktop.strip;
         let scroll = &strip.scroll;
@@ -310,8 +301,7 @@ impl Shell {
                 .text_size(px(type_size::ACTION))
                 .text_color(rgba(if highlighted { theme.ink } else { theme.ink2 }))
                 .when(highlighted, |el| {
-                    el.bg(rgba(theme.lift))
-                        .shadow(woven_ui::glass::lifted(theme))
+                    el.bg(rgba(woven_ui::glass::selected(theme, colored)))
                 })
                 .when(picked, |el| {
                     el.bg(rgba(theme.fill2))
@@ -396,11 +386,6 @@ impl Shell {
             .w_full()
             .px(px(7.))
             .gap(px(4.))
-            .bg(woven_ui::glass::tab_bar(
-                theme,
-                woven_ui::model::SurfaceStyle::Solid,
-                tint,
-            ))
             .when(size.overflow, |el| el.child(arrow(false)))
             .child(
                 div()

@@ -474,6 +474,7 @@ impl Render for Journal {
             .size_full()
             .items_center()
             .p(px(20.))
+            .rounded(px(crate::shell::CARD_RADIUS))
             .bg(rgba(t.page))
             .text_color(rgba(t.ink))
             .text_size(px(type_size::LABEL))

@@ -138,6 +138,38 @@ impl Shell {
             .then(|| url.origin().ascii_serialization())
     }
 
+    pub(super) fn page_tint(&self, cx: &gpui::App) -> Option<u32> {
+        if self.private || !cx.try_global::<Ui2Prefs>().is_some_and(|p| p.page_tint) {
+            return None;
+        }
+        let protections = crate::agents::global(cx).and_then(|agents| {
+            agents
+                .read(cx)
+                .site_protections(self.space(), &self.page(self.selected).url)
+        });
+        self.tab_bar_color(self.selected, protections)
+    }
+
+    pub fn chrome_color(&self) -> Option<u32> {
+        self.space_theme(self.space())
+            .map(|theme| theme.main_color())
+    }
+
+    pub fn set_chrome_color(&mut self, color: Option<u32>, cx: &mut Context<Self>) {
+        let space = self.space();
+        log!("browser: space color {color:06x?}");
+        self.browser.set_space_theme(space, "", cx);
+        self.browser.set_space_color(space, color, cx);
+        cx.notify();
+    }
+
+    pub(super) fn body(&self, cx: &gpui::App) -> Option<gpui::Div> {
+        self.rail_width?;
+        let theme = Theme::of(self.private || self.palette.tone == Tone::Dark);
+        let color = woven_ui::glass::body(theme, self.chrome_color(), self.page_tint(cx));
+        Some(div().absolute().size_full().bg(rgba(color)))
+    }
+
     pub fn tab_bar_color(&self, tab: u64, protections: Option<(bool, bool)>) -> Option<u32> {
         if protections != Some((false, false))
             || self.new_tab
@@ -172,7 +204,9 @@ impl Shell {
 
     pub(super) fn below_toolbar(&self, mut card: Bounds<Pixels>) -> Bounds<Pixels> {
         if self.has_toolbar() {
-            let top = px(self.toolbar_height()).min(card.size.height);
+            let top = (px(self.toolbar_height()) - card.top())
+                .min(card.size.height)
+                .max(px(0.));
             card.origin.y += top;
             card.size.height -= top;
             card.size.width -= px(self.ask_width(f32::from(card.size.width)));
@@ -409,7 +443,6 @@ impl Shell {
                     .px(px(15.))
                     .text_size(px(text::BODY))
                     .text_color(rgba(theme.ink))
-                    .bg(rgba(theme.page))
                     .child(icon(Icon::EyeOff, 15., theme.ink2))
                     .child(
                         div()
@@ -580,9 +613,6 @@ impl Shell {
             .w_full()
             .px(px(8.))
             .gap(px(3.))
-            .bg(rgba(theme.page))
-            .border_b(px(0.5))
-            .border_color(rgba(theme.hair))
             .child(nav)
             .when(tab != 0 && !self.new_tab && width > 410., |el| {
                 el.child(control(

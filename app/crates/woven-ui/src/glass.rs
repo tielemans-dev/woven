@@ -2,8 +2,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use gpui::{
-    Background, Bounds, BoxShadow, Div, IntoElement, ParentElement, Pixels, Size, Styled, Window,
-    WindowId, canvas, div, linear_color_stop, linear_gradient, point, prelude::*, px, rgba,
+    Background, Bounds, BoxShadow, Div, Hsla, IntoElement, ParentElement, Pixels, Rgba, Size,
+    Styled, Window, WindowId, canvas, div, linear_color_stop, linear_gradient, point, prelude::*,
+    px, rgb, rgba,
 };
 
 use crate::cell::line;
@@ -94,12 +95,32 @@ fn tinted_glass(theme: &Theme, page: Option<u32>) -> Background {
     )
 }
 
-pub fn tab_bar(theme: &Theme, style: SurfaceStyle, page: Option<u32>) -> Background {
-    if translucent(style) {
-        tinted_glass(theme, page)
-    } else {
-        rgba(tab_color(theme.glass_solid, page) | 255).into()
-    }
+const SPACE_KEPT: (f32, f32) = (0.75, 0.5);
+const SPACE_STEP: (f32, f32) = (-0.08, 0.05);
+
+fn space_color(base: u32, space: u32, dark: bool) -> u32 {
+    let (kept, step) = match dark {
+        false => (SPACE_KEPT.0, SPACE_STEP.0),
+        true => (SPACE_KEPT.1, SPACE_STEP.1),
+    };
+    let (surface, space) = (Hsla::from(rgba(base)), Hsla::from(rgb(space)));
+    let color = Rgba::from(Hsla {
+        h: space.h,
+        s: space.s * kept,
+        l: surface.l + step,
+        a: 1.,
+    });
+    let channel = |value: f32| (value.clamp(0., 1.) * 255.).round() as u32;
+    channel(color.r) << 24 | channel(color.g) << 16 | channel(color.b) << 8 | 255
+}
+
+pub fn body(theme: &Theme, space: Option<u32>, page: Option<u32>) -> u32 {
+    let base = theme.glass_solid | 255;
+    let ground = match space {
+        Some(space) => space_color(base, space, dark(theme)),
+        None => base,
+    };
+    tab_color(ground, page)
 }
 
 pub fn rims(theme: &Theme) -> Vec<BoxShadow> {
@@ -159,6 +180,18 @@ pub fn lifted(theme: &Theme) -> Vec<BoxShadow> {
             inset: false,
         },
     ]
+}
+
+const SELECTED: u32 = 0x0F172A1F;
+const SELECTED_ON_COLOR: u32 = 0xFFFFFFA8;
+const SELECTED_DARK: u32 = 0xFFFFFF2B;
+
+pub fn selected(theme: &Theme, colored: bool) -> u32 {
+    match (dark(theme), colored) {
+        (true, _) => SELECTED_DARK,
+        (false, true) => SELECTED_ON_COLOR,
+        (false, false) => SELECTED,
+    }
 }
 
 pub fn recessed(theme: &Theme) -> Vec<BoxShadow> {
@@ -233,6 +266,28 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_body_takes_a_spaces_hue_and_keeps_the_text_readable() {
+        for theme in [&LIGHT, &DARK] {
+            assert_eq!(body(theme, None, None), theme.glass_solid | 255);
+            for space in [0, 0xffffff, 0xff0000, 0x00ff00, 0x0000ff, 0x34c77b] {
+                for page in [None, Some(0xff8000)] {
+                    let ground = body(theme, Some(space), page);
+                    assert_eq!(ground & 255, 255, "the body is opaque");
+                    let surface = overlay(ground, 0) + 0.05;
+                    for ink in [theme.ink, theme.ink2] {
+                        let glyph = overlay(ink, ground) + 0.05;
+                        assert!(surface.max(glyph) / surface.min(glyph) >= 4.5);
+                    }
+                }
+            }
+            let [r, g, b, _] = body(theme, Some(0x00ff00), None).to_be_bytes();
+            assert!(g > r && g > b, "a green Space gives a green body");
+            let [r, g, b, _] = body(theme, Some(0x808080), None).to_be_bytes();
+            assert!(r.abs_diff(g) <= 1 && g.abs_diff(b) <= 1, "grey stays grey");
         }
     }
 }

@@ -150,6 +150,7 @@ impl Shell {
             || self.adding_pane.is_some()
             || self.page_fullscreen
             || self.card_rim() == 0.
+            || self.rail_width.is_some()
         {
             return Vec::new();
         }
