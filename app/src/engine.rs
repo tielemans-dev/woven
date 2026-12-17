@@ -663,8 +663,8 @@ impl Browser for Engine {
         bc_safe::archive_remove(archived)
     }
 
-    fn clear_archive(&self, _: &mut App) -> u64 {
-        bc_safe::archive_clear()
+    fn clear_profile_archive(&self, profile: u64, _: &mut App) -> Option<u64> {
+        crate::bc_api::clear_profile_archive(profile)
     }
 
     fn list_history(

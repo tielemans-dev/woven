@@ -7,6 +7,8 @@ use crate::link_preview::Closed;
 use super::{Shell, Space, live_folders::LiveSource};
 
 const OFFER_TIME: Duration = Duration::from_secs(5);
+const ARCHIVE_NOT_CLEARED: &str =
+    "This engine can’t clear one profile’s archive. Nothing was cleared.";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct What {
@@ -114,6 +116,12 @@ pub(super) struct Look {
     pub middle: Option<usize>,
     pub name: SharedString,
     pub icon: SharedString,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum ArchiveScope {
+    Entry(u64),
+    Profile(u64),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -225,9 +233,9 @@ pub(super) enum Edit {
     },
     UndoArchive {
         removal: u64,
-        id: Option<u64>,
+        scope: ArchiveScope,
     },
-    Archive(Option<u64>),
+    Archive(ArchiveScope),
     Many(Vec<Edit>),
     ReopenPreview(Closed),
     ClosePreview(Closed),
@@ -905,15 +913,17 @@ impl Edit {
                 back.apply(shell, cx)?;
                 Some(Edit::Export { space, into })
             }
-            Edit::UndoArchive { removal, id } => {
-                (shell.browser.undo_archive_remove(removal, cx) > 0).then_some(Edit::Archive(id))
+            Edit::UndoArchive { removal, scope } => {
+                (shell.browser.undo_archive_remove(removal, cx) > 0).then_some(Edit::Archive(scope))
             }
-            Edit::Archive(id) => {
-                let removal = match id {
-                    Some(id) => shell.browser.remove_archived(id, cx),
-                    None => shell.browser.clear_archive(cx),
+            Edit::Archive(scope) => {
+                let removal = match scope {
+                    ArchiveScope::Entry(id) => shell.browser.remove_archived(id, cx),
+                    ArchiveScope::Profile(profile) => {
+                        (shell.browser.clear_profile_archive(profile, cx)).unwrap_or(0)
+                    }
                 };
-                (removal != 0).then_some(Edit::UndoArchive { removal, id })
+                (removal != 0).then_some(Edit::UndoArchive { removal, scope })
             }
             Edit::Many(mut edits) => {
                 edits.sort_by_key(Edit::order);
@@ -1002,7 +1012,7 @@ impl Shell {
     pub(super) fn undo_journal(&mut self, removal: u64, cx: &mut Context<Self>) -> bool {
         let own = self.history.stack.last(true).is_some_and(|entry| {
             matches!(entry.edit,
-            Edit::UndoArchive{removal:id,id:Some(_)}|Edit::PutBackSuggestion(id) if removal==id)
+            Edit::UndoArchive{removal:id,scope:ArchiveScope::Entry(_)}|Edit::PutBackSuggestion(id) if removal==id)
         });
         own && self.undo(cx)
     }
@@ -1580,11 +1590,19 @@ impl Shell {
     }
 
     pub(super) fn empty_archive(&mut self, cx: &mut Context<Self>) {
-        let removal = self.browser.clear_archive(cx);
-        let tabs = (removal != 0).then_some(Edit::UndoArchive { removal, id: None });
-        let tasks: Vec<SharedString> = self
-            .archived_tasks
-            .iter()
+        let Some(profile) = self.personal_profile() else {
+            return;
+        };
+        let Some(removal) = self.browser.clear_profile_archive(profile, cx) else {
+            log!("browser: archive not cleared, this engine clears every profile's");
+            return (self.browser).toast(ARCHIVE_NOT_CLEARED, None, OFFER_TIME, cx);
+        };
+        let scope = ArchiveScope::Profile(profile);
+        let tabs = (removal != 0).then_some(Edit::UndoArchive { removal, scope });
+        let tasks: Vec<SharedString> = (self.archived_tasks.iter())
+            .filter(|task| {
+                (self.spaces.iter()).any(|space| space.id == task.home && space.profile == profile)
+            })
             .map(|task| task.agent.clone())
             .collect();
         for agent in &tasks {

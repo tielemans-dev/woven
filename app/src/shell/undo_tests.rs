@@ -1312,3 +1312,64 @@ fn fast_repeated_close_waits_for_each_pick_and_skips_no_tab(cx: &mut TestAppCont
     assert_eq!(host.take_edits(), ["close 11"]);
     assert_eq!(picks(&host), ["select 10"]);
 }
+
+fn task_calls(host: &Recorder) -> Vec<String> {
+    (host.take().into_iter())
+        .filter(|call| call.starts_with("task "))
+        .collect()
+}
+
+fn archived_task(agent: &str, home: u64) -> crate::agents::task::ArchivedTask {
+    crate::agents::task::ArchivedTask {
+        agent: agent.to_string().into(),
+        home,
+        title: "Museum hours".into(),
+        asked: "Which museums open on Monday?".into(),
+        dot: crate::agents::task::Dot::Done,
+        about: "".into(),
+        ended: 2000.,
+        pages: "1 page".into(),
+    }
+}
+
+#[gpui::test]
+fn clear_archive_clears_and_redoes_only_this_profiles_archive(cx: &mut TestAppContext) {
+    let (shell, host) = plain(cx, vec![10]);
+    shell.update(cx, |shell, cx| {
+        let tasks = vec![
+            archived_task("here", 2),
+            archived_task("there", 3),
+            archived_task("nowhere", 0),
+        ];
+        shell.set_archived_tasks(tasks, cx);
+        shell.clear_archive(cx);
+    });
+    let cleared = host.take_edits();
+    assert_eq!(cleared.len(), 1);
+    assert!(cleared[0].starts_with("archive clear 1 as "), "{cleared:?}");
+    assert_eq!(task_calls(&host), ["task here Delete"]);
+    assert!(undo(&shell, cx));
+    assert_eq!(host.take_edits().len(), 1);
+    assert_eq!(task_calls(&host), ["task here Undelete"]);
+    assert!(redo(&shell, cx));
+    let again = host.take_edits();
+    assert!(again[0].starts_with("archive clear 1 as "), "{again:?}");
+    assert_eq!(task_calls(&host), ["task here Delete"]);
+}
+
+#[gpui::test]
+fn an_engine_that_clears_every_profiles_archive_clears_nothing(cx: &mut TestAppContext) {
+    let (shell, host) = plain(cx, vec![10]);
+    host.whole_archive_only.set(true);
+    shell.update(cx, |shell, cx| {
+        shell.set_archived_tasks(vec![archived_task("here", 2)], cx);
+        shell.clear_archive(cx);
+    });
+    assert!(host.take_edits().is_empty());
+    assert!(task_calls(&host).is_empty());
+    assert_eq!(
+        host.toasts.borrow().as_slice(),
+        ["This engine can’t clear one profile’s archive. Nothing was cleared."]
+    );
+    assert!(!undo(&shell, cx));
+}

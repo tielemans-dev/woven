@@ -48,6 +48,7 @@ const bc_api* bc_get_api(uint32_t* size) {
         return BC_PAGE_SIGN_IN_DOCUMENT | BC_PAGE_ARCHIVE_KEEPS_EDITS | BC_PAGE_FIELD_FOCUS;
       },
       .agent_page_cancel = &browser_core::api::AgentPageCancel,
+      .archive_clear_profile = &browser_core::api::ArchiveClearProfile,
   };
   if (size) {
     *size = sizeof(kApi);

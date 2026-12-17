@@ -83,6 +83,7 @@ pub(crate) struct Recorder {
     pub(super) today_folders_from: Cell<u64>,
     pub(super) over_page_opaque: Cell<bool>,
     pub(super) mixed_splits: Cell<bool>,
+    pub(super) whole_archive_only: Cell<bool>,
     pub(super) safe_start: Cell<bool>,
     pub(super) ad_blocking: Cell<bool>,
     pub(super) picks_ad_filters: Cell<bool>,
@@ -777,10 +778,13 @@ impl Browser for Recorder {
         id
     }
 
-    fn clear_archive(&self, _: &mut App) -> u64 {
+    fn clear_profile_archive(&self, profile: u64, _: &mut App) -> Option<u64> {
+        if self.whole_archive_only.get() {
+            return None;
+        }
         let id = self.core.removed(2);
-        self.edit(format!("archive clear as {id}"));
-        id
+        self.edit(format!("archive clear {profile} as {id}"));
+        Some(id)
     }
 
     fn list_history(

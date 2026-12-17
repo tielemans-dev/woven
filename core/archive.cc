@@ -7,6 +7,7 @@
 #include "base/functional/bind.h"
 #include "base/no_destructor.h"
 #include "base/task/single_thread_task_runner.h"
+#include "browser_core/archive_rule.h"
 #include "browser_core/closed_rule.h"
 #include "browser_core/host.h"
 #include "browser_core/profiles.h"
@@ -214,6 +215,20 @@ bc_id RemoveAllArchived() {
   return Keep(std::move(removal));
 }
 
+bc_id RemoveArchivedOf(bc_id profile) {
+  if (!profile) {
+    return 0;
+  }
+  Removal removal;
+  removal.tabs = archive_rule::TakeOut(Tabs(), [profile](const ArchivedTab& tab) {
+    return !tab.profile.empty() && ProfileId(tab.profile) == profile;
+  });
+  if (removal.tabs.empty()) {
+    return 0;
+  }
+  return Keep(std::move(removal));
+}
+
 size_t UndoRemoved(bc_id removal_id) {
   auto found = std::ranges::find(Removals(), removal_id, &Removal::id);
   if (found == Removals().end()) {
@@ -222,9 +237,7 @@ size_t UndoRemoved(bc_id removal_id) {
   Removal removal = std::move(*found);
   Removals().erase(found);
   const size_t count = removal.tabs.size();
-  for (auto& [index, tab] : removal.tabs) {
-    Tabs().insert(Tabs().begin() + std::min(index, Tabs().size()), std::move(tab));
-  }
+  archive_rule::PutBack(Tabs(), std::move(removal.tabs));
   Changed();
   return count;
 }

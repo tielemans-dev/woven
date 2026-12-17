@@ -313,7 +313,7 @@ impl Journal {
                     What::REMOVE_ARCHIVED,
                     Edit::UndoArchive {
                         removal,
-                        id: Some(id),
+                        scope: crate::shell::undo::ArchiveScope::Entry(id),
                     },
                 )
             } else {

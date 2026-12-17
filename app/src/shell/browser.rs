@@ -144,7 +144,7 @@ pub trait Browser {
     fn redo_remove_suggestion(&self, removal: u64, cx: &mut App) -> bool;
     fn restore_archived(&self, archived: u64, cx: &mut App);
     fn remove_archived(&self, archived: u64, cx: &mut App) -> u64;
-    fn clear_archive(&self, cx: &mut App) -> u64;
+    fn clear_profile_archive(&self, profile: u64, cx: &mut App) -> Option<u64>;
     fn list_history(
         &self,
         _profile: u64,

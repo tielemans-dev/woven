@@ -102,6 +102,12 @@ entries! {
     tab_menu_selection: ProfileLines;
     page_protections: unsafe extern "C" fn() -> u32;
     agent_page_cancel: unsafe extern "C" fn(*const c_char, bc::bc_id, u64) -> bool;
+    archive_clear_profile: unsafe extern "C" fn(bc::bc_id) -> bc::bc_id;
+}
+
+pub fn clear_profile_archive(profile: bc::bc_id) -> Option<bc::bc_id> {
+    let clear = archive_clear_profile()?;
+    Some(unsafe { clear(profile) })
 }
 
 pub fn cancel_agent_page(agent: &str, tab: bc::bc_id, request: u64) -> bool {

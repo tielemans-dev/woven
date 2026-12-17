@@ -1022,6 +1022,9 @@ typedef struct bc_api {
   // sign-in stops before its next step and empties what it filled. False, and the request goes on
   // and answers as usual, when there is no such request or a sign-in already pressed Enter.
   bool (*agent_page_cancel)(const char* agent, bc_id tab, uint64_t request);
+  // Removes every archived tab of |profile| as one removal, which bc_archive_undo_remove puts back
+  // whole; 0 when it had none. Other profiles' archived tabs stay.
+  bc_id (*archive_clear_profile)(bc_id profile);
 } bc_api;
 
 BC_EXPORT const bc_api* bc_get_api(uint32_t* size);
