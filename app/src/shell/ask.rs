@@ -575,6 +575,10 @@ impl Shell {
         cx.notify();
     }
 
+    pub(super) fn ask_room(&self) -> f32 {
+        f32::from(self.viewport.width) - self.card_left() - self.card_rim()
+    }
+
     pub(super) fn ask_width(&self, available: f32) -> f32 {
         if !self.desktop.ask.showing() || !self.has_toolbar() || self.side_panel.is_some() {
             return 0.;
@@ -599,8 +603,9 @@ impl Shell {
                 .clone()
                 .into_any_element()
         };
-        let width = self.ask_width(f32::from(self.viewport.width) - self.card_left());
-        if width <= 0. {
+        let rim = self.card_rim();
+        let width = self.ask_width(self.ask_room());
+        if width <= rim {
             return None;
         }
         let left = f32::from(self.viewport.width) - width;
@@ -657,7 +662,6 @@ impl Shell {
                 });
             },
         );
-        let rim = self.card_rim();
         Some(
             div()
                 .absolute()

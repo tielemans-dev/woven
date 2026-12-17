@@ -1434,9 +1434,10 @@ impl Shell {
                 let shown = self.shown_urls();
                 let open = self.open_tabs(cx);
                 if self.browser.woven_active() {
+                    let searchable = self.searchable_tabs();
                     return self.browser.search_tabs(
                         open.into_iter()
-                            .filter(|tab| self.searchable_tab(tab.tab))
+                            .filter(|tab| searchable.contains(&tab.tab))
                             .collect(),
                         cx,
                     );
@@ -1583,6 +1584,9 @@ impl Shell {
             }
             Command::StayOnTop => return self.toggle_on_top(cx),
             Command::MoveSidebar => {
+                if self.desktop.active {
+                    return;
+                }
                 return self
                     .browser
                     .keep_sidebar_right(!super::sidebar_right(cx), cx);
@@ -1971,15 +1975,19 @@ impl Shell {
     }
 
     pub fn searchable_tab(&self, tab: u64) -> bool {
+        self.searchable_tabs().contains(&tab)
+    }
+
+    fn searchable_tabs(&self) -> std::collections::HashSet<u64> {
         let Some(current) = self.spaces.iter().find(|space| space.id == self.space) else {
-            return false;
+            return Default::default();
         };
-        (!self.private && self.favorites.contains(&tab))
-            || self.spaces.iter().any(|space| {
-                space.profile == current.profile
-                    && space.agent.is_empty()
-                    && space_tabs(space).any(|id| id == tab)
-            })
+        let favorites = self.favorites.iter().copied().filter(|_| !self.private);
+        let spaces = self
+            .spaces
+            .iter()
+            .filter(|space| space.profile == current.profile && space.agent.is_empty());
+        favorites.chain(spaces.flat_map(space_tabs)).collect()
     }
 
     pub fn search_labels(&self) -> std::collections::HashMap<u64, String> {
@@ -2359,7 +2367,7 @@ impl Shell {
                     true => SIDEBAR_TO_LEFT,
                     false => SIDEBAR_TO_RIGHT,
                 };
-                (name == to).then_some(name)
+                (name == to && !self.desktop.active).then_some(name)
             }
             _ => Some(name),
         }

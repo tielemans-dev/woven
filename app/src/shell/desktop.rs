@@ -79,6 +79,7 @@ impl Shell {
         }
         self.desktop.strip = strip::State::default();
         self.desktop.active = true;
+        self.set_sidebar_right(false, cx);
         self.desktop.horizontal = horizontal;
         self.desktop.full_url = full_url;
         self.update_menus(cx);
@@ -150,9 +151,19 @@ impl Shell {
         self.tab_bar_color(self.selected, protections)
     }
 
+    pub(super) fn chrome_dark(&self) -> bool {
+        self.private || self.system_tone == Tone::Dark
+    }
+
     pub fn chrome_color(&self) -> Option<u32> {
-        self.space_theme(self.space())
-            .map(|theme| theme.main_color())
+        if self.private {
+            return None;
+        }
+        let space = self.space();
+        let theme = self.theme_of(space);
+        theme
+            .map(|theme| theme.shown(self.chrome_dark()).main_color())
+            .or_else(|| self.spaces.iter().find(|each| each.id == space)?.color)
     }
 
     pub fn set_chrome_color(&mut self, color: Option<u32>, cx: &mut Context<Self>) {
@@ -165,9 +176,15 @@ impl Shell {
 
     pub(super) fn body(&self, cx: &gpui::App) -> Option<gpui::Div> {
         self.rail_width?;
-        let theme = Theme::of(self.private || self.palette.tone == Tone::Dark);
+        let theme = Theme::of(self.chrome_dark());
         let color = woven_ui::glass::body(theme, self.chrome_color(), self.page_tint(cx));
-        Some(div().absolute().size_full().bg(rgba(color)))
+        Some(
+            div()
+                .absolute()
+                .size_full()
+                .rounded(px(self.window_corner()))
+                .bg(rgba(color)),
+        )
     }
 
     pub fn tab_bar_color(&self, tab: u64, protections: Option<(bool, bool)>) -> Option<u32> {
@@ -418,8 +435,7 @@ impl Shell {
         }
         self.desktop.places.borrow_mut().clear();
         let prefs = cx.try_global::<Ui2Prefs>().cloned().unwrap_or_default();
-        let dark = self.private || self.palette.tone == Tone::Dark;
-        let theme = Theme::of(dark);
+        let theme = Theme::of(self.chrome_dark());
         if let Some(tab) = self.desktop.ask.private_step(cx) {
             let origin = url::Url::parse(&self.page(tab).url)
                 .ok()

@@ -814,7 +814,7 @@ prefs! {
     ShowPins => (General, "Tabs and sidebar", "Show pinned tabs", "Keep pins and folders for the current Space in the sidebar.", "pin tabs folders"),
     TaskOrder => (General, "Tabs and sidebar", "Order tasks by", "Tasks that need you come first. Pinned tasks stay together.", "activity created recent sorting tasks"),
     TaskDensity => (General, "Tabs and sidebar", "Task rows", "Show a single title, a compact list, or two lines with the latest activity.", "task density two lines preview"),
-    Surface => (General, "Appearance", "Surface style", "Neutral Liquid Glass or crisp solid surfaces across all chrome.", "glass solid translucent material look"),
+    Surface => (General, "Appearance", "Surface style", "Liquid Glass or crisp solid for the bars, menus and panels that float over the page.", "glass solid translucent material look"),
     Theme => (General, "Appearance", "Theme", "Match the system appearance or choose Light or Dark.", "appearance dark light mode look"),
     PageTint => (General, "Appearance", "Match tab bar color to the page", "Use a hint of the active page’s background in the sidebar and horizontal tabs. Private windows keep their own colors.", "tint theme site colour"),
     DefaultBrowser => (General, "Default browser", "Default browser", "External links open in your active Space or via Link Routing rules.", "make default"),

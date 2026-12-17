@@ -1759,7 +1759,7 @@ impl WovenShell {
             theme,
             shape,
             label,
-            tray.is_some() && self.tray() == tray,
+            (tray.is_some() && self.tray() == tray).then(|| self.snapshot().space_color.is_some()),
         );
         let place = div().absolute().left(px(at.x)).top(px(at.y));
         match tray {
@@ -2347,7 +2347,7 @@ impl WovenShell {
                     row(
                         format!("space-color-{}", name.to_lowercase()).into(),
                         name.into(),
-                        None,
+                        (snapshot.space_color == color).then(|| "Current".into()),
                         Pick::Act(SheetAction::SpaceColor(color)),
                     )
                 };
@@ -2784,7 +2784,7 @@ fn foot_button(
     theme: &'static Theme,
     shape: Icon,
     label: &'static str,
-    on: bool,
+    on: Option<bool>,
 ) -> Stateful<gpui::Div> {
     noted(label);
     let id = id.into();
@@ -2800,10 +2800,10 @@ fn foot_button(
         .justify_center()
         .rounded(px(8.))
         .map(|button| match on {
-            true => button
-                .bg(rgba(glass::selected(theme, false)))
+            Some(colored) => button
+                .bg(rgba(glass::selected(theme, colored)))
                 .child(icon(shape, 14., theme.ink)),
-            false => button
+            None => button
                 .hover(|button| button.bg(rgba(theme.fill)))
                 .child(icon(shape, 14., theme.ink3)),
         })

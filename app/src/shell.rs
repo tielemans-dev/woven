@@ -1695,7 +1695,10 @@ impl Shell {
 
     pub fn card_radius(&self) -> f32 {
         if self.rail_width.is_some() {
-            return CARD_RADIUS;
+            return match self.page_fullscreen {
+                true => 0.,
+                false => CARD_RADIUS,
+            };
         }
         let rim = self.rim_shown();
         CARD_RADIUS * rim + self.window_corner() * (1. - rim)
@@ -3256,7 +3259,7 @@ impl Render for Shell {
         self.lone_header = cx
             .try_global::<LoneSpaceHeader>()
             .is_some_and(|kept| kept.0);
-        let right = sidebar::sidebar_right(cx) && self.little.is_none();
+        let right = sidebar::sidebar_right(cx) && self.little.is_none() && !self.desktop.active;
         if right != self.right {
             self.set_sidebar_right(right, cx);
         }
@@ -3480,8 +3483,10 @@ impl Render for Shell {
                 div()
                     .absolute()
                     .inset_0()
-                    .child(self.window_background())
-                    .children(self.body(cx))
+                    .child(match self.body(cx) {
+                        Some(body) => body,
+                        None => self.window_background(),
+                    })
                     .child(self.leave_listener(cx))
                     .child(self.ui_press_listener(cx))
                     .children(self.cards())
@@ -3574,7 +3579,7 @@ impl Shell {
         }
         let (frame, _) = self.page_frame(self.viewport);
         let radius = self.card_radius();
-        let dark = self.palette.tone == Tone::Dark;
+        let dark = self.system_tone == Tone::Dark;
         let private = self.private;
         let theme = woven_ui::tokens::Theme::of(dark || private);
         let backdrop = match private {

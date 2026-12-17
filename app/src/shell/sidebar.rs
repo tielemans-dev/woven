@@ -81,7 +81,7 @@ impl Shell {
     }
 
     pub fn set_sidebar_right(&mut self, right: bool, cx: &mut Context<Self>) {
-        let right = right && self.little.is_none();
+        let right = right && self.little.is_none() && !self.desktop.active;
         if right == self.right {
             return;
         }

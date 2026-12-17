@@ -295,7 +295,7 @@ impl Composer {
                     offset = point(px(shell.card_left()), px(shell.toolbar_height()));
                     f32::from(shell.viewport.width - offset.x) - 48.
                 } else {
-                    shell.ask_width(f32::from(shell.viewport.width) - shell.card_left()) - 32.
+                    shell.ask_width(shell.ask_room()) - 32. - shell.card_rim()
                 };
                 let frame = preview_size(
                     shell.agent_page_size(),
