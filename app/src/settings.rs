@@ -462,7 +462,7 @@ fn set_off(name: &str, is_off: bool) {
 
 pub fn read_switches(cx: &mut App) {
     cx.set_global(shell::SidebarEdge(!off(NO_EDGE_REVEAL)));
-    cx.set_global(shell::SidebarRight(off(SIDEBAR_RIGHT)));
+    cx.set_global(shell::SidebarRight(false));
     browser::recent::set_switches(!off(NO_RECENT), recent_sites_off(), cx);
 }
 
@@ -489,10 +489,6 @@ pub fn set_recent_site(site: &str, on: bool, cx: &mut App) {
         true => std::fs::remove_file(path),
         false => std::fs::write(path, sites.join("\n") + "\n"),
     };
-}
-
-pub fn sidebar_right_kept() -> bool {
-    off(SIDEBAR_RIGHT)
 }
 
 pub fn set_sidebar_right(right: bool, cx: &mut App) {

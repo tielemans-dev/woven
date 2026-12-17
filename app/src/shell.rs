@@ -1860,6 +1860,7 @@ impl Shell {
             || self.adding_pane.is_some()
             || self.split(self.selected).is_some()
             || self.side_panel.is_some()
+            || self.desktop.ask.showing()
             || self.crash_cards.contains_key(&self.selected)
         {
             cx.notify();
@@ -2977,7 +2978,7 @@ impl Shell {
         }
     }
 
-    pub(crate) fn window_corner(&self) -> f32 {
+    pub fn window_corner(&self) -> f32 {
         match self.translucent
             && !self.maximized
             && !self.tiled

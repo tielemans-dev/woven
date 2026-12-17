@@ -2713,6 +2713,7 @@ impl WovenShell {
             .w(px(surface.rect.width))
             .h(px(surface.rect.height))
             .overflow_hidden()
+            .rounded_l(px(self.snapshot().window_corner))
             .bg(rgba(glass::body(
                 theme,
                 self.snapshot().space_color,

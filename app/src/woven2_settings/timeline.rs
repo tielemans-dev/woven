@@ -250,7 +250,7 @@ impl Timeline {
             .child(ruled(t).child(title("Readable page text"))
                 .child(button("history-save",t,"Save current page",Weight::Quiet).disabled(paused||error.is_some()).on_press(cx.listener(|me,_,_,cx|me.change(Change::SavePage,cx))))
                 .child(setting_switch(t,"history-text","Readable page text",text).on_change(cx.listener(move|me,_:&bool,_,cx|me.ask("Readable page text".into(),Confirm::Text(!text),cx)))))
-            .child(note(t,"Never records keystrokes, form values or screenshots. Focusing a field removes recent excerpts for that tab."))
+            .child(note(t,"Never records keystrokes, form values or screenshots."))
             .children(self.status.map(|s|note(t,s)));
         let searches = data.searches;
         controls = controls.child(ruled(t).child(title("Submitted web searches")).child(

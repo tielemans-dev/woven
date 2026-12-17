@@ -309,7 +309,40 @@ fn a_woven_rail_floats_the_page_card_beside_it_and_owns_the_window_buttons(
     shell.read_with(cx, |shell, _| {
         assert_eq!(shell.card_left(), 0., "a full screen page covers the rail");
         assert_eq!(shell.page_frame(VIEWPORT), (whole_window(), 0.));
+        assert_eq!(shell.card_radius(), 0., "its backing card is square too");
     });
     shell.update(cx, |shell, _| shell.page_fullscreen = false);
     assert_eq!(shell.read_with(cx, |shell, _| shell.card_left()), 312.);
+}
+
+#[gpui::test]
+fn the_page_and_the_ask_panel_measure_the_same_room_beside_a_rail(cx: &mut TestAppContext) {
+    let shell = shell(cx);
+    for width in [48., 260., 360.] {
+        shell.update(cx, |shell, cx| shell.set_rail_width(width, false, cx));
+        shell.read_with(cx, |shell, _| {
+            let (page, _) = shell.page_frame(VIEWPORT);
+            assert_eq!(page.size.width, px(shell.ask_room()));
+            assert_eq!(
+                shell.ask_room(),
+                f32::from(VIEWPORT.width) - width - CARD_INSET
+            );
+        });
+    }
+}
+
+#[gpui::test]
+fn the_desktop_keeps_its_rail_on_the_left_whatever_was_saved(cx: &mut TestAppContext) {
+    let shell = shell(cx);
+    cx.update(|cx| cx.set_global(super::SidebarRight(true)));
+    shell.update(cx, |shell, cx| {
+        shell.set_sidebar_right(true, cx);
+        assert!(shell.right, "the older layout still moves its sidebar");
+        shell.desktop_layout(false, false, false, true, cx);
+        assert!(!shell.right);
+        shell.set_sidebar_right(true, cx);
+        assert!(!shell.right);
+        shell.run(super::Command::MoveSidebar, "test", cx);
+        assert!(!shell.right);
+    });
 }

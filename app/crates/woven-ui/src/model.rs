@@ -442,6 +442,7 @@ pub struct Snapshot {
     pub surface: SurfaceStyle,
     pub tab_bar_color: Option<u32>,
     pub space_color: Option<u32>,
+    pub window_corner: f32,
     pub slimming: Slimming,
     pub window_width: f32,
     pub window_buttons: bool,

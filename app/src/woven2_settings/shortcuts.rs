@@ -329,6 +329,7 @@ impl Render for Editor {
         let commands = shell::binding_commands();
         let list: Vec<_> = commands
             .into_iter()
+            .filter(|&cmd| cmd != shell::Command::MoveSidebar)
             .filter(|&cmd| {
                 if self.modified && !keys.changed(cmd) {
                     return false;

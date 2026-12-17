@@ -248,6 +248,7 @@ pub(super) fn snapshot(
         chosen: shell.picked_tabs(),
         tab_bar_color,
         space_color: shell.chrome_color(),
+        window_corner: shell.window_corner(),
         mixed_splits: engine.supports_mixed_splits(),
         home_visible: shell.new_tab_visible(),
         away_from_saved: pages

@@ -889,7 +889,7 @@ unsafe extern "C" fn launching(_: *mut c_void) {
             taken.height
         );
     }
-    let right = settings::sidebar_right_kept();
+    let right = false;
     let picture =
         taken.filter(|taken| !maximized && launch_picture::shows(taken, width, height, right));
     let (taken_width, taken_height, foot_top) = picture.map_or((0., 0., 0.), |taken| {

@@ -1975,7 +1975,15 @@ impl Shell {
     }
 
     pub fn searchable_tab(&self, tab: u64) -> bool {
-        self.searchable_tabs().contains(&tab)
+        let Some(current) = self.spaces.iter().find(|space| space.id == self.space) else {
+            return false;
+        };
+        (!self.private && self.favorites.contains(&tab))
+            || self.spaces.iter().any(|space| {
+                space.profile == current.profile
+                    && space.agent.is_empty()
+                    && space_tabs(space).any(|id| id == tab)
+            })
     }
 
     fn searchable_tabs(&self) -> std::collections::HashSet<u64> {
@@ -2260,6 +2268,7 @@ impl Shell {
             Command::AdjacentTab => self.little.is_none() && self.selected != 0,
             Command::TemporarySignIn => self.temporary_url(self.selected).is_some(),
             Command::AskPage | Command::NewTask => self.little.is_none() && !self.blank,
+            Command::MoveSidebar => !self.desktop.active,
             Command::NewFolder
             | Command::PasteUrlAsTab
             | Command::SearchTabs
@@ -2294,7 +2303,6 @@ impl Shell {
             | Command::Appearance(_)
             | Command::RecordTrace
             | Command::StayOnTop
-            | Command::MoveSidebar
             | Command::ReportProblem
             | Command::Diagnostics
             | Command::CopyBuildInfo
