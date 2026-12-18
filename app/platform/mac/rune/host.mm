@@ -27,10 +27,11 @@ void rune_state(void*);
 }
 
 @interface RunePanel : NSPanel
+@property BOOL takesKeyboard;
 @end
 @implementation RunePanel
 - (BOOL)canBecomeKeyWindow {
-  return YES;
+  return self.takesKeyboard;
 }
 @end
 
@@ -52,7 +53,7 @@ void rune_state(void*);
 static __weak NSWindow* parent;
 static bc_id browser;
 static RuneView *rail, *field;
-static NSPanel *railPanel, *fieldPanel;
+static RunePanel *railPanel, *fieldPanel;
 static id monitor, resize, closing;
 
 static void Place() {
@@ -72,18 +73,31 @@ static void Show(RuneView* view, bool find) {
   if (view.field)
     view.opened = start;
   rune_prepare(view.surface, find, bc_window_selected(browser));
+  const double prepared = CACurrentMediaTime();
   [view drawFrame];
+  const double drawn = CACurrentMediaTime();
+  double attached = drawn;
   if (!panel.visible) {
     HostAddOver(parent, panel);
+    attached = CACurrentMediaTime();
     [panel orderFront:nil];
   }
+  const double ordered = CACurrentMediaTime();
   if (view.field) {
     [view visibility:nil];
     [panel makeKeyWindow];
+    const double keyed = CACurrentMediaTime();
     [panel makeFirstResponder:view];
+    const double focused = CACurrentMediaTime();
+    fprintf(stderr,
+            "rune: field phases ms prepare %.3f draw %.3f attach %.3f order %.3f key %.3f "
+            "responder %.3f total %.3f\n",
+            (prepared - start) * 1000, (drawn - prepared) * 1000, (attached - drawn) * 1000,
+            (ordered - attached) * 1000, (keyed - ordered) * 1000, (focused - keyed) * 1000,
+            (focused - start) * 1000);
+  } else {
+    fprintf(stderr, "rune: rail shown %.3f ms\n", 1000 * (CACurrentMediaTime() - start));
   }
-  fprintf(stderr, "rune: %s shown %.3f ms\n", view.field ? "field" : "rail",
-          1000 * (CACurrentMediaTime() - start));
 }
 
 static void Dismiss() {
@@ -339,6 +353,8 @@ extern "C" bool rune_panels(void* view, const char* command, const void* init, b
   };
   railPanel = panel(216, 196);
   fieldPanel = panel(458, 144);
+  // A click on the rail must not start a second key-window transition under One Field.
+  fieldPanel.takesKeyboard = YES;
   Place();
   rail = Create(railPanel, init, false, dark);
   field = Create(fieldPanel, init, true, dark);

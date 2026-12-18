@@ -25,13 +25,25 @@ It lacks the full suggestion system, Ask mode and native text services such as r
 
 ## Reading the smoke results
 
-The script prints the capture directory. Compare the resized light and dark screenshots,
-the selection's frame positions in `browser.log`, and the two ten-open samples in
-`GPUI-ms.txt` and `Rune-ms.txt`. GPUI logs its first visible frame and Rune logs the panel's
-AppKit visibility notification. Both include window management. Neither measures when pixels
-reach the display. Rune's initial setup and first open precede its repeated-open sample.
+Run `RUNE_OPENS=60 tools/ui-smoke.sh --rune` for a longer sample. The default is ten
+opens per surface. The two timing runs finish before the first screenshot. On the private
+display, taking a screenshot just before a batch delayed the next one or two opens on both
+surfaces. Keep capture and resize work out of timing runs.
 
-Each ten-second idle sample includes the app and its helpers. The script fails if Rune requests
-any frames during idle. Helper counts and startup work can vary between samples. These are
-diagnostics for a hybrid build. The release performance gate still requires separate builds
-with equivalent UI, representative tab counts and matching timing boundaries.
+The output directory contains every measured open in order in `GPUI-ms.txt` and
+`Rune-ms.txt`. GPUI logs its first visible frame. Rune logs AppKit window visibility.
+Both include window management. Neither measures when pixels reach the display. Setup
+precedes each series. The first Rune field open is included.
+
+For an outlier, find the corresponding `key t cmd` step in `browser.log`. Compare
+`rune: field phases ms` with `rune: field visible` in that step. The phase line splits
+synchronous work into preparing the field, drawing, attaching the child window, ordering
+it, making it key and assigning the first responder. The draw time covers the CPU call,
+which can reuse a frame. Visibility can arrive during that work or later. Both timings
+start when the host begins opening the field, so adding them would double-count time.
+
+Each ten-second idle sample follows its open series and includes the app and its helpers.
+The script fails if Rune requests any frames during idle. Helper counts and startup work
+can vary between samples. These are diagnostics for a hybrid build. The release performance
+gate still requires separate builds with equivalent UI, representative tab counts and
+matching timing boundaries.

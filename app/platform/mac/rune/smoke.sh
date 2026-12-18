@@ -20,11 +20,11 @@ idle_sample() {
 }
 
 opens() {
-  local i
-  say "sampling $1"
-  local start
+  local i start count=${RUNE_OPENS:-10}
+  [[ "$count" =~ ^[1-9][0-9]*$ ]] || fail "RUNE_OPENS must be a positive integer"
+  say "sampling $count opens of $1"
   start=$(wc -l < "$log")
-  for i in {1..10}; do
+  for ((i = 0; i < count; ++i)); do
     mark
     send key t cmd
     await "$2" "$1 didn't open"
@@ -32,6 +32,7 @@ opens() {
     sleep 0.1
   done
   tail -n +"$((start + 1))" "$log" | grep "$2" | awk '{print $(NF-1)}' > "$out/$1-ms.txt"
+  [ "$(wc -l < "$out/$1-ms.txt")" -eq "$count" ] || fail "unexpected $1 sample count"
 }
 
 send resize 1150 740
@@ -43,9 +44,17 @@ state
 if [ "$(field rail_mode)" = expanded ]; then send run Toggle Sidebar; fi
 send theme dark
 sleep 0.4
-capture base all
+# ScreenCaptureKit can stall window attachment and key focus on the next few opens.
+# Run both timing series before the first capture, retaining every sample.
 opens GPUI '^browser: command bar first frame in'
 idle_sample gpui
+send rune on
+sleep 0.4
+opens Rune '^rune: field visible'
+idle_sample rune
+send rune off
+
+capture base all
 send rune on
 rune_check "highlight $dark " "wrong initial selection"
 capture rail all
@@ -91,11 +100,7 @@ send key t cmd
 send resize 930 660
 capture resized all
 send key escape
-send resize 1150 740
-opens Rune '^rune: field visible'
-idle_sample rune
 send rune off
-send resize 930 660
 send theme light
 sleep 0.4
 send rune on
