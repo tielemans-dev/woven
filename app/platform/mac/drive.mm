@@ -834,7 +834,8 @@ bool ImeKey(id<NSTextInputClient> client, NSEvent* event) {
 }
 
 BOOL HandleEvent(NSTextInputContext* context, SEL selector, NSEvent* event) {
-  if ([(id)context.client isKindOfClass:NSClassFromString(@"GPUIView")] &&
+  if (([(id)context.client isKindOfClass:NSClassFromString(@"GPUIView")] ||
+       [(id)context.client isKindOfClass:NSClassFromString(@"RuneView")]) &&
       ImeKey(context.client, event)) {
     return YES;
   }

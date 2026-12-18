@@ -14,6 +14,8 @@ pub(crate) fn run(line: &str) -> Option<bool> {
     let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
     let rest = rest.trim();
     match verb {
+        #[cfg(all(woven_rune, target_os = "macos", not(feature = "prod")))]
+        "rune" => Some(rune::command(rest)),
         "state" => Some(try_update_app(state).unwrap_or(true)),
         "elements" => Some(elements()),
         #[cfg(not(feature = "prod"))]
@@ -294,3 +296,7 @@ fn run_command(command: Command, cx: &mut App) -> bool {
     shell.update(cx, |shell, cx| shell.run(command, "drive", cx));
     true
 }
+
+#[cfg(all(woven_rune, target_os = "macos", not(feature = "prod")))]
+#[path = "../../platform/mac/rune/bridge.rs"]
+mod rune;
