@@ -1,7 +1,7 @@
 #!/bin/bash
 # Drives woven's real Woven 2.0 journeys on a private HiDPI stage display, in dark and light,
 # over seeded light and dark pages, and leaves resized captures and state lines to inspect.
-# Usage: tools/ui-smoke.sh   (WOVEN_APP=<Browser.app>, UI_SMOKE_OUT=<dir> to override)
+# Usage: tools/ui-smoke.sh [--rune]   (WOVEN_APP=<Browser.app>, UI_SMOKE_OUT=<dir> to override)
 set -eu
 
 tools=$(cd "$(dirname "$0")" && pwd)
@@ -10,10 +10,16 @@ app=${WOVEN_APP:-$root/app/build/Browser.app}
 browser=$app/Contents/MacOS/Browser
 out=${UI_SMOKE_OUT:-$HOME/.cache/woven-ui-smoke/$(date +%Y%m%d-%H%M%S)}
 profile=$HOME/Library/Caches/woven-ui-smoke
+if [ "${1:-}" = --rune ]; then
+  app=$root/app/build/Rune.app
+  browser=$app/Contents/MacOS/Browser
+  profile=
+fi
 log=$out/browser.log
 step=0
 since=0
 failed=
+rune_profile=
 stage_pid=
 fixture_pid=
 pid=
@@ -60,6 +66,7 @@ cleanup() {
   exec 7>&- 2> /dev/null || true
   [ -z "$stage_pid" ] || { sleep 0.2; kill "$stage_pid" 2> /dev/null || true; }
   rm -f "$out/drive" "$out/stage-in"
+  if [ -n "${rune_profile:-}" ]; then rm -rf "$rune_profile"; fi
   if pgrep -f "^$app/" > /dev/null; then
     echo "ui-smoke: woven processes outlived the run: $(pgrep -f "^$app/" | tr '\n' ' ')" >&2
     status=1
@@ -71,7 +78,12 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 mkdir -p "$out"
-rm -rf "$profile"
+if [ -z "$profile" ]; then
+  rune_profile=$(mktemp -d "$HOME/Library/Caches/woven-rune-XXXXXX")
+  profile=$rune_profile
+else
+  rm -rf "$profile"
+fi
 mkdir -p "$profile/Default"
 
 # shellcheck source=tools/swift-cached.sh
@@ -200,6 +212,11 @@ open_page() {
 
 await '^browser: ui2 shell opened' "Woven 2.0's shell didn't open"
 timed "launch to shell" "$launched"
+
+if [ "${1:-}" = --rune ]; then
+  . "$root/app/platform/mac/rune/smoke.sh"
+  exit 0
+fi
 
 for theme in dark light; do
   say "journey 1, Empty Space at rest, $theme"

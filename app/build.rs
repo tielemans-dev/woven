@@ -22,6 +22,7 @@ fn main() {
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
 
     println!("cargo::rustc-check-cfg=cfg(engine_header_mismatch)");
+    println!("cargo::rustc-check-cfg=cfg(woven_rune)");
     native(&root, &header, &os);
 
     branding(&root);
