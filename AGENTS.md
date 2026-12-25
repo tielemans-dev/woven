@@ -12,7 +12,6 @@ Open-source Arc-style browser: ungoogled-chromium (`engine/`, C++ core in `core/
 
 ## Glossary
 
-- **Space** (tabs, pinned tabs, theme color) vs **profile** (cookies, history, logins, extensions; shared by multiple Spaces).
 - **Agent**: external MCP client, or a thread on the user's own login or API key for any provider at full parity (their `claude`/`codex` CLI, or woven's own loop for an API-key account; no woven-hosted AI account), working in an **Agent Space**. **Handoff**: pausing an agent tab for user sign-in, 2FA, or CAPTCHA.
 
 ## Owner-machine safety
@@ -43,5 +42,4 @@ Walk before calling work done:
 
 - `app/`: `./setup.sh` (`ui`/`dev`), `cargo test --profile fast --lib` (`--release` before push), `./build.sh`, `./check.sh [runs...]`, `cargo run --profile fast --bin preview`, `BROWSER_CHECK=1`. Stop spawned processes (`pgrep -fl Browser.app` empty); report skipped driven checks.
 - Resize captures (`sips -Z 1000`) before inspecting. Run `python3 -I tools/check-lints.py`.
-- Taste: simple systems, smallest unsurprising model, no speculative complexity; put the why in commit messages.
 - For requested work, commit (`git commit -s`, conventional title, human author), push and open PRs as needed. Ask before merges, releases or rule exceptions. One issue per worktree from `origin/main`. Keep notes out of repo.
