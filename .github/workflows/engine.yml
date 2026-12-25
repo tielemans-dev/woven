@@ -42,6 +42,11 @@ on:
         type: choice
         options: [auto, official, fast]
         default: auto
+      parallel:
+        description: Official GitHub engine builds only. Benchmark skips publishing and automatic re-dispatch.
+        type: choice
+        options: [serial, benchmark, build]
+        default: serial
       resume:
         description: Internal cache progress for a hosted retry. Leave empty for a new build.
         default: ''
@@ -83,6 +88,8 @@ env:
   AWS_ACCESS_KEY_ID: ${{ secrets.SCCACHE_AWS_ACCESS_KEY_ID }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.SCCACHE_AWS_SECRET_ACCESS_KEY }}
   SCCACHE_REGION: auto
+  # The benchmark starts cold, including when a regular build just populated the bucket.
+  SCCACHE_S3_KEY_PREFIX: ${{ inputs.parallel == 'benchmark' && format('benchmark/{0}/', github.run_id) || '' }}
 
 concurrency:
   group: >-
@@ -194,8 +201,11 @@ jobs:
           if [ "$status" = 3 ]; then echo build=false; else echo build=true; fi >> "$GITHUB_OUTPUT"
 
   linux:
-    needs: linux-changes
-    if: needs.linux-changes.outputs.build == 'true'
+    needs: [linux-changes, objects]
+    if: >-
+      ${{ !cancelled() && needs.linux-changes.result == 'success' && needs.linux-changes.outputs.build == 'true'
+      && (needs.objects.result == 'success' || (needs.objects.result == 'skipped'
+      && inputs.parallel != 'benchmark' && inputs.parallel != 'build')) }}
     name: build linux
     concurrency:
       group: engine-linux-${{ github.event_name == 'schedule' && 'night' || github.ref }}
@@ -216,6 +226,7 @@ jobs:
           go-version: '1.26'
           cache: false
       - name: Check the release token
+        if: inputs.parallel != 'benchmark'
         env:
           ENGINE_RELEASE_TOKEN: ${{ secrets.ENGINE_RELEASE_TOKEN }}
         run: |
@@ -252,7 +263,7 @@ jobs:
         name: Continue a timed-out hosted build
         if: >-
           failure() && !cancelled() && steps.compile.outcome == 'failure' && steps.compile.outputs.resume != ''
-          && github.event_name == 'workflow_dispatch' && inputs.runner == 'github' && github.ref_type == 'branch'
+          && github.event_name == 'workflow_dispatch' && inputs.runner == 'github' && github.ref_type == 'branch' && inputs.parallel != 'benchmark'
         env:
           GH_TOKEN: ${{ github.token }}
           JOB: ${{ inputs.job }}
@@ -273,7 +284,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/core"
           python3 engine/core_syntax.py pack --platform linux "$ILO_ENGINE_ROOT/linux/src" "$RUNNER_TEMP/core/core-syntax.tar.zst"
           echo "name=engine-linux-core-$(git config -f engine/pins.ini chromium.version)" >> "$GITHUB_OUTPUT"
-      - if: steps.core.outcome == 'success'
+      - if: steps.core.outcome == 'success' && inputs.parallel != 'benchmark'
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -284,6 +295,7 @@ jobs:
       - name: Package
         run: engine/linux/package.sh "$ILO_ENGINE_ROOT/linux" "$RUNNER_TEMP/Chromium-linux-x64.tar.xz"
       - name: Publish
+        if: inputs.parallel != 'benchmark'
         env:
           GH_TOKEN: ${{ secrets.ENGINE_RELEASE_TOKEN }}
         run: |
@@ -362,13 +374,20 @@ jobs:
           if [ "$status" = 3 ]; then echo build=false; else echo build=true; fi >> "$GITHUB_OUTPUT"
 
   windows-cross:
-    needs: windows-cross-changes
-    if: needs.windows-cross-changes.outputs.build == 'true'
+    needs: [windows-cross-changes, objects]
+    if: >-
+      ${{ !cancelled() && needs.windows-cross-changes.result == 'success' && needs.windows-cross-changes.outputs.build == 'true'
+      && (needs.objects.result == 'success' || (needs.objects.result == 'skipped'
+      && inputs.parallel != 'benchmark' && inputs.parallel != 'build')) }}
     name: build windows-cross
     concurrency:
+      # A main push can replace a pending dispatch even with cancel-in-progress off.
+      # Keep hosted branch builds separate while still serializing the same ref.
       group: >-
         ilo-engine-windows${{ github.event_name == 'schedule' && '-night'
-        || startsWith(github.ref, 'refs/heads/engine-build/batch-') && '-release' || '' }}
+        || startsWith(github.ref, 'refs/heads/engine-build/batch-') && '-release'
+        || github.event_name == 'workflow_dispatch' && inputs.runner == 'github'
+        && github.ref != 'refs/heads/main' && format('-{0}', github.ref) || '' }}
       cancel-in-progress: false
     runs-on: ${{ inputs.runner == 'depot' && 'depot-ubuntu-24.04-32' || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.runner == 'depot' && 1440 || 358 }}
@@ -386,6 +405,7 @@ jobs:
           go-version: '1.26'
           cache: false
       - name: Check the release token
+        if: inputs.parallel != 'benchmark'
         env:
           ENGINE_RELEASE_TOKEN: ${{ secrets.ENGINE_RELEASE_TOKEN }}
         run: |
@@ -435,6 +455,7 @@ jobs:
         run: |
           engine/windows/cross/package.sh "$ILO_ENGINE_ROOT/windows" "$RUNNER_TEMP/Chromium-windows-x64.zip"
       - name: Publish
+        if: inputs.parallel != 'benchmark'
         env:
           GH_TOKEN: ${{ secrets.ENGINE_RELEASE_TOKEN }}
         run: |
@@ -470,7 +491,7 @@ jobs:
           (cd "$ILO_ENGINE_ROOT/windows" && python3 -I "$GITHUB_WORKSPACE/engine/core_syntax.py" pack \
             src "$RUNNER_TEMP/core/core-syntax.tar.zst" out/Default "$ILO_WIN_TOOLCHAIN")
           echo "name=engine-windows-core-$(git config -f engine/pins.ini chromium.version)" >> "$GITHUB_OUTPUT"
-      - if: steps.core.outcome == 'success'
+      - if: steps.core.outcome == 'success' && inputs.parallel != 'benchmark'
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -500,6 +521,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: engine
       - id: find
+        if: inputs.parallel != 'benchmark'
         env:
           GH_TOKEN: ${{ github.token }}
           TREE: ${{ inputs.tree }}
@@ -551,8 +573,11 @@ jobs:
           printf 'run=%s\nname=%s\nbase_run=%s\nbase_name=%s\n' "$run" "$name" "$base_run" "$base_name" >> "$GITHUB_OUTPUT"
 
   mac-build-1:
-    needs: mac-tree
-    if: ${{ !inputs.find-only }}
+    needs: [mac-tree, objects]
+    if: >-
+      ${{ !cancelled() && needs.mac-tree.result == 'success' && !inputs.find-only
+      && (needs.objects.result == 'success' || (needs.objects.result == 'skipped'
+      && inputs.parallel != 'benchmark' && inputs.parallel != 'build')) }}
     runs-on: ${{ inputs.runner == 'depot' && 'depot-macos-26' || 'macos-26' }}
     timeout-minutes: 358
     permissions:
@@ -576,7 +601,7 @@ jobs:
           persist-credentials: false
 
       - name: Free disk
-        run: |
+        run: &free-mac-disk |
           [ -z "${ANDROID_HOME:-}" ] || sudo rm -rf "$ANDROID_HOME"
           # Keep the Xcode the runner selected (the Chromium's SDK, 26.5, is what the image carries), or the newest.
           keep=$(xcode-select -p | sed 's#/Contents/Developer/*$##')
@@ -590,12 +615,12 @@ jobs:
           sudo mdutil -a -i off || true
 
       - name: Tools
-        run: |
+        run: &mac-tools |
           brew install -q ninja go esbuild typescript coreutils uv node >/dev/null
           xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
 
       - name: siso
-        run: |
+        run: &mac-siso |
           # Chromium's builder (engine/tree.sh engine_build); the build uses ninja without it.
           if [ "${ENGINE_SISO:-}" != 0 ]; then
             dir=$(tools/engine-siso.sh mac-arm64 "$RUNNER_TEMP/siso-bin") && echo "$dir" >> "$GITHUB_PATH" || true
@@ -603,11 +628,13 @@ jobs:
 
       - id: tree
         name: Find the tree
+        env:
+          PREFIX: ${{ inputs.parallel == 'benchmark' && 'benchmark-' || '' }}
         run: |
           version=$(git config -f engine/pins.ini chromium.version)
-          printf 'overlay=engine-mac-overlay-%s\nbase=engine-mac-base-%s\n' "$version" "$version" >> "$GITHUB_OUTPUT"
+          printf 'overlay=%sengine-mac-overlay-%s\nbase=%sengine-mac-base-%s\n' "$PREFIX" "$version" "$PREFIX" "$version" >> "$GITHUB_OUTPUT"
           if [ "$STAGE" != 1 ]; then
-            printf 'run=%s\nfrom=%s\n' "$GITHUB_RUN_ID" "engine-mac-overlay-$version" | tee -a "$GITHUB_OUTPUT"
+            printf 'run=%s\nfrom=%s\n' "$GITHUB_RUN_ID" "${PREFIX}engine-mac-overlay-$version" | tee -a "$GITHUB_OUTPUT"
             printf 'base_run=\nbase_from=\n' >> "$GITHUB_OUTPUT"
           else
             printf 'run=%s\nfrom=%s\n' "$FROM_RUN" "$FROM_NAME" | tee -a "$GITHUB_OUTPUT"
@@ -680,6 +707,8 @@ jobs:
           mkdir -p engine/.deps/downloads
           ln -f "engine/.deps/src/chrome/build/pgo_profiles/$pgo" "engine/.deps/downloads/$pgo"
 
+      - if: inputs.parallel == 'benchmark' || inputs.parallel == 'build'
+        uses: mozilla-actions/sccache-action@v0.0.9
       - id: setup
         name: Set up the tree
         run: engine/setup.sh update
@@ -694,7 +723,7 @@ jobs:
         with:
           name: ${{ steps.tree.outputs.base }}
           path: ${{ runner.temp }}/newbase
-          retention-days: 90
+          retention-days: ${{ inputs.parallel == 'benchmark' && 1 || 90 }}
           compression-level: 0
           overwrite: true
       - if: ${{ steps.newbase.outcome == 'success' }}
@@ -785,7 +814,7 @@ jobs:
         with:
           name: ${{ steps.tree.outputs.overlay }}
           path: ${{ runner.temp }}/overlay-out
-          retention-days: ${{ steps.stage.outputs.finished == 'true' && 90 || 1 }}
+          retention-days: ${{ inputs.parallel != 'benchmark' && steps.stage.outputs.finished == 'true' && 90 || 1 }}
           compression-level: 0
           overwrite: true
 
@@ -802,9 +831,94 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+  # Independent workers only populate the compiler cache. Exactly one normal build
+  # still owns the complete target graph, link, tests and packaging.
+  objects:
+    if: >-
+      github.repository == 'tielemans-dev/woven' && github.event_name == 'workflow_dispatch'
+      && (inputs.parallel == 'benchmark' || inputs.parallel == 'build') && !inputs.find-only
+      && (inputs.job == 'engine-linux' || inputs.job == 'engine-windows-cross' || inputs.job == 'engine-mac')
+    strategy:
+      max-parallel: ${{ inputs.job == 'engine-mac' && 5 || 8 }}
+      matrix:
+        shard: ${{ fromJSON(inputs.job == 'engine-mac' && '[0,1,2,3,4,5,6,7,8,9]' || '[0,1,2,3,4,5,6,7]') }}
+    name: ${{ inputs.job }} objects ${{ matrix.shard }}
+    runs-on: ${{ inputs.job == 'engine-mac' && 'macos-26' || 'ubuntu-24.04' }}
+    timeout-minutes: 345
+    permissions: { contents: read }
+    env:
+      PLATFORM: ${{ inputs.job == 'engine-mac' && 'mac' || inputs.job == 'engine-linux' && 'linux' || 'windows' }}
+      BUILD_JOBS: 4
+    steps:
+      - name: Require an official, cache-enabled GitHub build
+        env:
+          RUNNER: ${{ inputs.runner }}
+          RESUME: ${{ inputs.resume }}
+        run: |
+          if [ "$RUNNER" != github ] || [ "$ENGINE_PROFILE" != official ] || [ -n "$RESUME" ] ||
+             [ -z "$SCCACHE_BUCKET" ] || [ "$ILO_SCCACHE" = 0 ]; then
+            echo "::error::Parallel compilation requires runner=github, profile=official, a shared compiler cache and no resume input."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache: false
+      - if: runner.os == 'Linux'
+        uses: ./.github/actions/engine-runner
+        with:
+          windows-toolchain-url: ${{ inputs.job == 'engine-windows-cross' && secrets.ILO_WIN_TOOLCHAIN_URL || '' }}
+      - if: runner.os == 'macOS'
+        run: *free-mac-disk
+      - if: runner.os == 'macOS'
+        run: *mac-tools
+      - if: runner.os == 'macOS'
+        uses: mozilla-actions/sccache-action@v0.0.9
+      - if: runner.os == 'macOS'
+        run: *mac-siso
+      - name: Prepare the same tree as the final build
+        run: |
+          case "$PLATFORM" in
+            mac) engine/setup.sh ;;
+            linux) engine/linux/prepare.sh "$ILO_ENGINE_ROOT/linux" ;;
+            windows) engine/windows/cross/prepare.sh "$ILO_ENGINE_ROOT/windows" ;;
+          esac
+      - name: Compile this share of the object files
+        shell: bash
+        env:
+          ENGINE_CACHE_PROBE: 1
+          ENGINE_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: |
+          case "$PLATFORM" in
+            mac) set -- gtimeout -k 5m -s INT 225m engine/build.sh ;;
+            linux) set -- timeout -k 5m -s INT 290m engine/linux/build.sh "$ILO_ENGINE_ROOT/linux" ;;
+            windows) set -- timeout -k 5m -s INT 290m engine/windows/cross/build.sh "$ILO_ENGINE_ROOT/windows" ;;
+          esac
+          status=0
+          "$@" || status=$?
+          case $status in
+            0) ;;
+            124) echo "::warning::Worker budget reached. The full build compiles the remaining objects." ;;
+            *) exit "$status" ;;
+          esac
+          python3 -I tools/engine-cache.py shard | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        name: sccache stats
+        run: |
+          . engine/tree.sh
+          if [ "$PLATFORM" = mac ]; then
+            sccache_summary engine/.deps/src/out/Release/args.gn
+          else
+            sccache_summary "$ILO_ENGINE_ROOT/$PLATFORM/src/out/Default/args.gn"
+          fi
+
   mac-build-2:
     needs: mac-build-1
-    if: needs.mac-build-1.outputs.finished != 'true'
+    if: ${{ !cancelled() && needs.mac-build-1.result == 'success' && needs.mac-build-1.outputs.finished != 'true' }}
     runs-on: ${{ inputs.runner == 'depot' && 'depot-macos-26' || 'macos-26' }}
     timeout-minutes: 358
     permissions: { contents: read, actions: read }
@@ -815,7 +929,7 @@ jobs:
 
   mac-build-3:
     needs: mac-build-2
-    if: needs.mac-build-2.outputs.finished != 'true'
+    if: ${{ !cancelled() && needs.mac-build-2.result == 'success' && needs.mac-build-2.outputs.finished != 'true' }}
     runs-on: ${{ inputs.runner == 'depot' && 'depot-macos-26' || 'macos-26' }}
     timeout-minutes: 358
     permissions: { contents: read, actions: read }
@@ -826,7 +940,7 @@ jobs:
 
   mac-build-4:
     needs: mac-build-3
-    if: needs.mac-build-3.outputs.finished != 'true'
+    if: ${{ !cancelled() && needs.mac-build-3.result == 'success' && needs.mac-build-3.outputs.finished != 'true' }}
     runs-on: ${{ inputs.runner == 'depot' && 'depot-macos-26' || 'macos-26' }}
     timeout-minutes: 358
     permissions: { contents: read, actions: read }
@@ -837,7 +951,7 @@ jobs:
 
   mac-build-5:
     needs: mac-build-4
-    if: needs.mac-build-4.outputs.finished != 'true'
+    if: ${{ !cancelled() && needs.mac-build-4.result == 'success' && needs.mac-build-4.outputs.finished != 'true' }}
     runs-on: ${{ inputs.runner == 'depot' && 'depot-macos-26' || 'macos-26' }}
     timeout-minutes: 358
     permissions: { contents: read, actions: read }
@@ -848,7 +962,7 @@ jobs:
 
   mac-build-6:
     needs: mac-build-5
-    if: needs.mac-build-5.outputs.finished != 'true'
+    if: ${{ !cancelled() && needs.mac-build-5.result == 'success' && needs.mac-build-5.outputs.finished != 'true' }}
     runs-on: ${{ inputs.runner == 'depot' && 'depot-macos-26' || 'macos-26' }}
     timeout-minutes: 358
     permissions: { contents: read, actions: read }
@@ -859,7 +973,7 @@ jobs:
 
   mac-build-7:
     needs: mac-build-6
-    if: needs.mac-build-6.outputs.finished != 'true'
+    if: ${{ !cancelled() && needs.mac-build-6.result == 'success' && needs.mac-build-6.outputs.finished != 'true' }}
     runs-on: ${{ inputs.runner == 'depot' && 'depot-macos-26' || 'macos-26' }}
     timeout-minutes: 358
     permissions: { contents: read, actions: read }
@@ -870,7 +984,7 @@ jobs:
 
   mac-build-8:
     needs: mac-build-7
-    if: needs.mac-build-7.outputs.finished != 'true'
+    if: ${{ !cancelled() && needs.mac-build-7.result == 'success' && needs.mac-build-7.outputs.finished != 'true' }}
     runs-on: ${{ inputs.runner == 'depot' && 'depot-macos-26' || 'macos-26' }}
     timeout-minutes: 358
     permissions: { contents: read, actions: read }
@@ -913,7 +1027,7 @@ jobs:
       - if: ${{ env.ENGINE_PROFILE != 'official' }}
         run: |
           echo "::notice::This engine is the $ENGINE_PROFILE profile's, so it stays the engine-mac artifact, and no release has it: a release keeps the first engine uploaded to it. Dispatch with profile=official to publish." | tee -a "$GITHUB_STEP_SUMMARY"
-      - if: ${{ env.ENGINE_PROFILE == 'official' }}
+      - if: ${{ env.ENGINE_PROFILE == 'official' && inputs.parallel != 'benchmark' }}
         name: Publish
         env:
           GH_TOKEN: ${{ secrets.ENGINE_RELEASE_TOKEN }}
@@ -961,9 +1075,29 @@ jobs:
           [ $# = 0 ] || gh release upload "$tag" -R "$repo" "$@"
           tools/engine-key-publish.sh mac
 
+  parallel-time:
+    needs: [objects, linux, windows-cross, mac-publish]
+    if: >-
+      ${{ !cancelled() && needs.objects.result == 'success'
+      && (needs.linux.result == 'success' || needs.windows-cross.result == 'success' || needs.mac-publish.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { actions: read }
+    steps:
+      - name: Report elapsed time including runner queues and packaging
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB: ${{ inputs.job }}
+        run: |
+          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          elapsed=$(( $(date +%s) - $(date -d "$created" +%s) ))
+          result="under 12 hours"
+          if (( elapsed >= 43200 )); then result="12-hour target missed"; fi
+          printf '%s took %dh %02dm (%s).\n' "$JOB" "$((elapsed / 3600))" "$((elapsed / 60 % 60))" "$result" | tee -a "$GITHUB_STEP_SUMMARY"
+
   mac-prune:
     needs: [mac-build-1, mac-build-2, mac-build-3, mac-build-4, mac-build-5, mac-build-6, mac-build-7, mac-build-8]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && contains(needs.*.outputs.finished, 'true') }}
+    if: ${{ !cancelled() && inputs.parallel != 'benchmark' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && contains(needs.*.outputs.finished, 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -102,13 +102,19 @@ engine_build_tool() {
 # in out/ and so in the Mac tree's overlay (tools/engine-mac-tree.sh).
 engine_build() {
   local out=$1 jobs=$2 tool
+  local -a builder
   shift 2
   tool=$(engine_build_tool "$out") || return 1
   echo "engine: building with $tool" >&2
   if [ "$tool" = siso ]; then
-    "${ENGINE_SISO_BIN:-siso}" ninja -C "$out" -offline -j "$jobs" "$@"
+    builder=("${ENGINE_SISO_BIN:-siso}" ninja -C "$out" -offline -j "$jobs")
   else
-    ninja -C "$out" -j "$jobs" "$@"
+    builder=(ninja -C "$out" -j "$jobs")
+  fi
+  if [ -n "${ENGINE_SHARD:-}" ]; then
+    python3 -I "$engine/../tools/engine-shard.py" "$out" "$ENGINE_SHARD" "$@" -- "${builder[@]}"
+  else
+    "${builder[@]}" "$@"
   fi
 }
 
