@@ -235,6 +235,13 @@ refused() {
   fi
 }
 
+# Migrate only the former repository's enclosure URLs, including nested deltas.
+download=https://github.com/MartinPTielemans/woven/releases/download cast "$scratch/old.xml" \
+  mac:8021:v0.1.0-nightly.8021:8014 windows:8021:v0.1.0-nightly.8021
+python3 -I "$here/tools/appcast.py" nightly "$scratch/old.xml" 8022 3 || fail "couldn't carry over the previous feed"
+[ "$(grep -c 'url="https://github.com/tielemans-dev/woven/releases/download/' "$scratch/old.xml")" = 3 ] ||
+  fail "a retained download still points to the former repository"
+
 seed mac:7923:woven-nightly:7883,7845,7840 mac:7883:woven-nightly:7845,7840 mac:7845:woven-nightly:7840
 echo feed > "$FAKE_STATE/releases/woven-nightly/appcast.xml"
 mkdir "$FAKE_STATE/releases/ilo-v0.3.0" "$FAKE_STATE/releases/nightly" "$FAKE_STATE/releases/woven-updates"

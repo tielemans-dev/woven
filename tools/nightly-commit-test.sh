@@ -15,7 +15,8 @@ history() {
   cd "$dir" || exit 1
   git init -q -b main
   mkdir -p tools core engine
-  cp "$here/tools/nightly-commit.sh" "$here/tools/core-same.sh" tools/
+  cp "$here/tools/nightly-commit.sh" "$here/tools/core-same.sh" "$here/tools/core-key.sh" tools/
+  git config -f engine/pins.ini chromium.version 158.0.0.0
   printf '[prebuilt]\n\trepository = %s\n' "$dir-engines" > engine/prebuilt.ini
   echo 'int a = 1;' > core/a.cc
   echo 'int b = 1;' > core/b.cc
@@ -53,6 +54,19 @@ engine mac "$c0"
 engine windows "$c0"
 commit c1 app.txt app
 expect "$c1" true "an engine on main's line, its core unchanged since"
+
+history
+commit c0
+engine mac "$c0"
+for os in mac windows; do
+  git push -q "$PWD-engines.git" "$c0:refs/tags/$(tools/core-key.sh --tag "$os" "$c0")"
+done
+commit c1 engine/build.sh 'echo build'
+commit c2 app.txt 'enable the nightly feed'
+expect "$c2" true "the published engines match despite a build script change"
+commit c3 core/a.cc 'int a = 2;'
+commit c4 app.txt 'newer app'
+expect "$c2" true "a new core falls back to the last commit with the published key"
 
 history
 commit c0

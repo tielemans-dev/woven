@@ -183,6 +183,9 @@ jobs:
           ref: ${{ needs.version.outputs.commit }}
           fetch-depth: 0
 
+      - name: Install unzip if missing
+        run: command -v unzip || choco install unzip -y --no-progress
+
       - name: Engine
         run: |
           ../engine/fetch.sh || {

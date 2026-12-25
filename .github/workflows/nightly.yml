@@ -2596,6 +2596,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Install unzip if missing
+        run: command -v unzip || choco install unzip -y --no-progress
+
       - run: rustup update stable --no-self-update
 
       - id: cache
