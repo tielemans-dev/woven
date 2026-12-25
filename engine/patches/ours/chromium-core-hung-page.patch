@@ -5,8 +5,8 @@ the core hears the page answer again as Chrome's dialog does, through WebContent
 
 --- a/chrome/browser/ui/views/tab_dialogs_views.cc
 +++ b/chrome/browser/ui/views/tab_dialogs_views.cc
-@@ -50,9 +50,21 @@
-       web_contents_);
+@@ -43,9 +43,21 @@
+   return web_contents_->GetNativeView();
  }
  
 +// browser_core: the core's windows say a page hung in the app's own way

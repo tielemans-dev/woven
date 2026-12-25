@@ -12,6 +12,7 @@
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
 #include "base/functional/callback_helpers.h"
+#include "base/i18n/language_tag_list_helper.h"
 #include "base/logging.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
@@ -396,8 +397,8 @@ void ApplyEveryday(std::optional<Everyday> changed) {
     }
     if (values.languages && writes(Everyday::kLanguages, false)) {
       language::LanguagePrefs(profile->GetPrefs())
-          .SetUserSelectedLanguagesList(base::SplitString(
-              *values.languages, ",", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY));
+          .SetUserSelectedLanguagesList(
+              base::i18n::GetLanguageTagListFromString(*values.languages));
     }
   }
 }
@@ -412,9 +413,11 @@ std::string EverydayLanguages() {
 }
 
 bool ChromiumTakesLanguages(const std::string& languages) {
-  const std::vector<std::string> tags =
-      base::SplitString(languages, ",", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
-  return l10n_util::KeepAcceptedLanguages(tags).size() == tags.size();
+  // Malformed tags don't parse, so they count against the list as ones Chromium won't take.
+  const size_t listed =
+      base::SplitString(languages, ",", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY).size();
+  return l10n_util::KeepAcceptedLanguages(base::i18n::GetLanguageTagListFromString(languages))
+             .size() == listed;
 }
 
 Profile* StartPrivateSession(Profile* profile) {

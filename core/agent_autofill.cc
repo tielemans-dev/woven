@@ -65,8 +65,7 @@ class Refill : public content::WebContentsUserData<Refill>,
     }
     manager_ = &driver->GetAutofillManager();
     manager_->AddObserver(this);
-    driver->ClearFormCacheInAllFrames();
-    driver->TriggerFormExtractionInAllFrames(base::DoNothing());
+    driver->TriggerFormExtractionInAllFrames(/*force=*/true, base::DoNothing());
   }
 
  private:

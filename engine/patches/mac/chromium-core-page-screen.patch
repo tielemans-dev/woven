@@ -12,7 +12,7 @@ following and leaves the screen as it is. A hook only: the core decides which wi
 
 --- a/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.h
 +++ b/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.h
-@@ -83,6 +83,10 @@ CONTENT_EXPORT
+@@ -86,6 +86,10 @@
  // Query the display::Display from the view's NSWindow's NSScreen and forward
  // it to the RenderWidgetHostNSViewHost (only if the screen is non-nil).
  - (void)updateScreenProperties;
@@ -25,7 +25,7 @@ following and leaves the screen as it is. A hook only: the core decides which wi
  // Indicate if the native context menu should display "AutoFill" items.
 --- a/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
 +++ b/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
-@@ -2011,15 +2011,26 @@ static NSWindow* __weak _deferredResignKeyWindow;
+@@ -2085,15 +2085,26 @@
    [self sendWindowFrameInScreenToHost];
  }
  
@@ -56,7 +56,7 @@ following and leaves the screen as it is. A hook only: the core decides which wi
  
 --- a/content/app_shim_remote_cocoa/web_contents_view_cocoa.h
 +++ b/content/app_shim_remote_cocoa/web_contents_view_cocoa.h
-@@ -63,6 +63,10 @@ CONTENT_EXPORT
+@@ -63,6 +63,10 @@
  - (void)clearViewsHostableView;
  - (void)viewDidBecomeFirstResponder:(NSNotification*)notification;
  
@@ -80,10 +80,10 @@ following and leaves the screen as it is. A hook only: the core decides which wi
  #include "base/strings/sys_string_conversions.h"
  #include "base/threading/thread_restrictions.h"
 +#import "content/app_shim_remote_cocoa/render_widget_host_view_cocoa.h"
- #import "content/app_shim_remote_cocoa/web_contents_occlusion_checker_mac.h"
+ #import "components/remote_cocoa/app_shim/window_occlusion_checker_mac.h"
  #import "content/app_shim_remote_cocoa/web_drag_source_mac.h"
  #import "content/browser/web_contents/web_contents_view_mac.h"
-@@ -436,6 +438,7 @@ gfx::PointF GetSanitizedFlippedPoint(NSPoint point, CGFloat height) {
+@@ -444,6 +446,7 @@
  - (void)setHost:(remote_cocoa::mojom::WebContentsNSViewHost*)host {
    if (!host) {
      [_dragSource webContentsIsGone];
@@ -91,7 +91,7 @@ following and leaves the screen as it is. A hook only: the core decides which wi
    }
    _host = host;
  }
-@@ -606,6 +609,13 @@ gfx::PointF GetSanitizedFlippedPoint(NSPoint point, CGFloat height) {
+@@ -628,6 +631,13 @@
  - (void)viewDidMoveToWindow {
    [super viewDidMoveToWindow];
    [self updateWebContentsVisibility];
@@ -105,7 +105,7 @@ following and leaves the screen as it is. A hook only: the core decides which wi
  }
  
  - (void)viewDidHide {
-@@ -618,6 +628,56 @@ gfx::PointF GetSanitizedFlippedPoint(NSPoint point, CGFloat height) {
+@@ -640,6 +650,56 @@
    [self updateWebContentsVisibility];
  }
  
@@ -164,7 +164,7 @@ following and leaves the screen as it is. A hook only: the core decides which wi
    return _viewsHostableView;
 --- a/content/browser/renderer_host/render_widget_host_view_mac.mm
 +++ b/content/browser/renderer_host/render_widget_host_view_mac.mm
-@@ -1155,6 +1155,13 @@ void RenderWidgetHostViewMac::SetWindowFrameInScreen(const gfx::Rect& rect) {
+@@ -1167,6 +1167,13 @@
        << "This method should only be called in headless browser!";
    OnWindowFrameInScreenChanged(rect);
  
@@ -188,7 +188,7 @@ following and leaves the screen as it is. A hook only: the core decides which wi
  #include "content/public/browser/page_tile_mac.h"
  #include "content/public/browser/web_contents_delegate.h"
  #include "content/public/browser/web_contents_view_delegate.h"
-@@ -530,6 +531,14 @@ RenderWidgetHostViewBase* WebContentsViewMac::CreateViewForChildWidget(
+@@ -530,6 +531,14 @@
    return view;
  }
  
@@ -205,7 +205,7 @@ following and leaves the screen as it is. A hook only: the core decides which wi
  }
 --- a/content/public/browser/BUILD.gn
 +++ b/content/public/browser/BUILD.gn
-@@ -720,6 +720,7 @@ source_set("browser_sources") {
+@@ -716,6 +716,7 @@
        "native_event_processor_mac.h",
        "native_event_processor_observer_mac.h",
        "native_event_processor_observer_mac.mm",

@@ -80,7 +80,7 @@ void Listed(bc_id profile, uint64_t request, history::QueryResults results) {
     page.typed = result.typed_count();
   }
   Host().history_listed(Host().context, profile, request, pages.data(), pages.size(),
-                        !results.reached_beginning());
+                        results.has_more_results());
 }
 
 class LastOnSite : public history::HistoryDBTask {
